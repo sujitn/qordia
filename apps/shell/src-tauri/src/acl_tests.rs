@@ -57,7 +57,7 @@ fn local_page() -> &'static str {
 fn desk() -> App<MockRuntime> {
     let app = mock_builder()
         .plugin(plugin())
-        .build(tauri::generate_context!())
+        .build(crate::context())
         .unwrap();
     let ports = Ports {
         host: Arc::new(FakeWindowHost::new()),
@@ -179,7 +179,7 @@ fn every_other_call_is_denied() {
 
 #[test]
 fn the_link_scheme_matches_the_deep_link_config() {
-    let context: tauri::Context<MockRuntime> = tauri::generate_context!();
+    let context: tauri::Context<MockRuntime> = crate::context();
     let schemes = &context.config().plugins.0["deep-link"]["desktop"]["schemes"];
     assert_eq!(schemes, &json!(["qordia"]));
     let link = "qordia://launch?manifest=https://desks.acme.example/q.json".to_owned();

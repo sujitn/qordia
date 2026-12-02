@@ -62,7 +62,7 @@ fn start(args: &[String]) -> Result<(), String> {
         }
     );
 
-    let mut context = tauri::generate_context!();
+    let mut context = context();
     // Each desk gets its own identifier beneath the runtime's (docs/adr/0002).
     let identifier = format!("{}.{}", context.config().identifier, manifest.desk_id());
     context.config_mut().identifier = identifier;
@@ -96,6 +96,12 @@ fn start(args: &[String]) -> Result<(), String> {
         .map_err(|e| format!("cannot start: {e}"))?;
     app.run(keep_running_in_tray);
     Ok(())
+}
+
+/// The runtime's Tauri context, expanded once for the whole binary: on macOS it embeds the
+/// Info.plist under a fixed symbol, so a second expansion (as in the tests) would not link.
+fn context<R: tauri::Runtime>() -> tauri::Context<R> {
+    tauri::generate_context!()
 }
 
 /// The desk's icon, or `None` to keep the runtime's own when there is none or it is unusable.
