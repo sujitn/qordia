@@ -1,0 +1,42 @@
+//! Repo automation for Qordia.
+//!
+//! - `cargo xtask check [STEP...]` runs every quality gate (see `check.rs`).
+//! - `cargo xtask codegen` regenerates Rust and TypeScript types from `schemas/`.
+//!
+//! Output goes to stderr, like cargo's own status lines.
+#![forbid(unsafe_code)]
+
+mod check;
+mod codegen;
+mod coverage;
+mod deps;
+mod failure;
+mod hygiene;
+mod layers;
+mod process;
+mod repo;
+
+use std::process::ExitCode;
+
+const USAGE: &str = "usage: cargo xtask <command>
+
+commands:
+  check [STEP...]  run quality gates: fmt, hygiene, deps, codegen, clippy, machete, deny,
+                   jscpd, test (all of them when no step is named)
+  codegen          regenerate Rust and TypeScript types from schemas/";
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let outcome = repo::root().and_then(|root| match args.split_first() {
+        Some((command, steps)) if command == "check" => check::run(&root, steps),
+        Some((command, [])) if command == "codegen" => codegen::write(&root),
+        _ => Err(failure::Failure::new(USAGE)),
+    });
+    match outcome {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(failure) => {
+            eprintln!("\nerror: {failure}");
+            ExitCode::FAILURE
+        }
+    }
+}
