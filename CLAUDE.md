@@ -34,6 +34,7 @@ Rust (`crates/`):
 - `qordia-core`: shared primitives only. These are typed ids, bounded collections, the error model, `Clock` and `IdGen` ports, limits and assertion helpers. It has no domain logic.
 - `qordia-types`: types generated from `schemas/`. It holds no hand-written logic.
 - Domain crates. Each is pure, synchronous where possible, and defines its own ports as traits:
+  - `qordia-manifest`: the platform manifest (`qordia.json`): parsing, checks with a JSON path and a fix for every problem, and the typed apps, workspaces and branding
   - `qordia-fdc3`: desktop agent (channels, intents, routing, resolution), with a `Transport` port
   - `qordia-windows`: window registry, geometry, monitor clamping, snapping maths, with a `WindowHost` port
   - `qordia-permissions`: manifest permissions to capability decisions

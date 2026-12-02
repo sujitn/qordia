@@ -1,0 +1,184 @@
+//! Stage 1: bytes to the generated record. Enforces the size cap before anything else,
+//! accepts UTF-8 with or without a byte-order mark, then lets serde check the structure
+//! against the types generated from the schema, keeping the JSON path of the first failure.
+
+use qordia_core::Limit;
+use qordia_types::manifest_v1::PlatformManifest;
+use serde_json::error::Category;
+
+use crate::error::Issue;
+
+const ROOT: &str = ".";
+
+pub(crate) fn decode(bytes: &[u8]) -> Result<PlatformManifest, Issue> {
+    if let Err(error) = Limit::ManifestBytes.check(bytes.len()) {
+        return Err(Issue::new(
+            ROOT,
+            error.to_string(),
+            format!(
+                "keep the manifest under {} bytes; move large data out of it",
+                Limit::ManifestBytes.max()
+            ),
+        ));
+    }
+    let text = std::str::from_utf8(bytes).map_err(|error| {
+        let problem = format!("the manifest is not UTF-8 text: {error}");
+        Issue::new(ROOT, problem, "save the file as UTF-8")
+    })?;
+    // Windows PowerShell 5.1 writes UTF-8 with a byte-order mark.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let mut json = serde_json::Deserializer::from_str(text);
+    let record: PlatformManifest = serde_path_to_error::deserialize(&mut json)
+        .map_err(|error| from_serde(error.path().to_string(), error.inner()))?;
+    json.end()
+        .map_err(|error| from_serde(ROOT.to_owned(), &error))?;
+    Ok(record)
+}
+
+fn from_serde(path: String, error: &serde_json::Error) -> Issue {
+    let problem = error.to_string();
+    let fix = match error.classify() {
+        Category::Syntax => format!(
+            "fix the JSON syntax at line {}, column {}",
+            error.line(),
+            error.column()
+        ),
+        Category::Eof => "the JSON ends early: close every `{` and `[`".to_owned(),
+        Category::Data => data_fix(&problem).to_owned(),
+        Category::Io => "check that the file is readable UTF-8 text".to_owned(),
+    };
+    Issue::new(path, problem, fix)
+}
+
+/// A fix for a structural error, from serde's stable message prefixes.
+fn data_fix(problem: &str) -> &'static str {
+    const FIXES: [(&str, &str); 4] = [
+        (
+            "unknown field",
+            "remove the field, or correct its spelling to one of the expected fields",
+        ),
+        (
+            "missing field",
+            "add the missing field (see schemas/platform-manifest.v1.json)",
+        ),
+        ("unknown variant", "use one of the expected values"),
+        ("invalid type", "change the value to the expected type"),
+    ];
+    FIXES
+        .iter()
+        .find(|(prefix, _)| problem.starts_with(prefix))
+        .map_or(
+            "check the value against schemas/platform-manifest.v1.json",
+            |(_, fix)| fix,
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn issue(text: &str) -> Issue {
+        decode(text.as_bytes()).unwrap_err()
+    }
+
+    const MINIMAL: &str = r#"{"platform": {"id": "d", "name": "D"}, "apps": []}"#;
+
+    #[test]
+    fn a_minimal_manifest_decodes() {
+        let record = decode(MINIMAL.as_bytes()).unwrap();
+        assert_eq!(record.platform.id, "d");
+        assert!(record.apps.is_empty());
+    }
+
+    #[test]
+    fn structural_errors_carry_the_json_path() {
+        let typo = r#"{"platform": {"id": "d", "name": "D"},
+            "apps": [{"appId": "a", "title": "A", "type": "web", "details": {"url": "x"}, "widow": {}}]}"#;
+        let found = issue(typo);
+        assert_eq!(found.path, "apps[0].widow");
+        assert!(
+            found
+                .problem
+                .starts_with("unknown field `widow`, expected one of"),
+            "{found}"
+        );
+        assert!(found.fix.starts_with("remove the field"));
+
+        let native = typo
+            .replace(r#""web""#, r#""native""#)
+            .replace(r#", "widow": {}"#, "");
+        let found = issue(&native);
+        assert_eq!(found.path, "apps[0].type");
+        assert!(
+            found
+                .problem
+                .starts_with("unknown variant `native`, expected `web`")
+        );
+
+        let found = issue(r#"{"platform": {"id": "d"}, "apps": []}"#);
+        assert_eq!(
+            (found.path.as_str(), found.fix.as_str()),
+            (
+                "platform",
+                "add the missing field (see schemas/platform-manifest.v1.json)"
+            )
+        );
+
+        let found = issue(r#"{"platform": {"id": 5, "name": "D"}, "apps": []}"#);
+        assert_eq!(found.path, "platform.id");
+        assert_eq!(found.fix, "change the value to the expected type");
+    }
+
+    #[test]
+    fn syntax_errors_name_the_line_and_column() {
+        let found = issue("{\n  \"platform\": {,\n}");
+        assert_eq!(found.fix, "fix the JSON syntax at line 2, column 16");
+        assert!(
+            issue(r#"{"platform": {"#)
+                .fix
+                .starts_with("the JSON ends early")
+        );
+        let trailing = issue(&format!("{MINIMAL} x"));
+        assert_eq!(trailing.path, ".");
+        assert!(trailing.problem.starts_with("trailing characters"));
+    }
+
+    #[test]
+    fn the_size_cap_applies_before_anything_else() {
+        // At the cap the bytes pass the size check and fail the next one (UTF-8) at once.
+        let max = Limit::ManifestBytes.max();
+        let at_cap = decode(&vec![0xff; max]).unwrap_err();
+        assert!(
+            at_cap.problem.starts_with("the manifest is not UTF-8 text"),
+            "{at_cap}"
+        );
+        let over = decode(&vec![0xff; max + 1]).unwrap_err();
+        assert_eq!(over.path, ".");
+        assert!(
+            over.problem.starts_with("manifest_bytes limit exceeded"),
+            "{over}"
+        );
+        assert_eq!(
+            over.fix,
+            "keep the manifest under 1048576 bytes; move large data out of it"
+        );
+    }
+
+    #[test]
+    fn a_byte_order_mark_is_accepted_and_bad_utf8_is_named() {
+        let with_bom = format!("\u{feff}{MINIMAL}");
+        assert!(decode(with_bom.as_bytes()).is_ok());
+        let found = decode(&[b'{', 0xff, b'}']).unwrap_err();
+        assert_eq!(found.path, ".");
+        assert!(found.problem.starts_with("the manifest is not UTF-8 text"));
+        assert_eq!(found.fix, "save the file as UTF-8");
+    }
+
+    #[test]
+    fn unknown_messages_get_a_general_fix() {
+        assert_eq!(
+            data_fix("something new"),
+            "check the value against schemas/platform-manifest.v1.json"
+        );
+    }
+}

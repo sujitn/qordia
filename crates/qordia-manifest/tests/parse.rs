@@ -1,0 +1,271 @@
+//! `parse` end to end: whole manifests in, a checked `Manifest` or a list of issues out.
+#![cfg(test)]
+
+use proptest::prelude::*;
+use qordia_core::{AppId, Limit};
+use qordia_manifest::{AppSource, Issue, Permission, parse};
+use url::Url;
+
+/// The richest application example in the FDC3 2.2 App Directory schema
+/// (`/components/examples/MyAppDefinition`), with the two vendor names under
+/// `hostManifests` and one vendor-specific key replaced by neutral ones.
+const APPD_EXAMPLE: &str = include_str!("fixtures/appd-v2-example.json");
+
+fn local() -> Url {
+    Url::parse("file:///C:/desk/qordia.json").unwrap()
+}
+
+/// A manifest with `apps`, `platform` fields after `id` and `name`, and top-level fields
+/// after `apps`. Each of the extras starts with a comma.
+fn manifest(apps: &str, platform: &str, top: &str) -> String {
+    format!(r#"{{"platform": {{"id": "acme", "name": "Acme"{platform}}}, "apps": [{apps}]{top}}}"#)
+}
+
+fn issues(text: &str) -> Vec<Issue> {
+    parse(text.as_bytes(), &local())
+        .unwrap_err()
+        .issues()
+        .to_vec()
+}
+
+const BLOTTER: &str = r#"{"appId": "blotter", "title": "Blotter", "type": "web", "details": {"url": "blotter/index.html"}}"#;
+const CHART: &str = r#"{"appId": "chart", "title": "Chart", "type": "web", "details": {"url": "https://charts.acme.example/"}, "permissions": ["apps.launch"], "window": {"width": 640, "height": 480, "resizable": false}}"#;
+
+#[test]
+fn the_fdc3_appd_example_is_accepted_field_for_field() {
+    let found = issues(&manifest(APPD_EXAMPLE, "", ""));
+    // Every AppD field parses; the one issue is Qordia's rule against plain http.
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].path, "apps[0].details.url");
+    assert!(
+        found[0]
+            .problem
+            .ends_with("is not https or http on localhost")
+    );
+
+    let https = APPD_EXAMPLE.replace(
+        "http://example.domain.com/app.html",
+        "https://example.domain.com/app.html",
+    );
+    let parsed = parse(manifest(&https, "", "").as_bytes(), &local()).unwrap();
+    assert_eq!(parsed.apps()[0].title, "My Application");
+}
+
+#[test]
+fn a_full_manifest_becomes_typed_apps_and_workspaces() {
+    const TOP: &str = r#", "workspaces": [{"id": "trading", "title": "Trading", "apps": [{"appId": "blotter"}, {"appId": "chart"}]}], "modules": [{"source": "@qordia/dock"}], "auth": {"issuer": "https://login.acme.example", "clientId": "desk"}, "state": {"url": "https://state.acme.example"}"#;
+    let extra = r#", "icon": "branding/icon.png", "startWorkspace": "trading""#;
+    let text = manifest(&format!("{BLOTTER}, {CHART}"), extra, TOP);
+    let parsed = parse(text.as_bytes(), &local()).unwrap();
+    assert_eq!(parsed.desk_id(), "acme");
+    assert_eq!(
+        parsed.platform().icon.as_ref().map(Url::as_str),
+        Some("file:///C:/desk/branding/icon.png")
+    );
+    let chart = parsed.app(&AppId::parse("chart").unwrap()).unwrap();
+    assert_eq!(
+        (chart.size.width(), chart.size.height(), chart.resizable),
+        (640, 480, false)
+    );
+    assert!(chart.permissions.contains(&Permission::AppsLaunch));
+    assert!(
+        matches!(&chart.source, AppSource::Remote(url) if url.as_str() == "https://charts.acme.example/")
+    );
+    let start = parsed.start_workspace().unwrap();
+    assert_eq!(
+        start.apps.iter().map(AppId::as_str).collect::<Vec<_>>(),
+        ["blotter", "chart"]
+    );
+    assert_eq!(parsed.workspaces().len(), 1);
+}
+
+#[test]
+fn a_manifest_from_the_network_is_named_after_its_host() {
+    let remote = Url::parse("https://desks.acme.example/trading/qordia.json").unwrap();
+    let parsed = parse(manifest(BLOTTER, "", "").as_bytes(), &remote).unwrap();
+    assert_eq!(parsed.desk_id(), "acme.https.desks.acme.example-3a443");
+    assert!(
+        matches!(&parsed.apps()[0].source, AppSource::Remote(url) if url.as_str() == "https://desks.acme.example/trading/blotter/index.html")
+    );
+    assert_eq!(parsed.start_workspace(), None);
+}
+
+#[test]
+fn platform_problems_are_reported_together() {
+    let text = r#"{"platform": {"id": "Acme Desk", "name": " ", "icon": "../icon.png", "startWorkspace": "nope"}, "apps": []}"#;
+    let found = issues(text);
+    let paths: Vec<&str> = found.iter().map(|i| i.path.as_str()).collect();
+    assert_eq!(
+        paths,
+        [
+            "platform.id",
+            "platform.name",
+            "platform.icon",
+            "platform.startWorkspace"
+        ]
+    );
+    assert!(found[0].fix.contains("acme-trading"));
+    let too_long = "a".repeat(Limit::DeskIdLength.max() + 1);
+    for id in ["-acme", "acme-", "a.b", &too_long] {
+        let text = manifest("", "", "").replace(r#""acme""#, &format!("\"{id}\""));
+        assert_eq!(issues(&text)[0].path, "platform.id", "{id}");
+    }
+}
+
+#[test]
+fn workspaces_must_be_unique_and_name_known_apps() {
+    let workspaces = r#", "workspaces": [
+        {"id": "a", "title": "A", "apps": [{"appId": "blotter"}, {"appId": "ghost"}]},
+        {"id": "a", "title": "Again", "apps": []},
+        {"id": "b c", "title": "", "apps": []}]"#;
+    let found = issues(&manifest(BLOTTER, "", workspaces));
+    let paths: Vec<&str> = found.iter().map(|i| i.path.as_str()).collect();
+    assert_eq!(
+        paths,
+        [
+            "workspaces[0].apps[1].appId",
+            "workspaces[1].id",
+            "workspaces[2].id",
+            "workspaces[2].title"
+        ]
+    );
+    assert_eq!(
+        found[0].problem,
+        "`ghost` is not the appId of any app in `apps`"
+    );
+}
+
+/// A top-level `field` holding `count` copies of `item`.
+fn top_list(field: &str, count: usize, item: &str) -> String {
+    format!(r#", "{field}": [{}]"#, vec![item; count].join(","))
+}
+
+/// Checks that `field` accepts `limit.max()` items and refuses one more.
+fn capped(field: &str, limit: Limit, item: impl Fn(usize) -> String) {
+    let max = limit.max();
+    let items = |count: usize| (0..count).map(&item).collect::<Vec<_>>().join(",");
+    let at_max = manifest("", "", &format!(r#", "{field}": [{}]"#, items(max)));
+    assert!(parse(at_max.as_bytes(), &local()).is_ok(), "{field} at max");
+    let over = manifest("", "", &format!(r#", "{field}": [{}]"#, items(max + 1)));
+    let expected = format!(
+        "{} limit exceeded: {} is above the maximum of {max}",
+        limit.name(),
+        max + 1
+    );
+    assert_eq!(issues(&over)[0].problem, expected);
+}
+
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "parses hundreds of entries, slow under Miri; the test step runs it"
+)]
+fn collection_caps_hold_at_the_boundary() {
+    capped("workspaces", Limit::Workspaces, |n| {
+        format!(r#"{{"id": "w{n}", "title": "W", "apps": []}}"#)
+    });
+    capped("modules", Limit::Modules, |_| {
+        r#"{"source": "m"}"#.to_owned()
+    });
+    let entries = top_list("apps", Limit::Windows.max() + 1, r#"{"appId": "blotter"}"#);
+    let crowded = manifest(
+        BLOTTER,
+        "",
+        &format!(r#", "workspaces": [{{"id": "w", "title": "W"{entries}}}]"#),
+    );
+    assert_eq!(issues(&crowded)[0].path, "workspaces[0].apps");
+}
+
+#[test]
+fn reports_are_capped() {
+    let max = Limit::ManifestIssues.max();
+    let bad = (0..max + 3).map(|n| {
+        format!(
+            r#"{{"appId": "a {n}", "title": "T", "type": "web", "details": {{"url": "x.html"}}}}"#
+        )
+    });
+    let found = issues(&manifest(&bad.collect::<Vec<_>>().join(","), "", ""));
+    assert_eq!(found.len(), max);
+}
+
+#[test]
+fn every_issue_has_a_path_and_a_fix() {
+    let cases = [
+        "not json".to_owned(),
+        r#"{"platform": {"id": "a", "name": "A"}, "apps": [], "extra": 1}"#.to_owned(),
+        manifest(
+            &BLOTTER.replace("blotter/index.html", "http://intranet/app"),
+            "",
+            "",
+        ),
+        manifest(&format!("{BLOTTER}, {BLOTTER}"), "", ""),
+    ];
+    for text in cases {
+        for issue in issues(&text) {
+            assert!(
+                !issue.path.is_empty() && !issue.problem.is_empty() && !issue.fix.is_empty(),
+                "{issue}"
+            );
+        }
+    }
+    let location = Url::parse("http://example.com/qordia.json").unwrap();
+    assert_eq!(
+        parse(manifest("", "", "").as_bytes(), &location)
+            .unwrap_err()
+            .issues()[0]
+            .path,
+        "."
+    );
+}
+
+/// JSON values built from the manifest's own vocabulary, so most cases get past the syntax
+/// check and exercise the structural and semantic checks.
+fn json() -> impl Strategy<Value = String> {
+    let words = prop_oneof![
+        Just("platform"),
+        Just("apps"),
+        Just("id"),
+        Just("name"),
+        Just("appId"),
+        Just("title"),
+        Just("type"),
+        Just("web"),
+        Just("details"),
+        Just("url"),
+        Just("window"),
+        Just("width"),
+        Just("workspaces"),
+        Just("permissions"),
+        Just("apps.launch"),
+        Just("../x"),
+        Just("startWorkspace"),
+    ];
+    let leaf = prop_oneof![
+        words.clone().prop_map(|w| format!("\"{w}\"")),
+        any::<i64>().prop_map(|n| n.to_string()),
+        Just("true".to_owned()),
+        Just("null".to_owned()),
+    ];
+    leaf.prop_recursive(4, 48, 6, move |inner| {
+        prop_oneof![
+            proptest::collection::vec(inner.clone(), 0..6)
+                .prop_map(|items| format!("[{}]", items.join(","))),
+            proptest::collection::vec((words.clone(), inner), 0..6).prop_map(|fields| {
+                let fields: Vec<String> =
+                    fields.iter().map(|(k, v)| format!("\"{k}\":{v}")).collect();
+                format!("{{{}}}", fields.join(","))
+            }),
+        ]
+    })
+}
+
+proptest! {
+    /// Parsing never panics, and a rejection always says where and how to fix it.
+    #[test]
+    fn parse_never_panics(text in prop_oneof![json(), any::<String>()]) {
+        if let Err(error) = parse(text.as_bytes(), &local()) {
+            prop_assert!(!error.issues().is_empty() && error.issues().len() <= Limit::ManifestIssues.max());
+            prop_assert!(error.issues().iter().all(|i| !i.path.is_empty() && !i.fix.is_empty()));
+        }
+    }
+}

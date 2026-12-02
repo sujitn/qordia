@@ -13,7 +13,8 @@ pub(crate) enum Layer {
     Tooling,
 }
 
-const DOMAIN: [&str; 6] = [
+const DOMAIN: [&str; 7] = [
+    "qordia-manifest",
     "qordia-fdc3",
     "qordia-windows",
     "qordia-permissions",
@@ -120,6 +121,7 @@ mod tests {
     #[test]
     fn every_planned_crate_has_a_layer() {
         assert_eq!(layer_of("qordia-fdc3"), Some(Layer::Domain));
+        assert_eq!(layer_of("qordia-manifest"), Some(Layer::Domain));
         assert_eq!(layer_of("qordia-adapter-tauri"), Some(Layer::Adapter));
         assert_eq!(layer_of("qordia-plugin-excel"), Some(Layer::Adapter));
         assert_eq!(layer_of("qordia-state-server"), Some(Layer::Root));

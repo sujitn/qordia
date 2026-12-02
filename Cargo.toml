@@ -13,19 +13,25 @@ publish = false
 # One place for every external version. Crates use `dep = { workspace = true }`.
 [workspace.dependencies]
 qordia-core = { path = "crates/qordia-core" }
+qordia-manifest = { path = "crates/qordia-manifest" }
+qordia-permissions = { path = "crates/qordia-permissions" }
 qordia-types = { path = "crates/qordia-types" }
+qordia-windows = { path = "crates/qordia-windows" }
 
+percent-encoding = "2"
 prettyplease = "0.2"
 proptest = "1"
 schemars = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+serde_path_to_error = "0.1"
 syn = "2"
 tauri = "2.13"
 tauri-build = "2.8"
 thiserror = "2"
 toml = "1"
 typify = { version = "0.10", default-features = false }
+url = "2.5"
 
 # Lints from docs/ENGINEERING_STANDARDS.md, section 1. Every crate opts in with
 # `[lints] workspace = true`; `cargo xtask check hygiene` enforces that.

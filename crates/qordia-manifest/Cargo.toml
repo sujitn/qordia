@@ -1,0 +1,24 @@
+[package]
+name = "qordia-manifest"
+description = "The platform manifest (qordia.json): parsed, checked and turned into typed apps, workspaces and branding."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+qordia-core = { workspace = true }
+qordia-types = { workspace = true }
+qordia-windows = { workspace = true }
+serde_json = { workspace = true }
+serde_path_to_error = { workspace = true }
+thiserror = { workspace = true }
+url = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+
+[lints]
+workspace = true
