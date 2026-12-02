@@ -59,6 +59,15 @@ jobs:
       - name: Test (TypeScript)
         run: pnpm test
 
-      # Installers (MSI, NSIS, DMG) arrive with packaging in M7 and M8.
+      # Installers (MSI, NSIS, DMG) arrive with distribution in M9.
       - name: Build the shell
         run: pnpm --filter @qordia/shell tauri build --debug --no-bundle
+
+      # The unsigned debug runtime, for the CLI (M8) and the release pipeline (M9) to fetch.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: qordia-runtime-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            target/debug/qordia-shell
+            target/debug/qordia-shell.exe
+          if-no-files-found: error
