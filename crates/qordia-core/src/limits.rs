@@ -48,11 +48,13 @@ pub enum Limit {
     MessageBytes,
     /// Most listeners (context, intent and event) one app instance registers.
     ListenersPerInstance,
+    /// Most icons, and most screenshots, one app lists.
+    ImagesPerApp,
 }
 
 impl Limit {
     /// Every limit, so tests can hit each one.
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::ContextPayloadBytes,
         Self::ListenersPerChannel,
         Self::WindowsPerApp,
@@ -73,6 +75,7 @@ impl Limit {
         Self::ErrorMessageChars,
         Self::MessageBytes,
         Self::ListenersPerInstance,
+        Self::ImagesPerApp,
     ];
 
     /// The largest allowed value.
@@ -89,6 +92,7 @@ impl Limit {
             | Self::Windows => 256,
             Self::WindowsPerApp => 32,
             Self::Modules | Self::Workspaces => 64,
+            Self::ImagesPerApp => 16,
             Self::QueueDepth | Self::BundlePathBytes | Self::ErrorMessageChars => 1024,
             Self::AppKeyLength => 59,
             Self::ManifestIssues => 20,
@@ -120,6 +124,7 @@ impl Limit {
             Self::IconBytes => "icon_bytes",
             Self::ErrorMessageChars => "error_message_chars",
             Self::MessageBytes => "message_bytes",
+            Self::ImagesPerApp => "images_per_app",
             Self::ListenersPerInstance => "listeners_per_instance",
         }
     }

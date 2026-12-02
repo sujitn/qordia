@@ -53,6 +53,11 @@ record. `appId`, `title`, `type` (`"web"`) and `details.url` are required. Every
 field is accepted with its AppD name, so an existing AppD record works unchanged. The only
 exception is a plain-http URL to a remote host, which Qordia refuses.
 
+Other FDC3 apps see `title`, `version`, `tooltip`, `description`, `icons` and `screenshots`
+as the app's FDC3 metadata. Other apps load the images, so each `src` must be an https URL
+(or http on localhost), or a path relative to a manifest that came from such a URL. An app
+lists at most 16 icons and 16 screenshots.
+
 Qordia adds three fields:
 - `window`: `width` and `height` in logical pixels (200 to 16384 wide, 150 to 16384 high;
   1024 by 768 by default), and `resizable` (default `true`).

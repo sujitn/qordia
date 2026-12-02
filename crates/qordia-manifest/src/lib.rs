@@ -10,6 +10,7 @@ mod apps;
 mod check;
 mod decode;
 mod error;
+mod listing;
 mod location;
 mod model;
 
@@ -17,7 +18,9 @@ use url::Url;
 
 pub use error::{Issue, ManifestError};
 pub use location::{NetworkRefusal, check_network};
-pub use model::{App, AppSource, Manifest, Platform, Workspace, WorkspaceId, WorkspaceKind};
+pub use model::{
+    App, AppSource, Listing, Manifest, Platform, Workspace, WorkspaceId, WorkspaceKind,
+};
 pub use qordia_types::manifest_v1::Permission;
 
 /// Parses and checks a manifest that was loaded from `location`, a `file:` URL or a network

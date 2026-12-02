@@ -34,21 +34,65 @@ const CHART: &str = r#"{"appId": "chart", "title": "Chart", "type": "web", "deta
 #[test]
 fn the_fdc3_appd_example_is_accepted_field_for_field() {
     let found = issues(&manifest(APPD_EXAMPLE, "", ""));
-    // Every AppD field parses; the one issue is Qordia's rule against plain http.
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert_eq!(found[0].path, "apps[0].details.url");
+    // Every AppD field parses; the issues are Qordia's rule against plain http.
+    let paths: Vec<&str> = found.iter().map(|i| i.path.as_str()).collect();
+    assert_eq!(
+        paths,
+        [
+            "apps[0].details.url",
+            "apps[0].icons[0].src",
+            "apps[0].screenshots[0].src",
+            "apps[0].screenshots[1].src"
+        ]
+    );
     assert!(
-        found[0]
-            .problem
-            .ends_with("is not https or http on localhost")
+        found
+            .iter()
+            .all(|i| i.problem.ends_with("is not https or http on localhost"))
     );
 
-    let https = APPD_EXAMPLE.replace(
-        "http://example.domain.com/app.html",
-        "https://example.domain.com/app.html",
-    );
+    let https = APPD_EXAMPLE.replace("http://", "https://");
     let parsed = parse(manifest(&https, "", "").as_bytes(), &local()).unwrap();
-    assert_eq!(parsed.apps()[0].title, "My Application");
+    let app = &parsed.apps()[0];
+    assert_eq!(app.title, "My Application");
+    assert_eq!(app.listing.version.as_deref(), Some("1.0.0"));
+    assert_eq!(
+        app.listing.tooltip.as_deref(),
+        Some("My example application definition")
+    );
+    assert_eq!(app.listing.icons[0].size.as_deref(), Some("256x256"));
+    assert_eq!(
+        app.listing.screenshots[1].label.as_deref(),
+        Some("The second screenshot of my example app")
+    );
+}
+
+/// A manifest with one app that has the extra fields `fields`, starting with a comma.
+fn one_app(fields: &str) -> String {
+    let app = format!(
+        r#"{{"appId": "a", "title": "A", "type": "web", "details": {{"url": "a.html"}}{fields}}}"#
+    );
+    manifest(&app, "", "")
+}
+
+#[test]
+fn images_resolve_to_urls_other_apps_can_load() {
+    let icon = |src: &str| one_app(&format!(r#", "icons": [{{"src": "{src}"}}]"#));
+    let found = issues(&icon("icons/a.png"));
+    assert_eq!(found[0].path, "apps[0].icons[0].src");
+    assert_eq!(
+        found[0].problem,
+        "`icons/a.png` is a local file, which other apps cannot load"
+    );
+    assert_eq!(
+        issues(&icon("http://acme.example/a.png"))[0].path,
+        "apps[0].icons[0].src"
+    );
+
+    let remote = Url::parse("https://desks.acme.example/trading/qordia.json").unwrap();
+    let parsed = parse(icon("icons/a.png").as_bytes(), &remote).unwrap();
+    let src = &parsed.apps()[0].listing.icons[0].src;
+    assert_eq!(src, "https://desks.acme.example/trading/icons/a.png");
 }
 
 #[test]
@@ -140,19 +184,27 @@ fn top_list(field: &str, count: usize, item: &str) -> String {
     format!(r#", "{field}": [{}]"#, vec![item; count].join(","))
 }
 
-/// Checks that `field` accepts `limit.max()` items and refuses one more.
-fn capped(field: &str, limit: Limit, item: impl Fn(usize) -> String) {
+/// `count` items made by `item`, joined by commas.
+fn items(count: usize, item: impl Fn(usize) -> String) -> String {
+    (0..count).map(item).collect::<Vec<_>>().join(",")
+}
+
+/// Checks that the manifest `with(count)` parses with `limit.max()` items, and that one more
+/// is refused at `path`.
+fn capped(path: &str, limit: Limit, with: impl Fn(usize) -> String) {
     let max = limit.max();
-    let items = |count: usize| (0..count).map(&item).collect::<Vec<_>>().join(",");
-    let at_max = manifest("", "", &format!(r#", "{field}": [{}]"#, items(max)));
-    assert!(parse(at_max.as_bytes(), &local()).is_ok(), "{field} at max");
-    let over = manifest("", "", &format!(r#", "{field}": [{}]"#, items(max + 1)));
+    assert!(
+        parse(with(max).as_bytes(), &local()).is_ok(),
+        "{path} at max"
+    );
+    let over = issues(&with(max + 1));
+    assert_eq!(over[0].path, path);
     let expected = format!(
         "{} limit exceeded: {} is above the maximum of {max}",
         limit.name(),
         max + 1
     );
-    assert_eq!(issues(&over)[0].problem, expected);
+    assert_eq!(over[0].problem, expected);
 }
 
 #[test]
@@ -161,12 +213,24 @@ fn capped(field: &str, limit: Limit, item: impl Fn(usize) -> String) {
     ignore = "parses hundreds of entries, slow under Miri; the test step runs it"
 )]
 fn collection_caps_hold_at_the_boundary() {
-    capped("workspaces", Limit::Workspaces, |n| {
-        format!(r#"{{"id": "w{n}", "title": "W", "apps": []}}"#)
+    capped("workspaces", Limit::Workspaces, |count| {
+        let each = items(count, |n| {
+            format!(r#"{{"id": "w{n}", "title": "W", "apps": []}}"#)
+        });
+        manifest("", "", &format!(r#", "workspaces": [{each}]"#))
     });
-    capped("modules", Limit::Modules, |_| {
-        r#"{"source": "m"}"#.to_owned()
+    capped("modules", Limit::Modules, |count| {
+        let each = items(count, |_| r#"{"source": "m"}"#.to_owned());
+        manifest("", "", &format!(r#", "modules": [{each}]"#))
     });
+    for field in ["icons", "screenshots"] {
+        capped(&format!("apps[0].{field}"), Limit::ImagesPerApp, |count| {
+            let each = items(count, |_| {
+                r#"{"src": "https://acme.example/i.png"}"#.to_owned()
+            });
+            one_app(&format!(r#", "{field}": [{each}]"#))
+        });
+    }
     let entries = top_list("apps", Limit::Windows.max() + 1, r#"{"appId": "blotter"}"#);
     let crowded = manifest(
         BLOTTER,

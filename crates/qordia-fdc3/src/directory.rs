@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use qordia_core::{AppId, InstanceId};
 use qordia_manifest::{App, Manifest};
-use qordia_types::fdc3::{AppIdentifier, AppMetadata};
+use qordia_types::fdc3::{AppIdentifier, AppMetadata, Icon, Image};
 
 /// The manifest's apps, as the agent describes them to other apps.
 #[derive(Debug)]
@@ -46,18 +46,30 @@ pub(crate) fn identifier(metadata: &AppMetadata) -> AppIdentifier {
 }
 
 fn metadata(app: &App) -> AppMetadata {
+    let listing = &app.listing;
+    let icons = listing.icons.iter().map(|icon| Icon {
+        src: icon.src.clone(),
+        size: icon.size.clone(),
+        type_: icon.type_.clone(),
+    });
+    let screenshots = listing.screenshots.iter().map(|shot| Image {
+        src: shot.src.clone(),
+        size: shot.size.clone(),
+        type_: shot.type_.clone(),
+        label: shot.label.clone(),
+    });
     AppMetadata {
         app_id: app.id.to_string(),
-        description: None,
+        description: listing.description.clone(),
         desktop_agent: None,
-        icons: Vec::new(),
+        icons: icons.collect(),
         instance_id: None,
         instance_metadata: serde_json::Map::new(),
         name: None,
         result_type: None,
-        screenshots: Vec::new(),
+        screenshots: screenshots.collect(),
         title: Some(app.title.clone()),
-        tooltip: None,
-        version: None,
+        tooltip: listing.tooltip.clone(),
+        version: listing.version.clone(),
     }
 }

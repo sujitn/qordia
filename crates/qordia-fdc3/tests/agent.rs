@@ -19,7 +19,8 @@ struct Desk {
 impl Desk {
     fn new() -> Self {
         let text = r#"{"platform": {"id": "d", "name": "D"}, "apps": [
-            {"appId": "blotter", "title": "Blotter", "type": "web", "details": {"url": "blotter/index.html"}}
+            {"appId": "blotter", "title": "Blotter", "type": "web", "details": {"url": "blotter/index.html"},
+             "version": "2.1.0", "tooltip": "Trades", "icons": [{"src": "https://acme.example/b.png"}]}
         ]}"#;
         let location = Url::parse("file:///desk/qordia.json").unwrap();
         let manifest = qordia_manifest::parse(text.as_bytes(), &location).unwrap();
@@ -86,7 +87,10 @@ fn get_info_describes_the_agent_and_the_caller() {
     assert_eq!(info["optionalFeatures"]["DesktopAgentBridging"], false);
     assert_eq!(
         info["appMetadata"],
-        json!({ "appId": "blotter", "instanceId": "b1", "title": "Blotter" })
+        json!({
+            "appId": "blotter", "instanceId": "b1", "title": "Blotter", "version": "2.1.0",
+            "tooltip": "Trades", "icons": [{ "src": "https://acme.example/b.png" }]
+        })
     );
 }
 

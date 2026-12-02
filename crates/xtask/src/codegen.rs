@@ -8,6 +8,8 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
+use typespace::TypespaceTrait;
+
 use crate::dacp;
 use crate::failure::{self, Context, Failure, Result};
 use crate::process;
@@ -143,7 +145,13 @@ fn ts_file_stem(module: &str) -> String {
 
 /// Rust types for `root_schema`, read from `schema`.
 fn rust_types(schema: &str, root_schema: schemars::schema::RootSchema) -> Result<String> {
-    let mut space = typify::TypeSpace::new(&typify::TypeSpaceSettings::default());
+    let mut settings = typify::TypeSpaceSettings::default();
+    // So checked models can hold generated types and still be compared.
+    settings.map_typespace_settings(|s| {
+        s.with_required_trait(TypespaceTrait::PartialEq)
+            .with_required_trait(TypespaceTrait::Eq)
+    });
+    let mut space = typify::TypeSpace::new(&settings);
     space
         .add_root_schema(root_schema)
         .context(format!("typify rejected {schema}"))?;

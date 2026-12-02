@@ -45,6 +45,8 @@ toml = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "ansi"] }
 typify = { version = "0.10", default-features = false }
+# typify's settings for generated code, to require derives on every type.
+typespace = { version = "0.1", default-features = false }
 url = "2.5"
 # Pinned: wasm-pack fetches the matching wasm-bindgen CLI, and the two must agree.
 wasm-bindgen = "=0.2.130"
