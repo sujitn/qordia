@@ -5,6 +5,32 @@ desktop agent. Apps written for FDC3 run unchanged: they broadcast and listen on
 private channels, open apps, and raise and handle intents. The apps a desk has, and the intents
 each handles, come from its manifest (see [the desk manifest](manifest.md)).
 
+## `window.fdc3` in every app window
+
+The runtime puts `window.fdc3` in every app window before the app's own scripts run. Apps
+install nothing. It is there at once; calls made before it has connected to the desktop agent
+wait for it. Then the window gets the standard `fdc3Ready` event. Code written for any FDC3
+desktop agent can wait for it the standard way:
+
+```js
+const fdc3 =
+  window.fdc3 ??
+  (await new Promise((resolve) => {
+    window.addEventListener('fdc3Ready', () => resolve(window.fdc3), { once: true });
+  }));
+```
+
+When more than one app or window can handle a raised intent, the runtime asks the user in its
+resolver window. It lists a new window of each app whose manifest entry declares the intent,
+and each open window listening for it, under the names in the manifest. Cancelling rejects the
+raise with `UserCancelledResolution`.
+
+`window.close()` closes the app's window, as in a browser.
+
+The examples show it end to end: `pnpm dev` opens a blotter and a chart. Clicking a trade in
+the blotter broadcasts its instrument on user channel 1, and the chart redraws. A trade's Chart
+button raises `ViewChart`, which the chart and the price ladder both handle.
+
 ## Testing apps without the runtime
 
 `@qordia/testing` runs apps against the real desktop agent, compiled to WebAssembly, in Vitest,

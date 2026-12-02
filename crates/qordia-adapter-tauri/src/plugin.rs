@@ -135,7 +135,9 @@ async fn fdc3_connect<R: Runtime>(
     }
     let attach = || transport.connect(instance.clone(), channel);
     desk.fdc3_connect(&instance, attach)
-        .map_err(|error| to_platform_error(&error))
+        .map_err(|error| to_platform_error(&error))?;
+    tracing::info!(%instance, "a page joined the desktop agent");
+    Ok(())
 }
 
 /// `fdc3_post`: one FDC3 message, as JSON, from the page in the calling app window.

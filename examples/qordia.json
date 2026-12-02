@@ -21,7 +21,29 @@
       "type": "web",
       "description": "A price chart, from a static bundle with no web server.",
       "details": { "url": "chart/index.html" },
-      "window": { "width": 640, "height": 420 }
+      "window": { "width": 640, "height": 420 },
+      "interop": {
+        "intents": {
+          "listensFor": {
+            "ViewChart": { "displayName": "View Chart", "contexts": ["fdc3.instrument"] }
+          }
+        }
+      }
+    },
+    {
+      "appId": "ladder",
+      "title": "Price Ladder",
+      "type": "web",
+      "description": "Bids and asks for an instrument, opened when the user picks it to view one.",
+      "details": { "url": "ladder/index.html" },
+      "window": { "width": 320, "height": 420 },
+      "interop": {
+        "intents": {
+          "listensFor": {
+            "ViewChart": { "displayName": "Show Ladder", "contexts": ["fdc3.instrument"] }
+          }
+        }
+      }
     }
   ],
   "workspaces": [

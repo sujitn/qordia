@@ -1,6 +1,6 @@
 //! The `WindowHost` port and what flows across it.
 
-use qordia_core::{AppKey, InstanceId};
+use qordia_core::{AppId, AppKey, InstanceId};
 use url::Url;
 
 use crate::geometry::Size;
@@ -48,6 +48,8 @@ pub enum HostEvent {
 /// Everything the host needs to open one app window.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WindowSpec {
+    /// The app, as the manifest names it.
+    pub app: AppId,
     /// The new instance. The host derives the window's label from it and `key`.
     pub instance: InstanceId,
     /// The app's key, which ties the window to the app's capability and bundle origin.

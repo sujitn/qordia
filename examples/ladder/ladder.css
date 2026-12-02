@@ -1,0 +1,30 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+}
+
+body {
+  margin: 1.5rem;
+}
+
+table {
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+td {
+  padding: 0.2rem 0.8rem;
+  text-align: right;
+}
+
+.ask {
+  color: #d1453b;
+}
+
+.bid {
+  color: #2e9e5b;
+}
+
+#status {
+  opacity: 0.7;
+}

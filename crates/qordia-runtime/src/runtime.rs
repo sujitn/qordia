@@ -95,6 +95,7 @@ impl Runtime {
     /// Asks the host for the window of `instance`, reserved for `app`.
     fn open_window(&self, app: &App, instance: &InstanceId) -> Result<(), RuntimeError> {
         let spec = WindowSpec {
+            app: app.id.clone(),
             instance: instance.clone(),
             key: app.key.clone(),
             title: app.title.clone(),

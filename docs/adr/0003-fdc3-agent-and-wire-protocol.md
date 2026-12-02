@@ -54,7 +54,9 @@ writes the transport. The preload sets `window.fdc3` at once, connects, then fir
 
 The preload is one script. `cargo xtask codegen` builds it and commits it under the Tauri
 adapter's `src/generated/`, and the adapter embeds it, so building the runtime needs no Node.
-`check codegen` fails when it is stale.
+`check codegen` fails when it is stale. The adapter wraps it in a function per window, which
+defines the window's app instance and returns at once on any origin but the app's own, so a
+sign-in page or a site the app links to gets no `window.fdc3`.
 
 ### One agent
 

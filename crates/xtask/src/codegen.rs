@@ -1,8 +1,10 @@
 //! `codegen`: JSON Schemas in `schemas/` become Rust types in `qordia-types` (typify) and
 //! TypeScript types in `@qordia/protocol` (json-schema-to-typescript). The FDC3 message
 //! schemas in `schemas/fdc3/` become one Rust module (see `dacp`); TypeScript gets the same
-//! types from `@finos/fdc3-schema`. The output is committed; `cargo xtask check codegen` fails
-//! when it no longer matches the schemas, or when the FDC3 copies differ from the published ones.
+//! types from `@finos/fdc3-schema`. It also bundles the `window.fdc3` preload from
+//! `@qordia/sdk-fdc3` into the Tauri adapter, so building the runtime needs no Node. The output is
+//! committed; `cargo xtask check codegen` fails when it no longer matches its sources, or when the
+//! FDC3 copies differ from the published ones.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -18,6 +20,9 @@ use crate::repo::{self, extension};
 
 const RUST_DIR: &str = "crates/qordia-types/src/generated";
 const TS_DIR: &str = "packages/protocol/src/generated";
+const PRELOAD_DIR: &str = "crates/qordia-adapter-tauri/src/generated";
+/// Each directory that holds only generated output.
+const OUTPUT_DIRS: [&str; 3] = [RUST_DIR, TS_DIR, PRELOAD_DIR];
 const SCRATCH_DIR: &str = "target/xtask/codegen";
 
 /// One generated file: repo-relative path and expected contents (LF line endings).
@@ -30,7 +35,7 @@ struct Output {
 pub(crate) fn write(root: &Path) -> Result {
     let outputs = render(root, &repo::files(root)?)?;
     let expected: BTreeSet<&str> = outputs.iter().map(|o| o.path.as_str()).collect();
-    for dir in [RUST_DIR, TS_DIR] {
+    for dir in OUTPUT_DIRS {
         fs::create_dir_all(root.join(dir)).context(format!("cannot create {dir}"))?;
         for orphan in existing(root, dir)?
             .iter()
@@ -61,12 +66,12 @@ pub(crate) fn check(root: &Path) -> Result {
         }
     }
     let expected: BTreeSet<&str> = outputs.iter().map(|o| o.path.as_str()).collect();
-    for dir in [RUST_DIR, TS_DIR] {
+    for dir in OUTPUT_DIRS {
         for file in existing(root, dir)?
             .iter()
             .filter(|f| !expected.contains(f.as_str()))
         {
-            violations.push(format!("{file} is not generated from any schema"));
+            violations.push(format!("{file} is not generated from any source"));
         }
     }
     if !violations.is_empty() {
@@ -95,7 +100,7 @@ fn render(root: &Path, files: &[String]) -> Result<Vec<Output>> {
         .iter()
         .filter(|f| f.starts_with("schemas/") && !f.starts_with(&fdc3) && extension(f) == "json")
         .collect();
-    let mut outputs = Vec::with_capacity(schemas.len() * 2 + 3);
+    let mut outputs = Vec::with_capacity(schemas.len() * 2 + 4);
     let mut modules = Vec::with_capacity(schemas.len() + 1);
     for schema in schemas {
         let module = module_name(schema);
@@ -106,10 +111,9 @@ fn render(root: &Path, files: &[String]) -> Result<Vec<Output>> {
             path: format!("{RUST_DIR}/{module}.rs"),
             text: rust,
         });
-        let ts = process::capture("node", &["tools/codegen-ts.mjs", schema], root)?;
         outputs.push(Output {
             path: format!("{TS_DIR}/{}.ts", ts_file_stem(&module)),
-            text: ts.replace("\r\n", "\n"),
+            text: node(root, &["tools/codegen-ts.mjs", schema])?,
         });
         modules.push(module);
     }
@@ -131,7 +135,16 @@ fn render(root: &Path, files: &[String]) -> Result<Vec<Output>> {
         path: format!("{RUST_DIR}/mod.rs"),
         text: rustfmt(root, "mod", &rust_mod(&modules))?,
     });
+    outputs.push(Output {
+        path: format!("{PRELOAD_DIR}/preload.js"),
+        text: node(root, &["tools/build-preload.mjs"])?,
+    });
     Ok(outputs)
+}
+
+/// What a Node script in the repo prints, with LF line endings.
+fn node(root: &Path, args: &[&str]) -> Result<String> {
+    Ok(process::capture("node", args, root)?.replace("\r\n", "\n"))
 }
 
 /// `schemas/ipc/open.v1.json` becomes `ipc_open_v1`.

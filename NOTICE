@@ -1,0 +1,17 @@
+Qordia
+Copyright the Qordia contributors. Licensed under the Apache License 2.0 or the MIT license,
+at your option.
+
+The Qordia runtime embeds the window.fdc3 preload
+(crates/qordia-adapter-tauri/src/generated/preload.js), a bundle of third-party code:
+
+- @finos/fdc3-agent-proxy, @finos/fdc3-standard and @finos/fdc3-schema, from FDC3
+  (https://github.com/finos/FDC3), under the Apache License 2.0. This product includes
+  software developed at the Fintech Open Source Foundation (https://www.finos.org/).
+- @tauri-apps/api (https://github.com/tauri-apps/tauri), under the Apache License 2.0 or the
+  MIT license.
+
+schemas/fdc3/ holds copies of the FDC3 2.2 message schemas from FDC3, under the Apache License
+2.0.
+
+The text of both licenses is in LICENSE-APACHE and LICENSE-MIT.
