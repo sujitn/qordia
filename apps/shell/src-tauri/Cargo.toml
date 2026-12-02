@@ -1,0 +1,18 @@
+[package]
+name = "qordia-shell"
+description = "The Qordia desktop shell: a composition root that builds adapters, wires the runtime and opens windows."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[build-dependencies]
+tauri-build = { workspace = true }
+
+[dependencies]
+tauri = { workspace = true }
+
+[lints]
+workspace = true

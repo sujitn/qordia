@@ -1,0 +1,15 @@
+{
+  "name": "@qordia/shell",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The Qordia desktop shell (Tauri 2). A composition root only.",
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "tauri dev",
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "~2.13.0"
+  }
+}

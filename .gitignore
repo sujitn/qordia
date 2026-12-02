@@ -1,6 +1,11 @@
 node_modules/
 target/
 dist/
+coverage/
+*.tsbuildinfo
 .env
 *.log
 .DS_Store
+
+# Tauri writes JSON schemas for capabilities here on every build.
+apps/shell/src-tauri/gen/

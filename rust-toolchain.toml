@@ -1,0 +1,5 @@
+# Pinned so new clippy lints never break CI unannounced. Bump deliberately.
+[toolchain]
+channel = "1.99.0"
+components = ["rustfmt", "clippy", "llvm-tools"]
+profile = "minimal"

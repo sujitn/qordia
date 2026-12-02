@@ -1,0 +1,23 @@
+[package]
+name = "qordia-core"
+description = "Shared primitives: typed ids, bounded collections, the error model, Clock and IdGen ports, limits."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# Deterministic fakes for the Clock and IdGen ports. Other crates enable it as a dev-dependency.
+fakes = []
+
+[dependencies]
+qordia-types = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+
+[lints]
+workspace = true

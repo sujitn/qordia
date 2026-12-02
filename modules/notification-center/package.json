@@ -1,0 +1,11 @@
+{
+  "name": "@qordia/notification-center",
+  "version": "0.0.0",
+  "private": true,
+  "description": "First-party notification center module: toasts, history and actions. Stub until M6.",
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  }
+}

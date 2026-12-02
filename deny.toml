@@ -1,0 +1,45 @@
+# cargo-deny: advisories, licences, bans and sources. Run by `cargo xtask check deny`.
+
+[graph]
+# Windows and macOS are the supported targets; Linux-only crates (GTK) are not shipped yet.
+targets = [
+  "x86_64-pc-windows-msvc",
+  "aarch64-pc-windows-msvc",
+  "x86_64-apple-darwin",
+  "aarch64-apple-darwin",
+]
+all-features = true
+
+[advisories]
+# Any vulnerability, unsound or unmaintained crate fails. Accepted advisories go in
+# `ignore` with the reason and the milestone that removes them.
+yanked = "deny"
+ignore = []
+
+[licenses]
+# Only licences actually present in the tree; add one when a new dependency needs it.
+allow = [
+  "Apache-2.0",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "CC0-1.0",
+  "MIT",
+  "MIT-0",
+  "MPL-2.0",
+  "Unicode-3.0",
+  "Zlib",
+]
+confidence-threshold = 0.9
+
+[bans]
+# Tauri's tree pulls several versions of some crates (windows-sys, bitflags...). Duplicates
+# are reported but do not fail; see docs/adr/0001-architecture.md.
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+highlight = "all"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

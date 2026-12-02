@@ -1,0 +1,13 @@
+# Thresholds from docs/ENGINEERING_STANDARDS.md, section 1.
+too-many-lines-threshold = 60
+cognitive-complexity-threshold = 15
+excessive-nesting-threshold = 4
+too-many-arguments-threshold = 7
+
+# "No unwrap, expect, panic or unchecked indexing outside tests" (rule 7).
+# These keys express the "outside tests" part. See docs/adr/0001-architecture.md.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true
+allow-print-in-tests = true

@@ -1,0 +1,11 @@
+{
+  "name": "@qordia/launcher",
+  "version": "0.0.0",
+  "private": true,
+  "description": "First-party launcher module: a command palette for apps, workspaces and commands. Stub until M6.",
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  }
+}
