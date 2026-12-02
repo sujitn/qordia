@@ -264,12 +264,12 @@ Tasks:
 - Apps are either a URL (remote or localhost) or a static web bundle folder referenced from the manifest and served by the runtime over a custom protocol.
 
 Acceptance:
-- [ ] `examples/qordia.json` with 2 apps opens 2 windows.
-- [ ] The same runtime binary, unchanged, runs two different manifests with different apps and branding.
-- [ ] An app given as a static bundle folder (no dev server) loads and works.
-- [ ] A bad manifest prints an error naming the field and the fix.
-- [ ] A remote app cannot call any IPC command outside its capability (test it).
-- [ ] `qordia-windows` and `qordia-permissions` are tested with fakes only, with no Tauri in their dependency tree.
+- [x] `examples/qordia.json` with 2 apps opens 2 windows.
+- [x] The same runtime binary, unchanged, runs two different manifests with different apps and branding.
+- [x] An app given as a static bundle folder (no dev server) loads and works.
+- [x] A bad manifest prints an error naming the field and the fix.
+- [x] A remote app cannot call any IPC command outside its capability (test it).
+- [x] `qordia-windows` and `qordia-permissions` are tested with fakes only, with no Tauri in their dependency tree.
 
 Prompt:
 ```
