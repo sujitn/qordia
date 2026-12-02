@@ -1,0 +1,53 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "apps/shell/src-tauri", "services/state-server"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.92"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/sujitn/qordia"
+publish = false
+
+# One place for every external version. Crates use `dep = { workspace = true }`.
+[workspace.dependencies]
+qordia-core = { path = "crates/qordia-core" }
+qordia-types = { path = "crates/qordia-types" }
+
+prettyplease = "0.2"
+proptest = "1"
+schemars = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+syn = "2"
+tauri = "2.13"
+tauri-build = "2.8"
+thiserror = "2"
+toml = "1"
+typify = { version = "0.10", default-features = false }
+
+# Lints from docs/ENGINEERING_STANDARDS.md, section 1. Every crate opts in with
+# `[lints] workspace = true`; `cargo xtask check hygiene` enforces that.
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+unreachable_pub = "deny"
+
+[workspace.lints.clippy]
+pedantic = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+indexing_slicing = "deny"
+let_underscore_must_use = "deny"
+print_stdout = "deny"
+dbg_macro = "deny"
+too_many_lines = "deny"
+cognitive_complexity = "deny"
+excessive_nesting = "deny"
+
+[profile.dev.package."*"]
+debug = false

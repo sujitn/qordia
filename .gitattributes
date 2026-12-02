@@ -1,0 +1,9 @@
+# LF everywhere, so fmt and prettier checks agree on Windows and macOS.
+* text=auto eol=lf
+
+*.png binary
+*.ico binary
+*.icns binary
+
+crates/qordia-types/src/generated/** linguist-generated=true
+packages/protocol/src/generated/** linguist-generated=true
