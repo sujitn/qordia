@@ -1,22 +1,26 @@
 //! The agent: a state machine fed one input at a time.
 
 use std::collections::BTreeMap;
+use std::ops::ControlFlow;
+use std::sync::Arc;
 
 use qordia_core::{AppId, Classify, CoreError, ErrorCode, IdGen, InstanceId, Limit, Timestamp};
 use qordia_types::fdc3::{
-    AgentEvent, AgentResponse, AppMetadata, AppRequest, GetCurrentChannelSuccessResponsePayload,
+    AgentEvent, AgentResponse, AgentResponseMeta, AppRequest, AppRequestMeta,
 };
 use serde::Serialize;
 
+use crate::apps;
+use crate::channels::Channels;
+use crate::connection::Connection;
 use crate::directory::{self, Directory};
-use crate::events::{self, EventListeners};
 use crate::wire::{self, Turn};
 
 /// What happened, fed to [`Agent::handle`] one at a time.
 #[derive(Debug)]
 pub enum Input<'a> {
     /// An app instance opened its connection. A second connection from the same instance (a
-    /// reload) starts it afresh.
+    /// reload) starts it afresh, as if it had disconnected first.
     Connected {
         /// The instance.
         instance: InstanceId,
@@ -31,7 +35,8 @@ pub enum Input<'a> {
         /// The message, as the JSON it sent.
         json: &'a str,
     },
-    /// An instance closed; it no longer sends or receives anything.
+    /// An instance closed; it no longer sends or receives anything, and leaves its private
+    /// channels.
     Disconnected {
         /// The instance.
         instance: &'a InstanceId,
@@ -44,8 +49,8 @@ pub enum Input<'a> {
 pub enum AgentMessage {
     /// The answer to one request.
     Response(Box<AgentResponse>),
-    /// Something the instance listens for.
-    Event(Box<AgentEvent>),
+    /// Something the instance listens for. One event can go to many instances.
+    Event(Arc<AgentEvent>),
 }
 
 impl From<AgentResponse> for AgentMessage {
@@ -121,18 +126,12 @@ impl Classify for Rejection {
     }
 }
 
-#[derive(Debug)]
-struct Connection {
-    /// The instance's app metadata, with its `instanceId`.
-    metadata: AppMetadata,
-    events: EventListeners,
-}
-
 /// The FDC3 desktop agent.
 #[derive(Debug)]
 pub struct Agent {
     directory: Directory,
-    connections: BTreeMap<InstanceId, Connection>,
+    pub(crate) connections: BTreeMap<InstanceId, Connection>,
+    pub(crate) channels: Channels,
 }
 
 impl Agent {
@@ -142,6 +141,7 @@ impl Agent {
         Self {
             directory,
             connections: BTreeMap::new(),
+            channels: Channels::new(),
         }
     }
 
@@ -158,27 +158,37 @@ impl Agent {
     ) -> Result<Outbox, Rejection> {
         let mut turn = Turn::new(now, ids);
         match input {
-            Input::Connected { instance, app } => self.connect(instance, app)?,
+            Input::Connected { instance, app } => self.connect(&mut turn, instance, app)?,
             Input::Message { from, json } => self.receive(&mut turn, from, json)?,
-            Input::Disconnected { instance } => {
-                self.connections.remove(instance);
-            }
+            Input::Disconnected { instance } => self.disconnect(&mut turn, instance),
         }
         Ok(turn.into_outbox())
     }
 
-    fn connect(&mut self, instance: InstanceId, app: AppId) -> Result<(), Rejection> {
+    fn connect(
+        &mut self,
+        turn: &mut Turn<'_>,
+        instance: InstanceId,
+        app: AppId,
+    ) -> Result<(), Rejection> {
         let metadata = self
             .directory
             .instance_metadata(&app, &instance)
             .ok_or(Rejection::UnknownApp(app))?;
-        if !self.connections.contains_key(&instance) {
+        if self.connections.contains_key(&instance) {
+            self.disconnect(turn, &instance);
+        } else {
             Limit::Windows.check(self.connections.len() + 1)?;
         }
-        let events = EventListeners::new();
-        self.connections
-            .insert(instance, Connection { metadata, events });
+        self.connections.insert(instance, Connection::new(metadata));
         Ok(())
+    }
+
+    fn disconnect(&mut self, turn: &mut Turn<'_>, instance: &InstanceId) {
+        for id in self.channels.memberships(instance) {
+            self.leave_private(turn, instance, &id);
+        }
+        self.connections.remove(instance);
     }
 
     fn receive(
@@ -187,41 +197,49 @@ impl Agent {
         from: &InstanceId,
         json: &str,
     ) -> Result<(), Rejection> {
-        let connection = self
-            .connections
-            .get_mut(from)
-            .ok_or_else(|| Rejection::NotConnected(from.clone()))?;
+        let connection = self.connections.get(from);
+        let caller = connection.ok_or_else(|| Rejection::NotConnected(from.clone()))?;
         let request = wire::decode(json)?;
-        let source = directory::identifier(&connection.metadata);
         let response = match request {
             AppRequest::GetInfoRequest { meta, .. } => AgentResponse::GetInfoResponse {
-                meta: turn.reply_meta(&meta, source),
-                payload: crate::apps::info(&connection.metadata),
+                meta: self.reply(turn, from, &meta),
+                payload: apps::info(&caller.metadata),
             },
-            AppRequest::GetCurrentChannelRequest { meta, .. } => {
-                let payload = GetCurrentChannelSuccessResponsePayload { channel: None };
-                AgentResponse::GetCurrentChannelResponse {
-                    meta: turn.reply_meta(&meta, source),
-                    payload: payload.into(),
+            request => match self.answer(turn, from, request) {
+                ControlFlow::Break(response) => response,
+                // Until the agent handles every request.
+                ControlFlow::Continue(_) => {
+                    return Err(wire::malformed(json, "not supported yet".to_owned()));
                 }
-            }
-            AppRequest::AddEventListenerRequest { meta, payload } => {
-                let uuid = turn.uuid();
-                AgentResponse::AddEventListenerResponse {
-                    meta: turn.reply_meta(&meta, source),
-                    payload: events::add(&mut connection.events, uuid, payload.type_),
-                }
-            }
-            AppRequest::EventListenerUnsubscribeRequest { meta, payload } => {
-                AgentResponse::EventListenerUnsubscribeResponse {
-                    meta: turn.reply_meta(&meta, source),
-                    payload: events::remove(&mut connection.events, &payload.listener_uuid),
-                }
-            }
-            // Until the agent handles every request.
-            _ => return Err(wire::malformed(json, "not supported yet".to_owned())),
+            },
         };
-        turn.send(from, response);
+        turn.send_response(from, response);
         Ok(())
+    }
+
+    /// Answers a request from `from`, or gives it back when the agent does not handle it.
+    fn answer(
+        &mut self,
+        turn: &mut Turn<'_>,
+        from: &InstanceId,
+        request: AppRequest,
+    ) -> ControlFlow<AgentResponse, AppRequest> {
+        let request = self.context_request(turn, from, request)?;
+        let request = self.user_request(turn, from, request)?;
+        self.private_request(turn, from, request)
+    }
+
+    /// The metadata of the response to `request` from `from`.
+    pub(crate) fn reply(
+        &self,
+        turn: &Turn<'_>,
+        from: &InstanceId,
+        request: &AppRequestMeta,
+    ) -> AgentResponseMeta {
+        let source = self
+            .connections
+            .get(from)
+            .map(|c| directory::identifier(&c.metadata));
+        turn.reply_meta(request, source)
     }
 }

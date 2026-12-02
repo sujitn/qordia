@@ -50,11 +50,20 @@ pub enum Limit {
     ListenersPerInstance,
     /// Most icons, and most screenshots, one app lists.
     ImagesPerApp,
+    /// Most app channels on the desk. App channels last as long as the desk.
+    AppChannels,
+    /// Most private channels open at once, across the desk.
+    PrivateChannels,
+    /// Most context types one channel keeps (its latest context of each).
+    ContextTypesPerChannel,
+    /// Most bytes of context one channel keeps (its latest context of each type), so one
+    /// full-size context always fits.
+    ChannelContextBytes,
 }
 
 impl Limit {
     /// Every limit, so tests can hit each one.
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 25] = [
         Self::ContextPayloadBytes,
         Self::ListenersPerChannel,
         Self::WindowsPerApp,
@@ -76,13 +85,20 @@ impl Limit {
         Self::MessageBytes,
         Self::ListenersPerInstance,
         Self::ImagesPerApp,
+        Self::AppChannels,
+        Self::PrivateChannels,
+        Self::ContextTypesPerChannel,
+        Self::ChannelContextBytes,
     ];
 
     /// The largest allowed value.
     #[must_use]
     pub const fn max(self) -> usize {
         match self {
-            Self::ContextPayloadBytes | Self::ManifestBytes | Self::IconBytes => 1024 * 1024,
+            Self::ContextPayloadBytes
+            | Self::ChannelContextBytes
+            | Self::ManifestBytes
+            | Self::IconBytes => 1024 * 1024,
             Self::BundleFileBytes => 32 * 1024 * 1024,
             Self::MessageBytes => 1024 * 1024 + 64 * 1024,
             Self::ListenersPerChannel
@@ -91,7 +107,11 @@ impl Limit {
             | Self::Apps
             | Self::Windows => 256,
             Self::WindowsPerApp => 32,
-            Self::Modules | Self::Workspaces => 64,
+            Self::Modules
+            | Self::Workspaces
+            | Self::AppChannels
+            | Self::PrivateChannels
+            | Self::ContextTypesPerChannel => 64,
             Self::ImagesPerApp => 16,
             Self::QueueDepth | Self::BundlePathBytes | Self::ErrorMessageChars => 1024,
             Self::AppKeyLength => 59,
@@ -125,6 +145,10 @@ impl Limit {
             Self::ErrorMessageChars => "error_message_chars",
             Self::MessageBytes => "message_bytes",
             Self::ImagesPerApp => "images_per_app",
+            Self::AppChannels => "app_channels",
+            Self::PrivateChannels => "private_channels",
+            Self::ContextTypesPerChannel => "context_types_per_channel",
+            Self::ChannelContextBytes => "channel_context_bytes",
             Self::ListenersPerInstance => "listeners_per_instance",
         }
     }

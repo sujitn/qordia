@@ -5,6 +5,34 @@ import type { BrowserTypes } from '@finos/fdc3-schema';
 type AppRequestMessage = BrowserTypes.AppRequestMessage;
 type AgentMessage = BrowserTypes.AgentResponseMessage | BrowserTypes.AgentEventMessage;
 
+/** A message port as Node.js has it, where an idle port must not keep the process alive. */
+type Port = MessagePort & { ref?: () => void; unref?: () => void };
+
+/**
+ * Runs each task in a task of its own, in order. Hidden windows throttle timers but not
+ * message ports, and fake timers in an app's tests leave message ports alone.
+ */
+function taskQueue(): (task: () => void) => void {
+  const tasks: (() => void)[] = [];
+  const { port1, port2 } = new MessageChannel();
+  const receiver: Port = port1;
+  receiver.onmessage = () => {
+    try {
+      tasks.shift()?.();
+    } finally {
+      if (tasks.length === 0) {
+        receiver.unref?.();
+      }
+    }
+  };
+  receiver.unref?.();
+  return (task) => {
+    tasks.push(task);
+    receiver.ref?.();
+    port2.postMessage(null);
+  };
+}
+
 /** Sends one message, as JSON, to the desktop agent. */
 export type Send = (json: string) => void | Promise<void>;
 
@@ -16,6 +44,7 @@ export type Send = (json: string) => void | Promise<void>;
 export class QordiaMessaging extends AbstractMessaging {
   readonly #send: Send;
   readonly #listeners = new Map<string, RegisterableListener>();
+  readonly #later = taskQueue();
   #sending: Promise<void> = Promise.resolve();
 
   constructor(identity: AppIdentifier, send: Send) {
@@ -61,8 +90,14 @@ export class QordiaMessaging extends AbstractMessaging {
     this.#listeners.delete(id);
   }
 
-  /** Delivers one message from the desktop agent. */
+  /** Delivers one message from the desktop agent, in a task of its own (see ADR 0003). */
   receive(message: AgentMessage): void {
+    this.#later(() => {
+      this.#dispatch(message);
+    });
+  }
+
+  #dispatch(message: AgentMessage): void {
     for (const listener of [...this.#listeners.values()]) {
       if (listener.filter(message)) {
         listener.action(message);

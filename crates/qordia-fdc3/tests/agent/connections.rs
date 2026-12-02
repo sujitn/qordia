@@ -1,73 +1,12 @@
-//! The agent through its public API, with fake ids and a fixed clock.
-#![cfg(test)]
+//! Connecting, disconnecting, and requests every instance can make.
 
 use std::cell::RefCell;
 
-use qordia_core::fakes::SequentialIdGen;
-use qordia_core::{AppId, Classify, ErrorCode, InstanceId, Limit, Timestamp};
-use qordia_fdc3::{Agent, AgentMessage, Directory, Input, Outbox, Rejection, Transport};
+use qordia_core::{AppId, Classify, ErrorCode, InstanceId, Limit};
+use qordia_fdc3::{AgentMessage, Input, Rejection, Transport};
 use serde_json::{Value, json};
-use url::Url;
 
-const NOW: Timestamp = Timestamp::from_millis(1_796_211_045_123);
-
-struct Desk {
-    agent: Agent,
-    ids: SequentialIdGen,
-}
-
-impl Desk {
-    fn new() -> Self {
-        let text = r#"{"platform": {"id": "d", "name": "D"}, "apps": [
-            {"appId": "blotter", "title": "Blotter", "type": "web", "details": {"url": "blotter/index.html"},
-             "version": "2.1.0", "tooltip": "Trades", "icons": [{"src": "https://acme.example/b.png"}]}
-        ]}"#;
-        let location = Url::parse("file:///desk/qordia.json").unwrap();
-        let manifest = qordia_manifest::parse(text.as_bytes(), &location).unwrap();
-        Self {
-            agent: Agent::new(Directory::new(&manifest)),
-            ids: SequentialIdGen::new(),
-        }
-    }
-
-    fn handle(&mut self, input: Input<'_>) -> Result<Outbox, Rejection> {
-        self.agent.handle(NOW, &self.ids, input)
-    }
-
-    fn connect(&mut self, instance: &str, app: &str) -> InstanceId {
-        let instance = InstanceId::parse(instance).unwrap();
-        let app = AppId::parse(app).unwrap();
-        self.handle(Input::Connected {
-            instance: instance.clone(),
-            app,
-        })
-        .unwrap();
-        instance
-    }
-
-    fn send(&mut self, from: &InstanceId, json: &str) -> Result<Outbox, Rejection> {
-        self.handle(Input::Message { from, json })
-    }
-
-    /// Sends a request and returns the one message the agent answers with, as JSON.
-    fn ask(&mut self, from: &InstanceId, kind: &str, payload: &Value) -> Value {
-        let json = request(kind, payload).to_string();
-        let outbox = self.send(from, &json).unwrap();
-        let [(to, message)] = outbox.messages() else {
-            panic!("expected one message, got {:?}", outbox.messages());
-        };
-        assert_eq!(to, from);
-        serde_json::to_value(message).unwrap()
-    }
-}
-
-fn request(kind: &str, payload: &Value) -> Value {
-    json!({
-        "type": kind,
-        "meta": { "requestUuid": "r1", "timestamp": "2026-12-02T11:30:00.000Z" },
-        "payload": payload,
-    })
-}
+use crate::support::{Desk, request};
 
 #[test]
 fn get_info_describes_the_agent_and_the_caller() {
@@ -162,12 +101,12 @@ fn at_most_the_window_cap_of_instances_connect() {
 #[test]
 fn only_apps_in_the_manifest_connect() {
     let mut desk = Desk::new();
-    let chart = Input::Connected {
-        instance: InstanceId::parse("c1").unwrap(),
-        app: AppId::parse("chart").unwrap(),
+    let news = Input::Connected {
+        instance: InstanceId::parse("n1").unwrap(),
+        app: AppId::parse("news").unwrap(),
     };
-    let rejection = desk.handle(chart).unwrap_err();
-    assert_eq!(rejection.to_string(), "the manifest has no app `chart`");
+    let rejection = desk.handle(news).unwrap_err();
+    assert_eq!(rejection.to_string(), "the manifest has no app `news`");
     assert_eq!(rejection.code(), ErrorCode::NotFound);
 }
 

@@ -68,10 +68,35 @@ time and the `IdGen` port of `qordia-core`; the runtime delivers outboxes throug
 The runtime holds the agent behind a lock and delivers each outbox while still holding it.
 `Transport::send` never blocks or calls back, so each instance receives messages in the order
 the agent produced them. The preload sends its own messages one after another, so the agent
-receives them in the order the app made the calls.
+receives them in the order the app made the calls. It hands each message from the agent to the
+proxy in a task of its own: the proxy finishes acting on a message, such as adding the listener
+a response confirms, only once its promises settle, and the next message may need that. The
+tasks come from a `MessageChannel`, which hidden windows do not throttle as they do timers, and
+which fake timers in an app's tests leave alone.
 
 `qordia-adapter-wasm` compiles the same crate to WASM with `wasm-bindgen` (no unsafe code
 needed) for `@qordia/testing`. Its boundary passes JSON strings, so its tests also run natively.
+
+### Channels
+
+- The user channels are the eight FDC3 recommends, `fdc3.channel.1` to `fdc3.channel.8`.
+- User, app and private channels share one namespace of ids. An app channel exists from its
+  first `getOrCreateChannel` for as long as the desk runs, since FDC3 has no call to remove one.
+  App and private channels have caps of their own (`Limit::AppChannels`,
+  `Limit::PrivateChannels`), so an app that names many app channels never blocks private ones.
+- A channel keeps the latest context of each type broadcast on it, at most
+  `Limit::ContextTypesPerChannel` types and `Limit::ChannelContextBytes` in all; the oldest
+  types go first. A context must have a non-empty `type` and fit `Limit::ContextPayloadBytes`,
+  or the broadcast fails with `MalformedContext`.
+- A private channel belongs to its members: the instance that created it, and the one an intent
+  result hands it to. Any other instance gets `AccessDenied`, even with the id. A member leaves
+  by `disconnect()` or by closing; the others hear of each context listener it drops, then of
+  the disconnect. The channel goes with its last member, which frees its place under the cap.
+- An instance holds at most `Limit::ListenersPerInstance` listeners of every kind, and a channel
+  at most `Limit::ListenersPerChannel` context listeners that name it. Listeners that follow the
+  user channel count against their instance only.
+- Unsubscribing a listener the instance does not hold succeeds and changes nothing, since FDC3
+  defines no error for it.
 
 ### Intents resolve in the app
 
@@ -87,7 +112,8 @@ options the app passes.
 - An instance's identity is the label of the calling window (`app:<key>:<instance>`), looked up
   in the window registry. A message's `meta.source` is never trusted. The preload can connect
   before the host reports the window open, so the lookup accepts windows that are still opening.
-- A second connect from the same instance (a reload) drops its listeners first.
+- A second connect from the same instance (a reload) first does what a close does: the instance
+  leaves its private channels and drops its listeners.
 - A closed window, or one that failed to open, disconnects its instance.
 - `window.close()` does nothing in a Tauri webview, so the preload maps it to a `close_window`
   command that closes only the calling window. FDC3 apps, including the conformance suite's,

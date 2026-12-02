@@ -1,0 +1,10 @@
+import type { PlatformManifest } from '@qordia/protocol';
+
+/** A desk of two apps, blotter and chart, for the tests. */
+export const manifest: PlatformManifest = {
+  platform: { id: 'test', name: 'Test' },
+  apps: [
+    { appId: 'blotter', title: 'Blotter', type: 'web', details: { url: 'blotter/index.html' } },
+    { appId: 'chart', title: 'Chart', type: 'web', details: { url: 'chart/index.html' } },
+  ],
+};

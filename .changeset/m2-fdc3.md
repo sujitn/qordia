@@ -9,5 +9,5 @@ Agent Communication Protocol over any transport.
 
 `@qordia/testing` runs apps against the real Qordia desktop agent, compiled to WebAssembly, with
 no shell: `createDesk(manifest)` takes a desk manifest, and `desk.connect(appId)` returns that
-app's connected `DesktopAgent`. The agent answers `getInfo`, `getCurrentChannel` and event
-listeners so far; the rest of the API follows.
+app's connected `DesktopAgent`. The agent answers `getInfo`, event listeners and every channel
+call so far (user, app and private channels); intents and app calls follow.

@@ -33,11 +33,9 @@ export async function createDesk(manifest: PlatformManifest): Promise<TestDesk> 
   await loadAgent();
   const desk = agentCall(() => new Desk(JSON.stringify(manifest)));
   const instances = new Map<string, QordiaMessaging>();
-  // Deliveries are queued so each instance gets them in order and after the call returns,
-  // as over IPC.
   const deliver = (json: string): void => {
     for (const { to, message } of JSON.parse(json) as Delivery[]) {
-      queueMicrotask(() => instances.get(to)?.receive(message));
+      instances.get(to)?.receive(message);
     }
   };
   return {

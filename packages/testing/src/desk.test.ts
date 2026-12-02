@@ -2,13 +2,7 @@ import type { PlatformManifest } from '@qordia/protocol';
 import { describe, expect, it } from 'vitest';
 
 import { createDesk } from './index';
-
-const manifest: PlatformManifest = {
-  platform: { id: 'test', name: 'Test' },
-  apps: [
-    { appId: 'blotter', title: 'Blotter', type: 'web', details: { url: 'blotter/index.html' } },
-  ],
-};
+import { manifest } from './manifest.fixture';
 
 describe('createDesk', () => {
   it('connects an app to the real agent through the FINOS proxy', async () => {
@@ -24,7 +18,7 @@ describe('createDesk', () => {
 
   it('refuses an app the manifest does not list', async () => {
     const desk = await createDesk(manifest);
-    await expect(desk.connect('chart')).rejects.toThrow('the manifest has no app `chart`');
+    await expect(desk.connect('news')).rejects.toThrow('the manifest has no app `news`');
   });
 
   it('refuses a manifest with problems, naming them', async () => {

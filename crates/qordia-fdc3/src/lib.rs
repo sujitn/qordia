@@ -8,8 +8,13 @@
 
 mod agent;
 mod apps;
+mod channel;
+mod channels;
+mod connection;
+mod contexts;
 mod directory;
-mod events;
+mod private;
+mod user;
 mod wire;
 
 pub use agent::{Agent, AgentMessage, Input, Outbox, Rejection, Transport};

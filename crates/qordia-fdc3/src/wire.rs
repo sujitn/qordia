@@ -1,7 +1,12 @@
 //! The wire protocol: reading what apps send, and stamping what the agent sends.
 
+use std::sync::Arc;
+
 use qordia_core::{Id, IdGen, IdKind, InstanceId, Limit, Timestamp};
-use qordia_types::fdc3::{self, AgentResponseMeta, AppIdentifier, AppRequest, AppRequestMeta};
+use qordia_types::fdc3::{
+    self, AgentEvent, AgentEventMeta, AgentResponse, AgentResponseMeta, AgentResponsePayload,
+    AppIdentifier, AppRequest, AppRequestMeta,
+};
 use serde::Deserialize;
 
 use crate::agent::{AgentMessage, Outbox, Rejection};
@@ -40,6 +45,11 @@ pub(crate) fn malformed(json: &str, reason: String) -> Rejection {
     }
 }
 
+/// The payload of a response with nothing to return.
+pub(crate) fn empty() -> AgentResponsePayload {
+    AgentResponsePayload::Variant0(serde_json::Map::new())
+}
+
 /// Marker for the UUIDs the agent creates.
 enum Uuid {}
 impl IdKind for Uuid {
@@ -71,18 +81,30 @@ impl<'a> Turn<'a> {
     pub(crate) fn reply_meta(
         &self,
         request: &AppRequestMeta,
-        source: AppIdentifier,
+        source: Option<AppIdentifier>,
     ) -> AgentResponseMeta {
         AgentResponseMeta {
             request_uuid: fdc3::ResponseUuid(request.request_uuid.0.clone()),
             response_uuid: fdc3::ResponseUuid(self.uuid()),
-            source: Some(source),
+            source,
             timestamp: fdc3::Timestamp(self.now.to_iso8601()),
         }
     }
 
-    pub(crate) fn send(&mut self, to: &InstanceId, message: impl Into<AgentMessage>) {
-        self.outbox.push(to.clone(), message.into());
+    pub(crate) fn event_meta(&self) -> AgentEventMeta {
+        AgentEventMeta {
+            event_uuid: fdc3::EventUuid(self.uuid()),
+            timestamp: fdc3::Timestamp(self.now.to_iso8601()),
+        }
+    }
+
+    pub(crate) fn send_response(&mut self, to: &InstanceId, response: AgentResponse) {
+        self.outbox.push(to.clone(), response.into());
+    }
+
+    pub(crate) fn send_event(&mut self, to: &InstanceId, event: &Arc<AgentEvent>) {
+        self.outbox
+            .push(to.clone(), AgentMessage::Event(Arc::clone(event)));
     }
 
     pub(crate) fn into_outbox(self) -> Outbox {
