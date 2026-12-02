@@ -120,9 +120,10 @@ fn render(root: &Path, files: &[String]) -> Result<Vec<Output>> {
     // TypeScript takes the FDC3 types from `@finos/fdc3-schema`, so they are Rust only.
     let bundle = serde_json::from_value(dacp::bundle(root, files)?)
         .context("the bundled FDC3 schema is not a valid JSON Schema")?;
+    let rust = without_examples(&rust_types(dacp::DIR, bundle)?);
     outputs.push(Output {
         path: format!("{RUST_DIR}/{}.rs", dacp::MODULE),
-        text: rustfmt(root, dacp::MODULE, &rust_types(dacp::DIR, bundle)?)?,
+        text: rustfmt(root, dacp::MODULE, &rust)?,
     });
     modules.push(dacp::MODULE.to_owned());
     modules.sort();
@@ -166,6 +167,24 @@ fn rust_types(schema: &str, root_schema: schemars::schema::RootSchema) -> Result
     Ok(header + &prettyplease::unparse(&file))
 }
 
+/// `rust` without the `(e.g. … etc.)` examples in its doc comments. FINOS's descriptions give
+/// other vendors' products as examples, and Qordia's code names none.
+fn without_examples(rust: &str) -> String {
+    const START: &str = " (e.g. ";
+    const END: &str = " etc.)";
+    let line = |line: &str| match (line.find(START), line.find(END)) {
+        (Some(start), Some(end)) if start < end && line.trim_start().starts_with("///") => {
+            format!("{}{}", &line[..start], &line[end + END.len()..])
+        }
+        _ => line.to_owned(),
+    };
+    rust.lines().map(line).collect::<Vec<_>>().join(
+        "
+",
+    ) + "
+"
+}
+
 fn rust_mod(modules: &[String]) -> String {
     let mut text = String::from(
         "//! Generated from `schemas/` by `cargo xtask codegen`. Do not edit.\n\
@@ -202,6 +221,19 @@ fn rustfmt(root: &Path, name: &str, source: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn examples_go_from_doc_comments_only() {
+        let rust = "///The provider (e.g. A, B etc.).
+///Its version (e.g. 5.3.0).
+let x = \"y (e.g. z etc.)\";
+";
+        let expected = "///The provider.
+///Its version (e.g. 5.3.0).
+let x = \"y (e.g. z etc.)\";
+";
+        assert_eq!(without_examples(rust), expected);
+    }
 
     #[test]
     fn module_names_follow_the_schema_path() {

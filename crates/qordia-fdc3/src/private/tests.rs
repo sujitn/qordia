@@ -74,9 +74,9 @@ impl Members {
         self.send(from, "addContextListenerRequest", &payload)
     }
 
-    fn watch(&mut self, from: &str, event: &Value) {
+    fn watch(&mut self, from: &str, event: &Value) -> Vec<Sent> {
         let payload = json!({ "privateChannelId": self.channel, "listenerType": event });
-        self.send(from, "privateChannelAddEventListenerRequest", &payload);
+        self.send(from, "privateChannelAddEventListenerRequest", &payload)
     }
 
     fn leave(&mut self, from: &str) -> Vec<Sent> {
@@ -134,6 +134,26 @@ fn members_hear_of_each_other_adding_and_removing_context_listeners() {
         ]
     );
     assert_eq!(removed[0].1["payload"], payload);
+}
+
+#[test]
+fn a_member_that_starts_watching_hears_of_the_listeners_already_there() {
+    let mut members = Members::new();
+    let id = members.channel.clone();
+    members.listen("a", &json!("fdc3.price"));
+    members.listen("b", &Value::Null);
+    let unsubscribes = members.watch("b", &json!("unsubscribe"));
+    let response = ("b", "privateChannelAddEventListenerResponse");
+    assert_eq!(kinds(&unsubscribes), [response]);
+    let adds = members.watch("b", &json!("addContextListener"));
+    let replayed = ("b", "privateChannelOnAddContextListenerEvent");
+    assert_eq!(kinds(&adds), [response, replayed]);
+    let payload = json!({ "privateChannelId": id, "contextType": "fdc3.price" });
+    assert_eq!(adds[1].1["payload"], payload);
+    assert_eq!(
+        kinds(&members.watch("b", &Value::Null)),
+        [response, replayed]
+    );
 }
 
 #[test]

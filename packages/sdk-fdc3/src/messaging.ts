@@ -99,8 +99,13 @@ export class QordiaMessaging extends AbstractMessaging {
 
   #dispatch(message: AgentMessage): void {
     for (const listener of [...this.#listeners.values()]) {
-      if (listener.filter(message)) {
-        listener.action(message);
+      try {
+        if (listener.filter(message)) {
+          listener.action(message);
+        }
+      } catch (error: unknown) {
+        // An app's handler threw; the other listeners still get the message.
+        console.error('Qordia: a listener failed on a message from the desktop agent', error);
       }
     }
   }

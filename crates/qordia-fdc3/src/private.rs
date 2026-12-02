@@ -84,7 +84,7 @@ impl Agent {
             AppRequest::PrivateChannelAddEventListenerRequest { meta, payload } => {
                 AgentResponse::PrivateChannelAddEventListenerResponse {
                     meta: self.reply(turn, from, &meta),
-                    payload: self.add_private_listener(turn, from, payload),
+                    payload: self.add_private_listener(turn, from, &payload),
                 }
             }
             AppRequest::PrivateChannelUnsubscribeEventListenerRequest { meta, payload } => {
@@ -124,9 +124,9 @@ impl Agent {
 
     fn add_private_listener(
         &mut self,
-        turn: &Turn<'_>,
+        turn: &mut Turn<'_>,
         from: &InstanceId,
-        payload: PrivateChannelAddEventListenerRequestPayload,
+        payload: &PrivateChannelAddEventListenerRequestPayload,
     ) -> PrivateChannelAddEventListenerResponsePayload {
         match self.watch(turn, from, payload) {
             Ok(uuid) => {
@@ -139,9 +139,9 @@ impl Agent {
 
     fn watch(
         &mut self,
-        turn: &Turn<'_>,
+        turn: &mut Turn<'_>,
         from: &InstanceId,
-        payload: PrivateChannelAddEventListenerRequestPayload,
+        payload: &PrivateChannelAddEventListenerRequestPayload,
     ) -> Result<String, ChannelError> {
         let channel = self.channels.usable(&payload.private_channel_id, from)?;
         if !matches!(channel.kind, Kind::Private(_)) {
@@ -150,12 +150,30 @@ impl Agent {
         let connection = self.connections.get_mut(from);
         let connection = connection.ok_or(ChannelError::CreationFailed)?;
         let uuid = turn.uuid();
+        let wants = payload.listener_type;
         let listener = Listener::Private {
-            channel: payload.private_channel_id,
-            event: payload.listener_type,
+            channel: payload.private_channel_id.clone(),
+            event: wants,
         };
         connection.add(uuid.clone(), listener)?;
+        if wants.is_none_or(|event| event == PrivateChannelEventType::AddContextListener) {
+            self.replay_context_listeners(turn, from, &payload.private_channel_id);
+        }
         Ok(uuid)
+    }
+
+    /// Tells `to`, which just started listening on the private channel `id`, of the context
+    /// listeners the other members already have there, so it does not miss those added first.
+    fn replay_context_listeners(&self, turn: &mut Turn<'_>, to: &InstanceId, id: &str) {
+        let Some(Kind::Private(members)) = self.channels.get(id).map(|c| &c.kind) else {
+            return;
+        };
+        let others = members.iter().filter(|member| *member != to);
+        let connections = others.filter_map(|member| self.connections.get(member));
+        for context_type in connections.flat_map(|c| c.context_types_on(id)) {
+            let event = PrivateEvent::AddContextListener(context_type.map(str::to_owned));
+            turn.send_after_response(to, event.message(turn.event_meta(), id));
+        }
     }
 
     fn remove_private_listener(

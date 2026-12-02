@@ -20,11 +20,11 @@ use crate::agent::{AgentMessage, Outbox, Rejection};
 /// `requestUuid` when they can be read.
 pub(crate) fn decode(json: &str) -> Result<AppRequest, Rejection> {
     Limit::MessageBytes.check(json.len())?;
-    serde_json::from_str(json).map_err(|error| malformed(json, error.to_string()))
+    serde_json::from_str(json).map_err(|error| malformed(json, &error.to_string()))
 }
 
 /// Rejects `json` for `reason`, naming its `type` and `requestUuid` when they can be read.
-pub(crate) fn malformed(json: &str, reason: String) -> Rejection {
+pub(crate) fn malformed(json: &str, reason: &str) -> Rejection {
     #[derive(Deserialize)]
     struct Envelope {
         #[serde(rename = "type")]
@@ -39,10 +39,15 @@ pub(crate) fn malformed(json: &str, reason: String) -> Rejection {
     let envelope = serde_json::from_str::<Envelope>(json).ok();
     let (kind, meta) = envelope.map_or((None, None), |e| (e.kind, e.meta));
     Rejection::Malformed {
-        kind,
-        request_uuid: meta.and_then(|m| m.request_uuid),
-        reason,
+        kind: kind.as_deref().map(cut),
+        request_uuid: meta.and_then(|m| m.request_uuid).as_deref().map(cut),
+        reason: cut(reason),
     }
+}
+
+/// `text` cut to [`Limit::ErrorMessageChars`] characters, since it may echo a whole message.
+fn cut(text: &str) -> String {
+    text.chars().take(Limit::ErrorMessageChars.max()).collect()
 }
 
 /// The payload of a response with nothing to return.
@@ -61,6 +66,8 @@ pub(crate) struct Turn<'a> {
     now: Timestamp,
     ids: &'a dyn IdGen,
     outbox: Outbox,
+    /// Messages that must follow the response to the request being answered.
+    after_response: Vec<(InstanceId, AgentMessage)>,
 }
 
 impl<'a> Turn<'a> {
@@ -69,6 +76,7 @@ impl<'a> Turn<'a> {
             now,
             ids,
             outbox: Outbox::default(),
+            after_response: Vec::new(),
         }
     }
 
@@ -98,8 +106,19 @@ impl<'a> Turn<'a> {
         }
     }
 
+    /// Sends `response`, then whatever had to follow it.
     pub(crate) fn send_response(&mut self, to: &InstanceId, response: AgentResponse) {
         self.outbox.push(to.clone(), response.into());
+        for (to, message) in self.after_response.drain(..) {
+            self.outbox.push(to, message);
+        }
+    }
+
+    /// Sends `event` once the response to the current request has gone, such as an event for
+    /// a listener that the proxy adds only when that response arrives.
+    pub(crate) fn send_after_response(&mut self, to: &InstanceId, event: AgentEvent) {
+        let event = AgentMessage::Event(Arc::new(event));
+        self.after_response.push((to.clone(), event));
     }
 
     pub(crate) fn send_event(&mut self, to: &InstanceId, event: &Arc<AgentEvent>) {
@@ -135,6 +154,24 @@ mod tests {
             panic!("not refused");
         };
         assert_eq!(kind, None);
+    }
+
+    #[test]
+    fn a_rejection_cuts_what_the_app_sent() {
+        let long = "x".repeat(Limit::ErrorMessageChars.max() + 1);
+        let json = format!(r#"{{ "type": "{long}", "meta": {{ "requestUuid": "{long}" }} }}"#);
+        let Err(Rejection::Malformed {
+            kind,
+            request_uuid,
+            reason,
+        }) = decode(&json)
+        else {
+            panic!("not refused");
+        };
+        let max = Limit::ErrorMessageChars.max();
+        assert_eq!(kind.map(|k| k.len()), Some(max));
+        assert_eq!(request_uuid.map(|r| r.len()), Some(max));
+        assert!(reason.chars().count() <= max);
     }
 
     #[test]

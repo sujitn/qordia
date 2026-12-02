@@ -10,8 +10,9 @@ use serde::Serialize;
 use url::Url;
 use wasm_bindgen::prelude::wasm_bindgen;
 
-/// Where a test desk's manifest claims to come from: relative app URLs resolve against it.
-const LOCATION: &str = "file:///qordia.json";
+/// Where a test desk's manifest claims to come from. Relative URLs, such as image paths,
+/// resolve against it as they would for a desk served over https.
+const LOCATION: &str = "https://desk.example/qordia.json";
 
 /// A test desk: the agent for the apps of one platform manifest.
 #[wasm_bindgen]

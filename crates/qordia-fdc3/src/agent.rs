@@ -209,7 +209,7 @@ impl Agent {
                 ControlFlow::Break(response) => response,
                 // Until the agent handles every request.
                 ControlFlow::Continue(_) => {
-                    return Err(wire::malformed(json, "not supported yet".to_owned()));
+                    return Err(wire::malformed(json, "not supported yet"));
                 }
             },
         };

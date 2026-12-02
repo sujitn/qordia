@@ -712,7 +712,7 @@ pub struct BaseImplementationMetadata {
     pub fdc3_version: ::std::string::String,
     #[serde(rename = "optionalFeatures")]
     pub optional_features: BaseImplementationMetadataOptionalFeatures,
-    ///The name of the provider of the Desktop Agent implementation (e.g. Finsemble, Glue42, OpenFin etc.).
+    ///The name of the provider of the Desktop Agent implementation.
     pub provider: ::std::string::String,
     ///The version of the provider of the Desktop Agent implementation (e.g. 5.3.0).
     #[serde(
@@ -1910,7 +1910,7 @@ pub struct ImplementationMetadata {
     pub fdc3_version: ::std::string::String,
     #[serde(rename = "optionalFeatures")]
     pub optional_features: ImplementationMetadataOptionalFeatures,
-    ///The name of the provider of the Desktop Agent implementation (e.g. Finsemble, Glue42, OpenFin etc.).
+    ///The name of the provider of the Desktop Agent implementation.
     pub provider: ::std::string::String,
     ///The version of the provider of the Desktop Agent implementation (e.g. 5.3.0).
     #[serde(

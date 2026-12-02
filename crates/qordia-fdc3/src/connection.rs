@@ -83,11 +83,27 @@ impl Connection {
         dropped.filter_map(context_type).collect()
     }
 
+    /// The context type of each of its context listeners that names the channel `id`.
+    pub(crate) fn context_types_on<'a>(
+        &'a self,
+        id: &'a str,
+    ) -> impl Iterator<Item = Option<&'a str>> + 'a {
+        self.listeners
+            .values()
+            .filter_map(move |listener| match listener {
+                Listener::Context {
+                    channel: Some(channel),
+                    context_type,
+                } if channel == id => Some(context_type.as_deref()),
+                Listener::Context { .. } | Listener::Private { .. } | Listener::ChannelChanged => {
+                    None
+                }
+            })
+    }
+
     /// How many of its context listeners name the channel `id`.
     pub(crate) fn on_channel(&self, id: &str) -> usize {
-        let named =
-            |l: &&Listener| matches!(l, Listener::Context { channel: Some(c), .. } if c == id);
-        self.listeners.values().filter(named).count()
+        self.context_types_on(id).count()
     }
 
     /// Whether a context of `context_type` broadcast on `channel` reaches it.

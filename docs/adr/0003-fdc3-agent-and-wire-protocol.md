@@ -92,6 +92,8 @@ needed) for `@qordia/testing`. Its boundary passes JSON strings, so its tests al
   result hands it to. Any other instance gets `AccessDenied`, even with the id. A member leaves
   by `disconnect()` or by closing; the others hear of each context listener it drops, then of
   the disconnect. The channel goes with its last member, which frees its place under the cap.
+  A member that starts listening for `addContextListener` events hears at once of the context
+  listeners the others already have, as FDC3 requires, so it never misses one added first.
 - An instance holds at most `Limit::ListenersPerInstance` listeners of every kind, and a channel
   at most `Limit::ListenersPerChannel` context listeners that name it. Listeners that follow the
   user channel count against their instance only.
