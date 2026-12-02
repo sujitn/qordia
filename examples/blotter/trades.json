@@ -1,0 +1,6 @@
+[
+  { "ticker": "AAPL", "side": "Buy", "quantity": 1200, "price": 231.4 },
+  { "ticker": "MSFT", "side": "Sell", "quantity": 800, "price": 498.15 },
+  { "ticker": "NVDA", "side": "Buy", "quantity": 2500, "price": 181.02 },
+  { "ticker": "TSLA", "side": "Sell", "quantity": 400, "price": 344.7 }
+]

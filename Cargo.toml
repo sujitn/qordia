@@ -12,6 +12,8 @@ publish = false
 
 # One place for every external version. Crates use `dep = { workspace = true }`.
 [workspace.dependencies]
+qordia-adapter-http = { path = "crates/qordia-adapter-http" }
+qordia-adapter-tauri = { path = "crates/qordia-adapter-tauri" }
 qordia-core = { path = "crates/qordia-core" }
 qordia-manifest = { path = "crates/qordia-manifest" }
 qordia-permissions = { path = "crates/qordia-permissions" }
@@ -33,11 +35,14 @@ syn = "2"
 tauri = "2.13"
 tauri-build = "2.8"
 tauri-plugin = "2.8"
+tauri-plugin-deep-link = "2.6"
+tauri-plugin-single-instance = "2.5"
 tempfile = "3"
 thiserror = "2"
 tokio = "1"
 toml = "1"
 tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "ansi"] }
 typify = { version = "0.10", default-features = false }
 url = "2.5"
 

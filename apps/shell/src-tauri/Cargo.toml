@@ -1,6 +1,6 @@
 [package]
 name = "qordia-shell"
-description = "The Qordia desktop shell: a composition root that builds adapters, wires the runtime and opens windows."
+description = "The Qordia runtime: a composition root that loads the desk's manifest, builds adapters, wires the runtime and opens windows."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,7 +12,27 @@ publish.workspace = true
 tauri-build = { workspace = true }
 
 [dependencies]
+qordia-adapter-http = { workspace = true }
+qordia-adapter-tauri = { workspace = true }
+qordia-core = { workspace = true }
+qordia-manifest = { workspace = true }
+qordia-runtime = { workspace = true }
+serde_json = { workspace = true }
 tauri = { workspace = true }
+tauri-plugin-deep-link = { workspace = true }
+tauri-plugin-single-instance = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+[dev-dependencies]
+qordia-core = { workspace = true, features = ["fakes"] }
+qordia-windows = { workspace = true, features = ["fakes"] }
+tauri = { workspace = true, features = ["test"] }
+url = { workspace = true }
 
 [lints]
 workspace = true
+
+# `tauri::generate_context!` expands to code that names serde_json (the plugin config).
+[package.metadata.cargo-machete]
+ignored = ["serde_json"]

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>News</title>
+    <link rel="stylesheet" href="news.css" />
+  </head>
+  <body>
+    <h1>Headlines</h1>
+    <ol id="headlines"></ol>
+    <p id="status">Loading headlines…</p>
+    <script type="module">
+      const headlines = await (await fetch('headlines.json')).json();
+      const items = headlines.map((headline) => {
+        const item = document.createElement('li');
+        item.textContent = headline;
+        return item;
+      });
+      document.querySelector('#headlines').replaceChildren(...items);
+      document.querySelector('#status').textContent = `Served from ${location.origin}`;
+    </script>
+  </body>
+</html>

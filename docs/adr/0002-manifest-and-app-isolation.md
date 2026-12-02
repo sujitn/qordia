@@ -87,6 +87,15 @@ At start-up the adapter adds one runtime capability per app:
 - Its permissions come from `qordia-permissions`, which maps manifest permissions (M1:
   `apps.launch`) to commands (M1: `list_apps`, `launch_app`).
 
+### The built-in launcher, until M6
+
+The tray's "Show launcher" opens the shell's own page. That page lists the desk's apps and
+launches them through the same `qordia` plugin commands, under its own capability
+(`apps.launch`, local content, the `launcher` window only).
+
+The page calls Tauri's injected `invoke` directly, because `@qordia/protocol` gets its IPC
+client in M2. In M6 the launcher becomes a module on the public module API, and this page goes.
+
 ### Windows are requested, then reported
 
 `WindowHost::open` and `close` only make requests. On Windows, building a webview inside an

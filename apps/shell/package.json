@@ -6,8 +6,10 @@
   "license": "MIT OR Apache-2.0",
   "type": "module",
   "scripts": {
-    "dev": "tauri dev",
-    "tauri": "tauri"
+    "dev": "tauri dev -- -- --manifest ../../../examples/qordia.json",
+    "tauri": "tauri",
+    "typecheck": "tsc -p tsconfig.json",
+    "dev:news": "tauri dev -- -- --manifest ../../../examples/news-desk.json"
   },
   "devDependencies": {
     "@tauri-apps/cli": "~2.13.0"

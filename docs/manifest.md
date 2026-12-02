@@ -57,7 +57,9 @@ Qordia adds three fields:
 - `window`: `width` and `height` in logical pixels (200 to 16384 wide, 150 to 16384 high;
   1024 by 768 by default), and `resizable` (default `true`).
 - `permissions`: the platform features the app may use. It gets nothing else. Today:
-  `apps.launch` (list the desk's apps and launch them).
+  `apps.launch`, which allows the IPC commands `plugin:qordia|list_apps` (the desk's apps,
+  as `{ appId, title }`) and `plugin:qordia|launch_app` (`{ appId }`, which returns the new
+  instance id). An app calls them only from its own windows and its own origin.
 - `auth.scopes`: the OAuth scopes the app may ask the sign-in broker for.
 
 ### Where an app loads from

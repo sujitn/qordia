@@ -1,0 +1,26 @@
+{
+  "$schema": "https://qordia.dev/schemas/platform-manifest.v1.json",
+  "platform": {
+    "id": "news-desk",
+    "name": "News Desk",
+    "icon": "branding/news.png",
+    "startWorkspace": "news"
+  },
+  "apps": [
+    {
+      "appId": "news",
+      "title": "News",
+      "type": "web",
+      "details": { "url": "news/index.html" },
+      "window": { "width": 560, "height": 480 }
+    },
+    {
+      "appId": "fdc3-docs",
+      "title": "FDC3 docs",
+      "type": "web",
+      "description": "A remote app: the FDC3 standard's website.",
+      "details": { "url": "https://fdc3.finos.org/" }
+    }
+  ],
+  "workspaces": [{ "id": "news", "title": "News", "apps": [{ "appId": "news" }] }]
+}
