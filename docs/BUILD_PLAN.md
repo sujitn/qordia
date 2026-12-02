@@ -25,11 +25,21 @@ The product is **Qordia**. Use `qordia` for the CLI, crate and package names, `@
 An open-source desktop interop platform built on Tauri 2. It runs many web apps in native windows. It shares context and intents between them through FDC3 2.2. Developers extend it with modules written in TypeScript, Rust, or any language via a local bridge.
 
 ## Product principles
-- Developer experience comes first. A web developer gets two linked apps running within 5 minutes of `npm create qordia-app`.
+- Developer experience comes first. A web developer gets two linked apps running within 5 minutes of `npx create-qordia`.
 - Follow standards before adding our own APIs. `window.fdc3` is pure FDC3 2.2, and existing FDC3 apps must run unchanged. Our extras live in `@qordia/platform`.
 - Keep the kernel small. Everything beyond the kernel is a module on the public module API, including our own dock, notifications and launcher.
 - Secure by default. Each app gets only the permissions its manifest declares. Refresh tokens never reach a webview.
 - Windows is the first-class target, macOS second, Linux later.
+- **Zero compile for app developers.** About 95% of developers never install Rust or a C++ toolchain and never compile anything. They install npm packages, the CLI downloads a signed prebuilt runtime, and an app is a manifest entry plus a URL or a static web bundle. Rust is only for core contributors and for optional native extensions.
+- **Configure at run time, never at build time.** The same signed runtime binary runs any desk. Manifest, branding, modules and auth settings are read when the runtime starts, from a file path or a URL.
+
+## Who builds what
+
+| Audience | Share | What they touch | Toolchain |
+|---|---|---|---|
+| App developers | ~95% | `qordia.json` manifest, web apps (any framework), npm modules, `@qordia/*` SDKs, `@qordia/node` for backend services | Node.js only |
+| Native extension authors | ~4% | Out-of-process extensions in any language (Rust, Go, .NET, Python), shipped as prebuilt binaries inside npm packages | Their own language |
+| Core contributors | ~1% | Rust crates, runtime builds, custom runtimes with in-process Tauri plugins | Rust plus Tauri prerequisites |
 
 ## Engineering standards (mandatory)
 Read docs/ENGINEERING_STANDARDS.md before writing code. In short:
@@ -58,11 +68,13 @@ Rust (`crates/`):
   - `qordia-adapter-sqlite`: `StateStore`
   - `qordia-adapter-http`: remote `StateStore` and `IdpClient`
   - `qordia-adapter-keyring`: `SecretStore`
-- `qordia-plugin-*`: thin Tauri plugins (native modules) that delegate to domain crates.
-- `xtask`: repo automation (`cargo xtask check`, codegen, dependency-direction check).
+  - `qordia-adapter-bridge`: `Transport` over a local authenticated WebSocket (FDC3 Desktop Agent Communication Protocol), used by `@qordia/node` and out-of-process extensions
+- `qordia-plugin-*`: thin Tauri plugins for features built into the official runtime (snapping, hotkeys, tray). Third parties do not need these; see "extension tiers" below.
+- `xtask`: repo automation (`cargo xtask check`, codegen, dependency-direction check, release artifacts).
 
 Apps and services:
-- `apps/shell`: the Tauri 2 app. It is a composition root only: it builds adapters, injects them into the runtime and registers commands. It holds no logic.
+- `apps/shell`: the Tauri 2 app, shipped as the signed prebuilt **Qordia runtime**. It is a composition root only: it builds adapters, injects them into the runtime and registers commands. It holds no logic and no customer-specific configuration. It reads the manifest at start-up (`--manifest <path|url>` or `qordia://launch?manifest=<url>`).
+- `apps/launcher`: a tiny launcher that installs and selects side-by-side runtime versions, so each desk can pin `runtime.version` in its manifest.
 - `services/state-server`: the reference central state service (axum plus Postgres). It reuses `qordia-types` and `qordia-workspace` so client and server share one conflict policy.
 
 TypeScript (`packages/`):
@@ -72,7 +84,14 @@ TypeScript (`packages/`):
 - `module`: `defineModule()` plus the contribution-point types.
 - `react`: hooks over `platform`.
 - `testing`: an in-memory transport, so the SDK runs in Vitest without the shell. Prefer running the real `qordia-fdc3` compiled to WASM behind it, so there is no second agent implementation.
-- `cli`: the `qordia` CLI and `create-qordia-app`.
+- `node`: `@qordia/node`, a standalone Node.js SDK for headless and backend services. It joins the desktop's FDC3 bus over the local bridge (broadcast, listen, raise and handle intents), and calls the state service and auth broker. It has the same API shape as the browser SDK and is built on `@qordia/protocol`.
+- `cli`: the `qordia` CLI and `create-qordia`. It downloads, verifies and caches the prebuilt runtime, and never requires Rust.
+- `runtime-<os>-<arch>`: platform packages (`@qordia/runtime-win32-x64`, `-win32-arm64`, `-darwin-universal`, `-linux-x64`) that carry the signed runtime binary as optional dependencies of the CLI, the same pattern esbuild uses. A direct download from release assets is the fallback.
+
+Extension tiers (no tier requires recompiling the runtime):
+1. Web modules: npm packages with a module manifest and a JS bundle, loaded at run time.
+2. Out-of-process extensions: a prebuilt binary in any language, shipped in an npm package (with per-platform optional dependencies) and connected over the bridge.
+3. In-process Tauri plugins: only for core contributors or companies building a custom runtime (documented, not the default path).
 
 Other:
 - `modules/*`: first-party web modules (dock, notification-center, launcher, intent-resolver, inspector). They use only public packages.
@@ -98,9 +117,9 @@ Other:
 ## Working rules
 - Work milestone by milestone from docs/BUILD_PLAN.md. Finish its acceptance checks and quality gates before moving on.
 - Design first: show the ports (traits), schemas or .d.ts for approval before implementing.
+- Protect the zero-compile path: any feature an app developer uses must work with the prebuilt runtime and Node.js only. If a design needs a runtime rebuild for app developers, stop and write an ADR.
 - Before writing new code, search for an existing crate, port or helper that already does it. Extend it, never copy it.
 - Write tests with every feature. Unit-test domain crates with fake adapters, and add property tests for anything with invariants.
-- Review every step before committing it. Check the change for unused code, correctness, AI slop (filler comments, docs that restate the code, redundant config) and over-engineering (abstractions, options or APIs nothing uses yet). Use `/code-review` and `/simplify`, fix what holds up, and rerun the gates.
 - Public API changes need an update to `docs/` and a changeset.
 - Never commit secrets, tokens, certificates or real tenant IDs. Use `.env.example`.
 - Do not use OpenFin, Here, io.Connect or Finsemble names or copy their APIs verbatim.
@@ -215,12 +234,13 @@ Tasks:
 - `qordia-core`: typed id newtype helper, bounded queue, `Clock` and `IdGen` ports with fakes, the error model, and `limits.rs`.
 - `apps/shell`: a minimal Tauri 2 composition root that opens one window.
 - GitHub Actions on windows-latest and macos-latest: install, `cargo xtask check`, `pnpm lint`, `pnpm test`, and `tauri build --debug`.
+- A CI job uploads the runtime binary for each OS as a build artifact, so the distribution pipeline (M9) and the CLI (M8) have something to fetch from day one.
 - Add Changesets, `.editorconfig`, `.env.example`, `docs/adr/0001-architecture.md` (hexagonal, crate layout, Power of 10), and an MIT or Apache-2.0 LICENSE (ask me which).
 
 Acceptance:
-- [x] `pnpm dev` opens a window locally.
-- [x] CI is green on Windows and macOS.
-- [x] A deliberate `unwrap()` in a domain crate, a 61-line function, a copied 10-line block, and a `tauri` import in `qordia-fdc3` each fail `cargo xtask check` (prove it, then revert).
+- [ ] `pnpm dev` opens a window locally.
+- [ ] CI is green on Windows and macOS.
+- [ ] A deliberate `unwrap()` in a domain crate, a 61-line function, a copied 10-line block, and a `tauri` import in `qordia-fdc3` each fail `cargo xtask check` (prove it, then revert).
 
 Prompt:
 ```
@@ -229,7 +249,7 @@ Read CLAUDE.md, docs/ENGINEERING_STANDARDS.md and docs/BUILD_PLAN.md. Do milesto
 
 ## M1: Manifest, window registry and app launching (about 1 week)
 
-**Goal:** the shell reads a `desk.json` manifest and launches each app in its own window, with logic in domain crates and Tauri only in the adapter.
+**Goal:** the runtime reads a `qordia.json` manifest and launches each app in its own window, with logic in domain crates and Tauri only in the adapter.
 
 Tasks:
 - Write `schemas/platform-manifest.v1.json`, covering platform info, apps (FDC3 AppD v2 fields plus `window`, `permissions` and `auth.scopes`), workspaces, modules, auth and state. Run `cargo xtask codegen` to generate the types.
@@ -239,9 +259,13 @@ Tasks:
 - `qordia-adapter-tauri`: implement `WindowHost` and generate a per-app Tauri capability from the permission decision.
 - `qordia-runtime`: the `LaunchApp` and `CloseApp` command handlers, emitting `app.launched` and `app.closed`.
 - Add a single-instance plugin and a tray menu with Quit and Show launcher, wired in the shell.
+- The runtime takes its manifest at start-up: `--manifest <path|url>`, the `qordia://launch?manifest=<url>` protocol handler, or a `qordia.json` next to the binary. Nothing about apps, branding or permissions is compiled in.
+- Apps are either a URL (remote or localhost) or a static web bundle folder referenced from the manifest and served by the runtime over a custom protocol.
 
 Acceptance:
-- [ ] `examples/desk.json` with 2 apps opens 2 windows.
+- [ ] `examples/qordia.json` with 2 apps opens 2 windows.
+- [ ] The same runtime binary, unchanged, runs two different manifests with different apps and branding.
+- [ ] An app given as a static bundle folder (no dev server) loads and works.
 - [ ] A bad manifest prints an error naming the field and the fix.
 - [ ] A remote app cannot call any IPC command outside its capability (test it).
 - [ ] `qordia-windows` and `qordia-permissions` are tested with fakes only, with no Tauri in their dependency tree.
@@ -384,7 +408,7 @@ Tasks:
   - contribution resolution (merging, conflicts, ordering)
   - the interceptor chain, with a fixed maximum length and a per-interceptor timeout so a slow module cannot block the bus
 - `@qordia/module`: `defineModule({ activate(ctx), deactivate() })`. `ctx` gives typed access to dock, notifications, windows, events, auth and settings, each limited by the module's permissions via `qordia-permissions`.
-- Module host (runtime plus adapter): load web modules from npm or local paths listed in `desk.json` under `modules`. Run each in a webview and hot reload in dev.
+- Module host (runtime plus adapter): load web modules at run time from installed npm packages, local paths or URLs listed in `qordia.json` under `modules`. Run each in a webview and hot reload in dev. A module is a module manifest plus a prebuilt JS bundle, so using one never needs a build step.
 - Build the first-party modules on public packages only:
   - `intent-resolver`: replaces the M2 built-in resolver
   - `notification-center`: toasts plus a history panel, action buttons that raise intents, and an OS toast fallback
@@ -405,47 +429,100 @@ Prompt:
 Do milestone M6. Start with the module manifest schema, the qordia-modules API and the ModuleContext .d.ts, and get my OK. Then build the module host, then each first-party module in this order: intent-resolver, notification-center, dock, launcher, inspector. Use the same public API a third party would.
 ```
 
-## M7: CLI and templates (about 2 weeks)
+## M7: Local bridge and Node.js SDK (about 2 weeks)
 
-**Goal:** the 5-minute developer experience.
+**Goal:** backend services, scripts and out-of-process extensions in any language join the desktop bus, with `@qordia/node` as the first-class client. No compiling is needed to use it.
 
 Tasks:
-- `npm create qordia-app@latest` generates a desk with 2 linked sample apps. It offers React, Vue, Svelte or vanilla.
-- `qordia dev` runs the shell, all local apps (Vite) and the modules with hot reload, plus the inspector.
-- `qordia add app <name>` and `qordia add module <name> --web | --rust | --bridge python` scaffold new pieces.
-- The `--rust` template comes with the workspace lints, `forbid(unsafe_code)`, a port and a fake already in place, so third-party native modules start compliant.
-- `qordia build` and `qordia package` produce an MSI or NSIS installer on Windows and a DMG on macOS. Native Rust modules are compiled into the shell at this step, and the CLI hides the Tauri rebuild.
-- `qordia doctor` checks the WebView2 version, signing setup and manifest validity.
+- `qordia-adapter-bridge`: a second `Transport` for the same `qordia-fdc3` agent, over a localhost WebSocket. It speaks FDC3 Desktop Agent Communication Protocol messages defined in `schemas/ipc/`, with no second message format.
+- Bridge security: listen on loopback only. Clients authenticate with a one-time token the runtime writes to a user-only file (or passes to processes it launches). Every client gets an app identity from the manifest and the same permission checks as a webview. Connection and message caps come from `limits.rs`.
+- `@qordia/node`, built on `@qordia/protocol`:
+  - `connect({ appId })` finds the running desk automatically
+  - the full FDC3 API (`broadcast`, `addContextListener`, `raiseIntent`, `addIntentListener`, channels)
+  - `state` and `auth.getToken(scope)`
+  - automatic reconnect with bounded backoff
+  - typed errors identical to the browser SDK
+- Out-of-process extensions: a manifest entry `extensions[]` with `{ "package": "@acme/excel-bridge" }`. The runtime starts the extension's prebuilt binary (resolved from its npm platform package), supervises it, and restarts it within a capped retry budget.
+- Templates for out-of-process extensions in Node (no compile), Rust and .NET. Rust and .NET templates include a CI workflow that publishes prebuilt binaries as per-platform npm packages, so users of the extension never compile.
+- Headless mode: `qordia-runtime --headless --manifest ...` runs the agent and bridge without windows, for CI and backend integration tests.
+
+Acceptance:
+- [ ] A Node script with only `npm i @qordia/node` broadcasts a context that a desktop app receives, and handles an intent raised from a desktop app.
+- [ ] A client without a valid token, or asking for a permission not in its manifest entry, is rejected with a typed error (test it).
+- [ ] An extension installed with `npm i` (prebuilt binary, no toolchain) is started, supervised and restarted by the runtime.
+- [ ] The FDC3 conformance suite passes over the bridge transport as well as over Tauri IPC.
+
+Prompt:
+```
+Do milestone M7 (bridge and Node.js SDK). First show me the bridge handshake and token design, the @qordia/node .d.ts, and how extension binaries are resolved from npm platform packages. Wait for my OK. Reuse qordia-fdc3 and @qordia/protocol; do not create a second message format or agent.
+```
+
+## M8: Zero-compile CLI and templates (about 2 weeks)
+
+**Goal:** the 5-minute developer experience with Node.js only. No Rust, no C++ build tools and no compile step for app developers.
+
+Tasks:
+- `npx create-qordia@latest my-desk` creates a `qordia.json` manifest, 2 linked sample apps (React, Vue, Svelte or vanilla) and a `package.json` with `@qordia/cli` as a dev dependency.
+- Runtime acquisition:
+  - the CLI depends on `@qordia/runtime-<os>-<arch>` optional packages, so npm installs only the matching signed binary
+  - if those are unavailable (for example `--no-optional` or a locked-down registry), fall back to downloading from the release URL or an internal mirror set by `QORDIA_RUNTIME_MIRROR`
+  - verify the checksum and signature, and cache per version in the user cache folder
+  - honour `runtime.version` from the manifest
+- `qordia dev`: start the cached runtime with the manifest, start Vite for local apps and modules with hot reload, and open the inspector. It never invokes cargo.
+- `qordia add app <name>` and `qordia add module <name>` (web module), and `qordia add extension <name> --node | --rust | --dotnet` (out-of-process).
+- `qordia validate`: manifest and module checks with file, line and fix.
+- `qordia package` with two modes, neither of which compiles:
+  - **Shared runtime (default, like OpenFin):** publish `qordia.json` and the static app bundles to any web server. Users with the Qordia runtime installed open `qordia://launch?manifest=<url>`. The CLI prints the link and a desktop shortcut file.
+  - **Branded installer:** copy the prebuilt runtime, apply name and icon (Windows resource editing via a Node library such as rcedit, macOS `Info.plist` and `.icns`), embed `qordia.json` and app bundles as resources, and produce an MSI/NSIS or DMG with downloadable tooling. Re-signing with the customer's certificate is a documented, optional step.
+- `qordia doctor`: checks Node, WebView2, the runtime cache, signatures and manifest validity. It never asks for Rust unless the user works on a Rust extension.
 - Every error message names the problem, the file and line, and the fix, with a docs link.
 - Templates are generated from one source per framework, with no hand-copied variants.
 
 Acceptance:
-- [ ] On a clean Windows machine with Node installed, create, dev and two linked apps work in under 5 minutes (time it).
-- [ ] `add module --rust` produces a working Tauri plugin that the next `dev` picks up and that passes `cargo xtask check`.
+- [ ] CI job on clean Windows and macOS runners **with no Rust toolchain on PATH** (assert `cargo` is absent) runs `npx create-qordia`, `qordia dev` (smoke), and both `qordia package` modes successfully.
+- [ ] Timed on a clean Windows machine with only Node.js: create to two linked apps running in under 5 minutes.
+- [ ] A tampered runtime download fails signature verification with a clear error.
+- [ ] `qordia add extension --node` produces a working extension with no compile step.
 
 Prompt:
 ```
-Do milestone M7. Write the CLI in TypeScript (commander or citty), as small command handlers over shared services (config, process runner, template engine), with no duplicated logic between commands. Make output friendly and colour-coded with clear next steps. Add end-to-end tests that run create, then build, in CI on Windows and macOS.
+Do milestone M8 (zero-compile CLI). Write the CLI in TypeScript (commander or citty) as small command handlers over shared services (runtime resolver, config, process runner, template engine), with no duplicated logic between commands. First show me the runtime resolution and verification design and the two packaging modes, and wait for my OK. Add the no-Rust CI job before implementing features.
 ```
 
-## M8: Packaging, updates and docs (about 2 weeks)
+## M9: Distribution, updates and docs (about 2 to 3 weeks)
 
-**Goal:** something a pilot customer can install.
+**Goal:** signed prebuilt runtimes that a pilot customer can install and update, and docs that only ever ask app developers for Node.js.
 
 Tasks:
-- Code signing on Windows (Authenticode) and macOS (notarisation), using secrets in CI only.
-- Signed auto-update through the Tauri updater plugin, with stable and beta channels and a per-deployment version pin.
-- Machine-wide MSI with admin config read from the Windows registry or a config file path, and a Fixed Version WebView2 option.
-- Logging to a rotating file, with a "collect diagnostics" command (redacted).
-- A docs site (Docusaurus or VitePress) with quick start, FDC3 recipes, module guide, auth guide, state guide, manifest reference, engineering standards and deployment guide.
+- Release pipeline (tag-triggered):
+  - build the runtime and launcher for win32-x64, win32-arm64, darwin-universal and linux-x64
+  - sign them: Authenticode on Windows, notarisation on macOS
+  - publish checksums and an SBOM
+  - publish to GitHub Releases and as `@qordia/runtime-*` npm packages with npm provenance
+  - CI secrets only; never commit certificates
+- Shared runtime installer: a per-user and a machine-wide MSI on Windows and a PKG on macOS. It installs the launcher, registers `qordia://`, and supports Fixed Version WebView2 and admin config (registry or config file path).
+- Side-by-side runtimes: the launcher keeps several runtime versions and starts the one a manifest pins, with a fallback rule and a cleanup policy.
+- Updates: the runtime self-updates via the Tauri updater plugin (stable and beta channels, per-deployment pin, rollback). Desks update by changing the manifest and app bundles on the server, with no reinstall.
+- Logging to a rotating file, with a redacted "collect diagnostics" command.
+- A docs site (Docusaurus or VitePress):
+  - quick start (Node.js only)
+  - FDC3 recipes
+  - the module guide and extension guide
+  - the `@qordia/node` guide
+  - the auth and state guides
+  - a manifest reference
+  - deployment (shared runtime vs branded installer)
+  - engineering standards and the contributor guide (the only page that mentions Rust setup)
 
 Acceptance:
-- [ ] A silent MSI install works for all users. The update from version N to N+1 applies, and rollback works.
-- [ ] The quick start in the docs is tested in CI by running its commands.
+- [ ] A tagged release publishes signed binaries to GitHub Releases and npm, and `npx create-qordia` picks them up on a clean machine.
+- [ ] A silent MSI install works for all users. A runtime update from N to N+1 applies, and rollback works.
+- [ ] Two desks pinned to different runtime versions run side by side.
+- [ ] The quick start is tested in CI on runners with no Rust toolchain.
 
 Prompt:
 ```
-Do milestone M8. List the secrets and certificates CI needs and where I must add them; never generate or commit real ones. Then implement signing, updater, MSI options and the docs site.
+Do milestone M9. List the secrets and certificates CI needs and where I must add them; never generate or commit real ones. Then build the release pipeline, installers, launcher version selection, updater and docs site.
 ```
 
 ---
@@ -453,7 +530,7 @@ Do milestone M8. List the secrets and certificates CI needs and where I must add
 # Part D: Later milestones (phase 2 and 3)
 
 Start these only after a pilot:
-- **Bridge:** a local WebSocket bridge that speaks the FDC3 Desktop Agent Communication Protocol. It is a new `Transport` adapter for the same `qordia-fdc3`, with .NET, Python and Java client SDKs and kernel-signed handshakes.
+- **More language SDKs:** .NET, Python and Java clients for the M7 bridge, generated from the same `schemas/ipc/`.
 - **AI:** a built-in MCP server that exposes intents and app methods as permissioned tools. It is an adapter over the runtime, using the same permission checks.
 - **Browser agent:** the same SDK running against an FDC3 2.2 browser-resident agent (evaluate FINOS Sail `@finos/sail-desktop-agent`, or ship `qordia-fdc3` as WASM).
 - **Window management:** snapping, docking groups and tabbed windows. The maths goes in `qordia-windows`; Tauri multi-webview is still `unstable`, so spike it first.
