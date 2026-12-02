@@ -1,5 +1,4 @@
-//! Private channels as one instance sees them. Only intent results hand a private channel to
-//! another instance; the agent's unit tests cover two members.
+//! Private channels as one instance sees them; `members` covers two.
 
 use qordia_core::InstanceId;
 use serde_json::{Value, json};

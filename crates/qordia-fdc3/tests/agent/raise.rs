@@ -28,16 +28,6 @@ fn listen_for(desk: &mut Desk, instance: &InstanceId, intent: &str) -> Vec<Sent>
     desk.post(instance, "addIntentListenerRequest", &payload)
 }
 
-/// `handler`'s result for the intent event `event`, and what the agent sent.
-fn give_result(desk: &mut Desk, handler: &InstanceId, event: &Value, result: &Value) -> Vec<Sent> {
-    let payload = json!({
-        "intentEventUuid": event["meta"]["eventUuid"],
-        "raiseIntentRequestUuid": "r1",
-        "intentResult": result,
-    });
-    desk.post(handler, "intentResultRequest", &payload)
-}
-
 fn error(sent: &[Sent]) -> &Value {
     &sent[0].1["payload"]["error"]
 }
@@ -65,7 +55,7 @@ fn an_intent_one_instance_handles_goes_to_it_and_its_result_back() {
     let mut desk = Desk::new();
     let (_, chart, event) = analysis_raised(&mut desk);
     let result = json!({ "context": instrument("MSFT") });
-    let paid = give_result(&mut desk, &chart, &event, &result);
+    let paid = desk.give_result(&chart, &event, &result);
     let expected = [
         ("b1", "raiseIntentResultResponse"),
         ("c1", "intentResultResponse"),
@@ -74,7 +64,7 @@ fn an_intent_one_instance_handles_goes_to_it_and_its_result_back() {
     assert_eq!(paid[0].1["payload"], json!({ "intentResult": result }));
     assert_eq!(paid[0].1["meta"]["requestUuid"], "r1");
     // A result goes once.
-    let again = give_result(&mut desk, &chart, &event, &json!({}));
+    let again = desk.give_result(&chart, &event, &json!({}));
     assert_eq!(kinds(&again), [("c1", "intentResultResponse")]);
 }
 
@@ -83,7 +73,7 @@ fn only_the_handler_gives_the_result() {
     let mut desk = Desk::new();
     let (_, _, event) = analysis_raised(&mut desk);
     let stranger = desk.connect("x1", "heatmap");
-    let spoofed = give_result(&mut desk, &stranger, &event, &json!({}));
+    let spoofed = desk.give_result(&stranger, &event, &json!({}));
     assert_eq!(kinds(&spoofed), [("x1", "intentResultResponse")]);
 }
 
@@ -222,7 +212,7 @@ fn what_an_app_asked_for_goes_on_unanswered_once_it_goes() {
         let listened = listen_for(&mut desk, &chart, "ViewAnalysis");
         let expected = [("c1", "addIntentListenerResponse"), ("c1", "intentEvent")];
         assert_eq!(kinds(&listened), expected);
-        let paid = give_result(&mut desk, &chart, &listened[1].1, &json!({}));
+        let paid = desk.give_result(&chart, &listened[1].1, &json!({}));
         assert_eq!(kinds(&paid), [("c1", "intentResultResponse")]);
         assert_eq!(desk.start(&launch), []);
         let any = json!({ "channelId": null, "contextType": null });
@@ -261,7 +251,7 @@ fn a_result_fails_when_its_handler_goes_or_takes_too_long() {
     let mut desk = Desk::new();
     let (blotter, chart, event) = analysis_raised(&mut desk);
     desk.close(&blotter);
-    let paid = give_result(&mut desk, &chart, &event, &json!({}));
+    let paid = desk.give_result(&chart, &event, &json!({}));
     assert_eq!(kinds(&paid), [("c1", "intentResultResponse")]);
 }
 
@@ -274,7 +264,7 @@ fn a_private_channel_result_admits_the_raiser() {
     let on_it = json!({ "channelId": channel["id"], "contextType": null });
     let refused = desk.error(&blotter, "addContextListenerRequest", &on_it);
     assert_eq!(refused, "AccessDenied");
-    give_result(&mut desk, &chart, &event, &json!({ "channel": channel }));
+    desk.give_result(&chart, &event, &json!({ "channel": channel }));
     let added = desk.answer(&blotter, "addContextListenerRequest", &on_it);
     assert!(added["listenerUUID"].is_string(), "{added}");
 }

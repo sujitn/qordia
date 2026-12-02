@@ -143,6 +143,21 @@ impl Desk {
         self.post_launching(from, kind, &payload)
     }
 
+    /// Sends `handler`'s result for the intent event `event`, and returns what the agent sent.
+    pub(crate) fn give_result(
+        &mut self,
+        handler: &InstanceId,
+        event: &Value,
+        result: &Value,
+    ) -> Vec<Sent> {
+        let payload = json!({
+            "intentEventUuid": event["meta"]["eventUuid"],
+            "raiseIntentRequestUuid": "r1",
+            "intentResult": result,
+        });
+        self.post(handler, "intentResultRequest", &payload)
+    }
+
     /// Closes `instance`, returning what the agent sent the others.
     pub(crate) fn close(&mut self, instance: &InstanceId) -> Vec<Sent> {
         sent(&self.handle(Input::Disconnected { instance }).unwrap())
