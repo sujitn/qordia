@@ -1,0 +1,12 @@
+[package]
+name = "qordia-adapter-http"
+description = "Remote StateStore and IdpClient over HTTPS."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
