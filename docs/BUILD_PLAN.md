@@ -217,9 +217,9 @@ Tasks:
 - Add Changesets, `.editorconfig`, `.env.example`, `docs/adr/0001-architecture.md` (hexagonal, crate layout, Power of 10), and an MIT or Apache-2.0 LICENSE (ask me which).
 
 Acceptance:
-- [ ] `pnpm dev` opens a window locally.
-- [ ] CI is green on Windows and macOS.
-- [ ] A deliberate `unwrap()` in a domain crate, a 61-line function, a copied 10-line block, and a `tauri` import in `qordia-fdc3` each fail `cargo xtask check` (prove it, then revert).
+- [x] `pnpm dev` opens a window locally.
+- [x] CI is green on Windows and macOS.
+- [x] A deliberate `unwrap()` in a domain crate, a 61-line function, a copied 10-line block, and a `tauri` import in `qordia-fdc3` each fail `cargo xtask check` (prove it, then revert).
 
 Prompt:
 ```
