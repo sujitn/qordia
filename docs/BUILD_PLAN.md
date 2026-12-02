@@ -121,6 +121,7 @@ Other:
 - Protect the zero-compile path: any feature an app developer uses must work with the prebuilt runtime and Node.js only. If a design needs a runtime rebuild for app developers, stop and write an ADR.
 - Before writing new code, search for an existing crate, port or helper that already does it. Extend it, never copy it.
 - Write tests with every feature. Unit-test domain crates with fake adapters, and add property tests for anything with invariants.
+- Review every step before committing it. Check the change for unused code, correctness, AI slop (filler comments, docs that restate the code, redundant config) and over-engineering (abstractions, options or APIs nothing uses yet). Use `/code-review` and `/simplify`, fix what holds up, and rerun the gates.
 - Public API changes need an update to `docs/` and a changeset.
 - Never commit secrets, tokens, certificates or real tenant IDs. Use `.env.example`.
 - Do not use OpenFin, Here, io.Connect or Finsemble names or copy their APIs verbatim.
