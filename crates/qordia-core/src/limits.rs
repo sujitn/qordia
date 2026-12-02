@@ -20,28 +20,59 @@ pub enum Limit {
     QueueDepth,
     /// Longest typed id, in bytes.
     IdLength,
+    /// Longest app key, in bytes: short enough for a prefixed 63-byte DNS label.
+    AppKeyLength,
+    /// Largest platform manifest, in bytes (1 MiB).
+    ManifestBytes,
+    /// Most apps in one manifest.
+    Apps,
+    /// Most workspaces in one manifest.
+    Workspaces,
+    /// Most app windows open at once, across all apps.
+    Windows,
+    /// Longest request path into a static app bundle, in bytes.
+    BundlePathBytes,
+    /// Most problems one manifest report lists.
+    ManifestIssues,
+    /// Most redirects one fetch follows.
+    Redirects,
+    /// Longest desk id (`platform.id`, plus the origin of a manifest from the network).
+    DeskIdLength,
 }
 
 impl Limit {
     /// Every limit, so tests can hit each one.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 15] = [
         Self::ContextPayloadBytes,
         Self::ListenersPerChannel,
         Self::WindowsPerApp,
         Self::Modules,
         Self::QueueDepth,
         Self::IdLength,
+        Self::AppKeyLength,
+        Self::ManifestBytes,
+        Self::Apps,
+        Self::Workspaces,
+        Self::Windows,
+        Self::BundlePathBytes,
+        Self::ManifestIssues,
+        Self::Redirects,
+        Self::DeskIdLength,
     ];
 
     /// The largest allowed value.
     #[must_use]
     pub const fn max(self) -> usize {
         match self {
-            Self::ContextPayloadBytes => 1024 * 1024,
-            Self::ListenersPerChannel | Self::IdLength => 256,
+            Self::ContextPayloadBytes | Self::ManifestBytes => 1024 * 1024,
+            Self::ListenersPerChannel | Self::IdLength | Self::Apps | Self::Windows => 256,
             Self::WindowsPerApp => 32,
-            Self::Modules => 64,
-            Self::QueueDepth => 1024,
+            Self::Modules | Self::Workspaces => 64,
+            Self::QueueDepth | Self::BundlePathBytes => 1024,
+            Self::AppKeyLength => 59,
+            Self::ManifestIssues => 20,
+            Self::Redirects => 5,
+            Self::DeskIdLength => 100,
         }
     }
 
@@ -55,6 +86,15 @@ impl Limit {
             Self::Modules => "modules",
             Self::QueueDepth => "queue_depth",
             Self::IdLength => "id_length",
+            Self::AppKeyLength => "app_key_length",
+            Self::ManifestBytes => "manifest_bytes",
+            Self::Apps => "apps",
+            Self::Workspaces => "workspaces",
+            Self::Windows => "windows",
+            Self::BundlePathBytes => "bundle_path_bytes",
+            Self::ManifestIssues => "manifest_issues",
+            Self::Redirects => "redirects",
+            Self::DeskIdLength => "desk_id_length",
         }
     }
 

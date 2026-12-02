@@ -19,6 +19,8 @@ pub enum IdRejection {
     Empty,
     /// The string contains a character outside visible ASCII.
     ForbiddenChar(char),
+    /// The string starts or ends with a character that is not allowed there.
+    Edge(char),
 }
 
 impl core::fmt::Display for IdRejection {
@@ -26,6 +28,7 @@ impl core::fmt::Display for IdRejection {
         match self {
             Self::Empty => f.write_str("it is empty"),
             Self::ForbiddenChar(c) => write!(f, "it contains the forbidden character {c:?}"),
+            Self::Edge(c) => write!(f, "it starts or ends with {c:?}"),
         }
     }
 }
