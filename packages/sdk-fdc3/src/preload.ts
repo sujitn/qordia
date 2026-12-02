@@ -10,4 +10,11 @@ import { install } from './install';
 
 declare const QORDIA_IDENTITY: AppIdentifier;
 
-install(window, QORDIA_IDENTITY, { invoke, channel });
+const loaded = new Promise((resolve) => {
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', resolve, { once: true });
+  } else {
+    resolve(undefined);
+  }
+});
+install(window, QORDIA_IDENTITY, { invoke, channel }, loaded);

@@ -8,9 +8,11 @@ each handles, come from its manifest (see [the desk manifest](manifest.md)).
 ## `window.fdc3` in every app window
 
 The runtime puts `window.fdc3` in every app window before the app's own scripts run. Apps
-install nothing. It is there at once; calls made before it has connected to the desktop agent
-wait for it. Then the window gets the standard `fdc3Ready` event. Code written for any FDC3
-desktop agent can wait for it the standard way:
+install nothing. It is there at once. It joins the desktop agent once the page's DOM has
+loaded, after the page's own scripts have run (see ADR 0003 for why), and calls made before
+then wait for it. Then the window gets the standard `fdc3Ready` event. An app opened with
+`fdc3.open` must load within 30 seconds, or the opener's call fails with `AppTimeout`. Code
+written for any FDC3 desktop agent can wait for `window.fdc3` the standard way:
 
 ```js
 const fdc3 =

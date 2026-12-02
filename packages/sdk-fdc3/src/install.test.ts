@@ -64,11 +64,11 @@ function fakeRuntime(answers: Record<string, unknown> = {}) {
   return { ipc, calls, join };
 }
 
-/** A window with the desktop agent installed, over a fake runtime. */
-function installed() {
+/** A window with the desktop agent installed, over a fake runtime, in a page that has loaded. */
+function installed(loaded: Promise<unknown> = Promise.resolve()) {
   const runtime = fakeRuntime();
   const target = new FakeWindow();
-  const fdc3 = install(target, { appId: 'chart', instanceId: 'c1' }, runtime.ipc);
+  const fdc3 = install(target, { appId: 'chart', instanceId: 'c1' }, runtime.ipc, loaded);
   return { runtime, target, fdc3 };
 }
 
@@ -81,8 +81,9 @@ describe('install', () => {
     const { runtime, target, fdc3 } = installed();
     expect(target.fdc3).toBe(fdc3);
     const info = fdc3.getInfo();
-    await Promise.resolve();
-    expect(runtime.calls).toEqual([{ command: 'fdc3_connect', args: { channel: 'channel' } }]);
+    await vi.waitFor(() => {
+      expect(runtime.calls).toEqual([{ command: 'fdc3_connect', args: { channel: 'channel' } }]);
+    });
     expect(target.ready).toBe(false);
 
     runtime.join(true);
@@ -92,6 +93,20 @@ describe('install', () => {
     });
     const posted = runtime.calls.slice(1).map((call) => call.command);
     expect(posted.every((command) => command === 'fdc3_post')).toBe(true);
+  });
+
+  it('joins the desktop agent only once the page has loaded', async () => {
+    let load: (value?: unknown) => void = () => undefined;
+    const { runtime, target } = installed(new Promise((resolve) => (load = resolve)));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(runtime.calls).toEqual([]);
+    expect(target.fdc3).toBeDefined();
+
+    load();
+
+    await vi.waitFor(() => {
+      expect(runtime.calls.map((call) => call.command)).toContain('fdc3_connect');
+    });
   });
 
   it('fires no fdc3Ready when the window cannot join the desktop agent', async () => {

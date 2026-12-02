@@ -19,17 +19,24 @@ export interface Target extends EventTarget {
 
 /**
  * Installs a standard `window.fdc3` in `target`, the window of the app instance `identity`:
- * sets it at once, connects it to the desktop agent, then fires `fdc3Ready`. Calls made before
- * it connects wait for it. `window.close()`, which does nothing in a Tauri webview, closes the
- * window.
+ * sets it at once, joins the desktop agent once `loaded` settles, then fires `fdc3Ready`. Calls
+ * made before it joins wait for it. `window.close()`, which does nothing in a Tauri webview,
+ * closes the window.
+ *
+ * The preload passes the page's `DOMContentLoaded` as `loaded`; ADR 0003 says why.
  */
-export function install(target: Target, identity: AppIdentifier, ipc: Ipc): DesktopAgent {
+export function install(
+  target: Target,
+  identity: AppIdentifier,
+  ipc: Ipc,
+  loaded: Promise<unknown>,
+): DesktopAgent {
   // The runtime sends nothing down the channel before `fdc3_connect` returns, which is after
   // this function has run.
   const channel = ipc.channel((message) => {
     messaging.receive(message as AgentMessage);
   });
-  const connected = ipc.invoke('fdc3_connect', { channel });
+  const connected = loaded.then(() => ipc.invoke('fdc3_connect', { channel }));
   const messaging = new QordiaMessaging(identity, (json) =>
     connected.then(() => ipc.invoke('fdc3_post', { message: json })),
   );
