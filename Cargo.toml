@@ -5,7 +5,7 @@ members = ["crates/*", "apps/shell/src-tauri", "services/state-server"]
 [workspace.package]
 version = "0.0.0"
 edition = "2024"
-rust-version = "1.92"
+rust-version = "1.99"  # the pinned toolchain; nothing older is tested
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/sujitn/qordia"
 publish = false
@@ -48,6 +48,3 @@ dbg_macro = "deny"
 too_many_lines = "deny"
 cognitive_complexity = "deny"
 excessive_nesting = "deny"
-
-[profile.dev.package."*"]
-debug = false

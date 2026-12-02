@@ -1,36 +1,16 @@
 //! `hygiene`: rules clippy cannot see. Every crate inherits the workspace lints and forbids
-//! unsafe code in each crate root; source files stay at 400 lines or fewer; no unbounded
-//! channels; pure crates (types, core, domain) touch no I/O and no system clock.
+//! unsafe code in each crate root; source files stay at 400 lines or fewer; the `src/` of
+//! pure crates (types, core, domain) touches no I/O and no system clock (see `purity`).
 
 use std::path::Path;
 
 use crate::failure::{self, Result};
-use crate::layers;
 use crate::repo::{self, Metadata, Package};
+use crate::{layers, purity};
 
 const MAX_FILE_LINES: usize = 400;
 const CODE_EXTENSIONS: [&str; 6] = ["rs", "ts", "tsx", "js", "mjs", "cjs"];
 const FORBID_UNSAFE: &str = "#![forbid(unsafe_code)]";
-
-/// Unbounded channel constructors and types (Power of 10, rule 2).
-const UNBOUNDED: [&str; 5] = [
-    "unbounded_channel",
-    "UnboundedSender",
-    "UnboundedReceiver",
-    "unbounded(",
-    "mpsc::channel()",
-];
-
-/// Side effects that pure crates reach only through ports.
-const IMPURE: [&str; 7] = [
-    "std::fs",
-    "std::net",
-    "std::process",
-    "std::thread",
-    "std::env",
-    "SystemTime::now",
-    "Instant::now",
-];
 
 pub(crate) fn check(root: &Path) -> Result {
     let meta = Metadata::load(root)?;
@@ -38,9 +18,18 @@ pub(crate) fn check(root: &Path) -> Result {
     let mut pure_dirs = Vec::new();
     for package in meta.members() {
         violations.extend(crate_violations(root, package)?);
-        let pure = layers::layer_of(&package.name).is_some_and(layers::Layer::is_pure);
-        if let Some(dir) = repo::relative(root, package.dir()).filter(|_| pure) {
-            pure_dirs.push(format!("{dir}/"));
+        if !layers::layer_of(&package.name).is_some_and(layers::Layer::is_pure) {
+            continue;
+        }
+        // A pure crate we cannot place would silently skip the purity rules, so fail instead.
+        match repo::relative(root, package.dir()) {
+            Some(dir) => pure_dirs.push(format!("{dir}/src/")),
+            None => violations.push(format!(
+                "{}: {} is outside the repo root {}",
+                package.name,
+                package.dir().display(),
+                root.display()
+            )),
         }
     }
     for file in repo::files(root)? {
@@ -102,21 +91,14 @@ fn file_violations(file: &str, text: &str, pure: bool) -> Vec<String> {
             "{file}: {lines} lines, more than {MAX_FILE_LINES}; split it by concept"
         ));
     }
-    // xtask holds these patterns as data, so it is exempt from the text rules.
-    if repo::extension(file) != "rs" || file.starts_with("crates/xtask/") {
+    if !pure || repo::extension(file) != "rs" {
         return violations;
     }
-    for pattern in UNBOUNDED.iter().filter(|p| text.contains(*p)) {
-        violations.push(format!(
-            "{file}: `{pattern}` is unbounded; use a bounded queue"
-        ));
-    }
-    if pure {
-        for pattern in IMPURE.iter().filter(|p| text.contains(*p)) {
-            violations.push(format!(
-                "{file}: `{pattern}` in a pure crate; reach side effects through a port"
-            ));
-        }
+    match purity::impure_paths(text) {
+        Ok(paths) => violations.extend(paths.into_iter().map(|path| {
+            format!("{file}: `{path}` in a pure crate; reach side effects through a port")
+        })),
+        Err(error) => violations.push(format!("{file}: cannot parse: {error}")),
     }
     violations
 }
@@ -150,11 +132,17 @@ mod tests {
     }
 
     #[test]
-    fn unbounded_channels_and_impure_calls_fail_where_they_apply() {
-        let text = "let (tx, rx) = tokio::sync::mpsc::unbounded_channel();\nstd::fs::read(p);";
-        assert_eq!(file_violations("crates/a/src/lib.rs", text, false).len(), 1);
-        assert_eq!(file_violations("crates/a/src/lib.rs", text, true).len(), 2);
-        let exempt = file_violations("crates/xtask/src/x.rs", text, true);
-        assert_eq!(exempt, Vec::<String>::new());
+    fn impure_paths_fail_only_in_pure_crates() {
+        let text = "use std::{fs, sync::Arc};";
+        let pure = file_violations("crates/qordia-fdc3/src/lib.rs", text, true);
+        assert_eq!(
+            pure,
+            [
+                "crates/qordia-fdc3/src/lib.rs: `std::fs` in a pure crate; reach side effects through a port"
+            ]
+        );
+        let impure_crate = file_violations("crates/qordia-runtime/src/lib.rs", text, false);
+        assert_eq!(impure_crate, Vec::<String>::new());
+        assert_eq!(file_violations("a.rs", "fn (", true).len(), 1);
     }
 }

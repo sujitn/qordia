@@ -30,7 +30,6 @@ export default defineConfig(
       '@typescript-eslint/no-explicit-any': 'error',
       '@typescript-eslint/no-floating-promises': 'error',
       'max-lines-per-function': ['error', { max: 60, skipBlankLines: true, skipComments: true }],
-      'max-lines': ['error', { max: 400 }],
       'max-params': ['error', 7],
       complexity: ['error', 10],
       'max-depth': ['error', 4],

@@ -17,7 +17,7 @@ pub trait Classify {
 pub enum IdRejection {
     /// The string is empty.
     Empty,
-    /// The string contains a control or whitespace character.
+    /// The string contains a character outside visible ASCII.
     ForbiddenChar(char),
 }
 

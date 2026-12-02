@@ -30,14 +30,15 @@ impl FakeClock {
     }
 
     /// Moves forward by `duration`, saturating at the largest timestamp, and returns the
-    /// new time.
+    /// new time. One atomic update, so concurrent advances are never lost.
     pub fn advance(&self, duration: Duration) -> Timestamp {
-        let now = self.now();
-        let next = now
-            .checked_add(duration)
-            .unwrap_or(Timestamp::from_millis(u64::MAX));
-        self.set(next);
-        next
+        let step = |millis: u64| {
+            Timestamp::from_millis(millis)
+                .checked_add(duration)
+                .map_or(u64::MAX, Timestamp::as_millis)
+        };
+        let previous = self.now.update(Ordering::SeqCst, Ordering::SeqCst, step);
+        Timestamp::from_millis(step(previous))
     }
 }
 
@@ -100,6 +101,22 @@ mod tests {
             clock.advance(Duration::from_secs(1)),
             Timestamp::from_millis(u64::MAX)
         );
+    }
+
+    #[test]
+    fn concurrent_advances_are_never_lost() {
+        let clock = FakeClock::new(Timestamp::EPOCH);
+        let worker = || {
+            for _ in 0..1000 {
+                clock.advance(Duration::from_millis(1));
+            }
+        };
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(worker);
+            }
+        });
+        assert_eq!(clock.now(), Timestamp::from_millis(8000));
     }
 
     #[test]

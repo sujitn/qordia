@@ -28,8 +28,9 @@ pub trait IdKind {
     const NAME: &'static str;
 }
 
-/// A validated id of kind `K`: non-empty, at most [`Limit::IdLength`] bytes, and free of
-/// control and whitespace characters. Ids of different kinds cannot be mixed up.
+/// A validated id of kind `K`: non-empty, at most [`Limit::IdLength`] bytes, and visible
+/// ASCII only, so two ids that look the same are the same (no spaces, control characters,
+/// zero-width or bidi characters). Ids of different kinds cannot be mixed up.
 pub struct Id<K> {
     value: Box<str>,
     kind: PhantomData<fn() -> K>,
@@ -47,7 +48,7 @@ impl<K: IdKind> Id<K> {
             return Err(Self::rejected(IdRejection::Empty));
         }
         Limit::IdLength.check(raw.len())?;
-        if let Some(c) = raw.chars().find(|c| c.is_control() || c.is_whitespace()) {
+        if let Some(c) = raw.chars().find(|c| !c.is_ascii_graphic()) {
             return Err(Self::rejected(IdRejection::ForbiddenChar(c)));
         }
         Ok(Self::from_valid(raw.into()))
@@ -139,12 +140,6 @@ impl<K> fmt::Display for Id<K> {
     }
 }
 
-impl<K> AsRef<str> for Id<K> {
-    fn as_ref(&self) -> &str {
-        &self.value
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -164,7 +159,12 @@ mod tests {
             reason: IdRejection::Empty,
         };
         assert_eq!(TestId::parse(""), Err(empty));
-        for bad in ["a b", "a\tb", "a\nb", "a\u{7}b"] {
+        // Whitespace, control, zero-width, bidi override and non-ASCII look-alikes.
+        let spoofable = ["blotter\u{200B}", "\u{202E}x", "caf\u{e9}"];
+        for bad in ["a b", "a\tb", "a\nb", "a\u{7}b"]
+            .into_iter()
+            .chain(spoofable)
+        {
             assert!(
                 matches!(
                     TestId::parse(bad),
@@ -207,12 +207,11 @@ mod tests {
     }
 
     #[test]
-    fn clone_hash_and_as_ref_follow_the_value() {
+    fn clones_and_hashes_follow_the_value() {
         use std::collections::HashSet;
         let id = TestId::parse("x").unwrap();
         let set: HashSet<TestId> = [id.clone(), id.clone()].into_iter().collect();
         assert_eq!(set.len(), 1);
-        assert_eq!(id.as_ref(), "x");
     }
 
     proptest! {

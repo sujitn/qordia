@@ -43,8 +43,20 @@ function memberFrame(parent) {
     parent.type === 'MethodDefinition' ||
     parent.type === 'PropertyDefinition' ||
     parent.type === 'Property';
-  if (isMember && parent.key.type === 'Identifier') {
-    return { name: parent.key.name, method: true };
+  return isMember ? memberName(parent.key) : null;
+}
+
+/**
+ * A method frame for `name` or `#name`; private names keep their `#`.
+ * @param {import('estree').Node} key
+ * @returns {Frame | null}
+ */
+function memberName(key) {
+  if (key.type === 'Identifier') {
+    return { name: key.name, method: true };
+  }
+  if (key.type === 'PrivateIdentifier') {
+    return { name: `#${key.name}`, method: true };
   }
   return null;
 }
@@ -60,10 +72,7 @@ function calleeOf(call) {
     return { name: callee.name, method: false };
   }
   const onThis = callee.type === 'MemberExpression' && callee.object.type === 'ThisExpression';
-  if (onThis && callee.property.type === 'Identifier') {
-    return { name: callee.property.name, method: true };
-  }
-  return null;
+  return onThis ? memberName(callee.property) : null;
 }
 
 /** @type {import('eslint').Rule.RuleModule} */

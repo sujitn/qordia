@@ -22,17 +22,10 @@ const DOMAIN: [&str; 6] = [
     "qordia-modules",
 ];
 
-/// Crates that would give pure code Tauri, I/O or an async runtime. A trailing `*` matches
-/// a prefix.
-const PURE_BANS: &[&str] = &[
-    "tauri",
-    "tauri-*",
-    "tao",
-    "wry",
-    "tokio",
-    "async-std",
-    "smol",
-    "mio",
+// Crate families some layers must not reach. A trailing `*` matches a prefix.
+const TAURI: &[&str] = &["tauri", "tauri-*", "tao", "wry"];
+const ASYNC_RUNTIMES: &[&str] = &["tokio", "async-std", "smol", "mio"];
+const IO_LIBS: &[&str] = &[
     "reqwest",
     "hyper",
     "axum",
@@ -41,24 +34,6 @@ const PURE_BANS: &[&str] = &[
     "keyring",
     "openidconnect",
 ];
-
-/// The runtime may use tokio, but never Tauri or a concrete I/O library.
-const RUNTIME_BANS: &[&str] = &[
-    "tauri",
-    "tauri-*",
-    "tao",
-    "wry",
-    "reqwest",
-    "hyper",
-    "axum",
-    "rusqlite",
-    "sqlx",
-    "keyring",
-    "openidconnect",
-];
-
-/// The state server is a headless service.
-const SERVER_BANS: &[&str] = &["tauri", "tauri-*", "tao", "wry"];
 
 /// npm packages allowed to depend on `@tauri-apps/*`.
 pub(crate) const TAURI_JS_ALLOWED: [&str; 2] = ["@qordia/protocol", "@qordia/shell"];
@@ -115,21 +90,27 @@ impl Layer {
     }
 }
 
-/// External crates `name` must not reach through its normal dependency tree.
-pub(crate) fn banned_for(name: &str, layer: Layer) -> &'static [&'static str] {
+/// Lists of banned crate names.
+pub(crate) type Bans = &'static [&'static [&'static str]];
+
+/// External crates `name` must not reach through its normal dependency tree. Pure crates
+/// get none of the families, the runtime may use tokio, and the state server is headless.
+pub(crate) fn banned_for(name: &str, layer: Layer) -> Bans {
     match layer {
-        _ if layer.is_pure() => PURE_BANS,
-        Layer::Runtime => RUNTIME_BANS,
-        Layer::Root if name == "qordia-state-server" => SERVER_BANS,
+        _ if layer.is_pure() => &[TAURI, ASYNC_RUNTIMES, IO_LIBS],
+        Layer::Runtime => &[TAURI, IO_LIBS],
+        Layer::Root if name == "qordia-state-server" => &[TAURI],
         _ => &[],
     }
 }
 
-pub(crate) fn is_banned(dep: &str, bans: &[&str]) -> bool {
-    bans.iter().any(|ban| match ban.strip_suffix('*') {
-        Some(prefix) => dep.starts_with(prefix),
-        None => dep == *ban,
-    })
+pub(crate) fn is_banned(dep: &str, bans: Bans) -> bool {
+    bans.iter()
+        .flat_map(|family| family.iter())
+        .any(|ban| match ban.strip_suffix('*') {
+            Some(prefix) => dep.starts_with(prefix),
+            None => dep == *ban,
+        })
 }
 
 #[cfg(test)]
@@ -178,7 +159,11 @@ mod tests {
             "tauri",
             banned_for("qordia-state-server", Layer::Root)
         ));
-        assert_eq!(banned_for("qordia-shell", Layer::Root), &[] as &[&str]);
+        assert!(is_banned(
+            "tauri",
+            banned_for("qordia-runtime", Layer::Runtime)
+        ));
+        assert_eq!(banned_for("qordia-shell", Layer::Root).len(), 0);
     }
 
     #[test]
