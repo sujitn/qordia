@@ -1,0 +1,23 @@
+//! Shared primitives for every Qordia crate: typed ids, bounded collections, the error model,
+//! the `Clock` and `IdGen` ports, and the hard limits.
+//!
+//! This crate holds no domain logic and performs no I/O. Real `Clock` and `IdGen`
+//! implementations live in outer layers; deterministic fakes live behind the `fakes` feature.
+#![forbid(unsafe_code)]
+
+mod clock;
+mod error;
+mod id;
+mod id_gen;
+mod limits;
+mod queue;
+
+#[cfg(any(test, feature = "fakes"))]
+pub mod fakes;
+
+pub use clock::{Clock, Timestamp};
+pub use error::{Classify, CoreError, ErrorCode, IdRejection};
+pub use id::{Id, IdKind};
+pub use id_gen::IdGen;
+pub use limits::Limit;
+pub use queue::{BoundedQueue, Overflow};
