@@ -1,0 +1,114 @@
+# 0003: The FDC3 desktop agent, its wire protocol and `window.fdc3`
+
+- Status: accepted
+- Date: 2026-12-02
+- Milestone: M2
+
+## Context
+
+M2 makes apps talk through a standard FDC3 2.2 `window.fdc3`. That needs four choices that
+outlive M2:
+
+1. which messages carry FDC3 calls between an app and the agent;
+2. what implements `window.fdc3` in the app;
+3. how there stays exactly one agent, when the shell, the test kit (`@qordia/testing`) and the
+   bridge (M7) all need one;
+4. how intent resolution, app identity and window lifecycle fit together.
+
+## Decision
+
+### The wire protocol is FDC3's own
+
+FDC3 2.2 defines the Desktop Agent Communication Protocol (DACP): JSON messages for every API
+call (`raiseIntentRequest` and `raiseIntentResponse`, `broadcastEvent`, `intentEvent` and so on).
+Qordia uses it unchanged for Tauri IPC, for the WASM agent behind `@qordia/testing`, and for the
+local bridge in M7.
+
+The schemas are copied verbatim from `@finos/fdc3-schema` and `@finos/fdc3-context` 2.2.3 into
+`schemas/fdc3/2.2/` (Apache-2.0). `cargo xtask codegen` bundles them into one schema typify can
+read (`crates/xtask/src/dacp.rs`) and generates `qordia_types::fdc3`. The bundling:
+- moves every file's definitions into one map and points every `$ref` into it;
+- merges each message's `allOf` (its base plus its own fields) into one object, inside the
+  union of its base: `AppRequest`, `AgentResponse` or `AgentEvent`. The unions are tagged by
+  `type`, so a message is read by its tag, and a bad one fails with the field or type at fault;
+- gives the fields a union's messages share one type each (`AppRequestMeta`), and each
+  message's own inline fields a name of their own (`RaiseIntentResponsePayload`);
+- turns contexts into `serde_json::Value`, so the agent passes them on untouched;
+- works around typify: it drops `format`, drops nested titles other than union alternatives,
+  and reads FINOS's `anyOf`s as `oneOf`, after checking that each option is a closed object,
+  for which the two mean the same.
+
+TypeScript takes the same types from `@finos/fdc3-schema`, generated upstream from the same
+files. `cargo xtask check codegen` fails when a copy differs from the published file, so the two
+sides cannot drift. All `@finos/*` packages are pinned to exactly 2.2.3.
+
+These schemas live outside `schemas/ipc/`. That folder holds only Qordia's own payloads. The
+list of IPC commands stays the `Command` enum in `qordia-permissions`, because the Tauri ACL's
+build script needs it at compile time.
+
+### `window.fdc3` is the FINOS reference client
+
+`@qordia/sdk-fdc3` builds `DesktopAgentProxy` from `@finos/fdc3-agent-proxy` over a Qordia
+`Messaging`, whose transport is `@qordia/protocol`. The client half is FINOS's code; Qordia
+writes the transport. The preload sets `window.fdc3` at once, connects, then fires `fdc3Ready`.
+
+The preload is one script. `cargo xtask codegen` builds it and commits it under the Tauri
+adapter's `src/generated/`, and the adapter embeds it, so building the runtime needs no Node.
+`check codegen` fails when it is stale.
+
+### One agent
+
+`qordia-fdc3` is the agent: pure, synchronous Rust. Routing is one function,
+`Agent::handle(now, ids, input) -> Outbox`, where the outbox holds messages per app instance and
+app launches to perform. Its ports are `Transport` (deliver a message to an instance) and the
+`Clock` and `IdGen` ports of `qordia-core`.
+
+The runtime holds the agent behind a lock and delivers each outbox while still holding it.
+`Transport::send` never blocks or calls back, so each instance receives messages in the order
+the agent produced them. The preload sends its own messages one after another, so the agent
+receives them in the order the app made the calls.
+
+`qordia-adapter-wasm` compiles the same crate to WASM with `wasm-bindgen` (no unsafe code
+needed) for `@qordia/testing`. Its boundary passes JSON strings, so its tests also run natively.
+
+### Intents resolve in the app
+
+When more than one handler matches, the agent answers with the `appIntent` options, as DACP
+allows. The proxy then calls the `IntentResolver` the preload gives it, which asks the runtime to
+show the built-in resolver window, and raises the intent again at the chosen app. So the agent
+keeps no resolver state, and the time a user spends choosing never counts against a message
+timeout. The resolver shows only apps from the manifest, with their manifest titles, whatever
+options the app passes.
+
+### Identity and lifecycle
+
+- An instance's identity is the label of the calling window (`app:<key>:<instance>`), looked up
+  in the window registry. A message's `meta.source` is never trusted. The preload can connect
+  before the host reports the window open, so the lookup accepts windows that are still opening.
+- A second connect from the same instance (a reload) drops its listeners first.
+- A closed window, or one that failed to open, disconnects its instance.
+- `window.close()` does nothing in a Tauri webview, so the preload maps it to a `close_window`
+  command that closes only the calling window. FDC3 apps, including the conformance suite's,
+  close themselves this way.
+
+### Every app gets FDC3
+
+`window.fdc3` is the standard contract between a desktop agent and its apps, so every app gets
+it, and existing FDC3 apps and AppD records run unchanged. `qordia-permissions` grants a baseline
+(`fdc3_connect`, `fdc3_post`, `fdc3_choose_intent`, `close_window`) to every app. Manifest
+`permissions` keep guarding Qordia's own features (`apps.launch` now).
+
+### Conformance
+
+`pnpm conformance` runs the FINOS conformance suite, pinned to FDC3 tag `v2.2.3` (commit
+`0d71e7f`), against the runtime. It drives the suite's runner through WebView2's DevTools
+protocol, so it runs on Windows. WKWebView has no such protocol, so macOS runs it by hand.
+
+## Consequences
+
+- The runtime bundles Apache-2.0 code from FINOS (the agent proxy and its types). That licence
+  is compatible with Qordia's.
+- Upgrading FDC3 means copying the new schemas and bumping the pinned packages together.
+- Generated FDC3 types follow typify's conventions, such as `Variant0` and `Variant1` for the
+  generic response payload, whose alternatives FINOS leaves untitled.
+- CI builds the WASM agent with `wasm-pack`, and runs the conformance suite on Windows.

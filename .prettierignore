@@ -1,5 +1,6 @@
 # Generated, vendored or owned by other formatters.
 **/generated/
+schemas/fdc3/
 **/node_modules/
 **/dist/
 target/

@@ -8,9 +8,9 @@ manifest, storage, HTTP).
 - Commit the generated files. `cargo xtask check codegen` fails in CI when they are stale.
 - Write draft-07 schemas with a `title` on the root and on every entry in `definitions`, and a
   `description` on every property. Set `additionalProperties` explicitly.
-- A schema may not `$ref` another schema yet: each one is generated on its own, so a shared
-  definition would be emitted twice. Codegen gains shared definitions with the first schema
-  that needs one (the IPC schemas in M2).
+- A schema of ours may not `$ref` another schema: each one is generated on its own, so a shared
+  definition would be emitted twice. The FDC3 schemas in `fdc3/` are the exception: codegen
+  bundles them into one (see `fdc3/README.md`).
 - Avoid `pattern`, `default`, `minimum`/`maximum` and `uniqueItems`. typify turns `pattern` and
   `default` into code with a global lazy regex or an `unwrap`, and does not enforce number ranges
   or uniqueness. Check those rules in the crate that owns the concept, with a fix in the message.
@@ -21,3 +21,4 @@ manifest, storage, HTTP).
 |---|---|---|
 | `error.v1.json` | `PlatformError`, `ErrorCode`: the one public error model | M0 |
 | `platform-manifest.v1.json` | `PlatformManifest`: a desk's branding, apps (FDC3 AppD v2 records plus `window`, `permissions`, `auth`), workspaces, modules, sign-in and state service | M1 |
+| `fdc3/2.2/` (copied from FINOS) | `qordia_types::fdc3`: the FDC3 Desktop Agent Communication Protocol messages (Rust only; TypeScript uses `@finos/fdc3-schema`) | M2 |

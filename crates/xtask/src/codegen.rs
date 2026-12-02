@@ -1,11 +1,14 @@
 //! `codegen`: JSON Schemas in `schemas/` become Rust types in `qordia-types` (typify) and
-//! TypeScript types in `@qordia/protocol` (json-schema-to-typescript). The output is
-//! committed; `cargo xtask check codegen` fails when it no longer matches the schemas.
+//! TypeScript types in `@qordia/protocol` (json-schema-to-typescript). The FDC3 message
+//! schemas in `schemas/fdc3/` become one Rust module (see `dacp`); TypeScript gets the same
+//! types from `@finos/fdc3-schema`. The output is committed; `cargo xtask check codegen` fails
+//! when it no longer matches the schemas, or when the FDC3 copies differ from the published ones.
 
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
+use crate::dacp;
 use crate::failure::{self, Context, Failure, Result};
 use crate::process;
 use crate::repo::{self, extension};
@@ -22,7 +25,7 @@ struct Output {
 
 /// `cargo xtask codegen`: regenerates every output and deletes orphaned ones.
 pub(crate) fn write(root: &Path) -> Result {
-    let outputs = render(root)?;
+    let outputs = render(root, &repo::files(root)?)?;
     let expected: BTreeSet<&str> = outputs.iter().map(|o| o.path.as_str()).collect();
     for dir in [RUST_DIR, TS_DIR] {
         fs::create_dir_all(root.join(dir)).context(format!("cannot create {dir}"))?;
@@ -44,7 +47,8 @@ pub(crate) fn write(root: &Path) -> Result {
 
 /// `cargo xtask check codegen`: the committed output must match a fresh render.
 pub(crate) fn check(root: &Path) -> Result {
-    let outputs = render(root)?;
+    let files = repo::files(root)?;
+    let outputs = render(root, &files)?;
     let mut violations = Vec::new();
     for output in &outputs {
         match fs::read_to_string(root.join(&output.path)) {
@@ -65,6 +69,7 @@ pub(crate) fn check(root: &Path) -> Result {
     if !violations.is_empty() {
         violations.push("run `cargo xtask codegen` and commit the result".to_owned());
     }
+    violations.extend(dacp::drift(root, &files)?);
     failure::from_violations("codegen", &violations)
 }
 
@@ -81,16 +86,19 @@ fn existing(root: &Path, dir: &str) -> Result<Vec<String>> {
     Ok(files)
 }
 
-fn render(root: &Path) -> Result<Vec<Output>> {
-    let schemas: Vec<String> = repo::files(root)?
-        .into_iter()
-        .filter(|f| f.starts_with("schemas/") && extension(f) == "json")
+fn render(root: &Path, files: &[String]) -> Result<Vec<Output>> {
+    let fdc3 = format!("{}/", dacp::DIR);
+    let schemas: Vec<&String> = files
+        .iter()
+        .filter(|f| f.starts_with("schemas/") && !f.starts_with(&fdc3) && extension(f) == "json")
         .collect();
-    let mut outputs = Vec::with_capacity(schemas.len() * 2 + 2);
-    let mut modules = Vec::with_capacity(schemas.len());
-    for schema in &schemas {
+    let mut outputs = Vec::with_capacity(schemas.len() * 2 + 3);
+    let mut modules = Vec::with_capacity(schemas.len() + 1);
+    for schema in schemas {
         let module = module_name(schema);
-        let rust = rustfmt(root, &module, &rust_types(root, schema)?)?;
+        let parsed = serde_json::from_str(&repo::read(root, schema)?)
+            .context(format!("{schema} is not a valid JSON Schema"))?;
+        let rust = rustfmt(root, &module, &rust_types(schema, parsed)?)?;
         outputs.push(Output {
             path: format!("{RUST_DIR}/{module}.rs"),
             text: rust,
@@ -103,12 +111,21 @@ fn render(root: &Path) -> Result<Vec<Output>> {
         modules.push(module);
     }
     outputs.push(Output {
-        path: format!("{RUST_DIR}/mod.rs"),
-        text: rustfmt(root, "mod", &rust_mod(&modules))?,
-    });
-    outputs.push(Output {
         path: format!("{TS_DIR}/index.ts"),
         text: ts_index(&modules),
+    });
+    // TypeScript takes the FDC3 types from `@finos/fdc3-schema`, so they are Rust only.
+    let bundle = serde_json::from_value(dacp::bundle(root, files)?)
+        .context("the bundled FDC3 schema is not a valid JSON Schema")?;
+    outputs.push(Output {
+        path: format!("{RUST_DIR}/{}.rs", dacp::MODULE),
+        text: rustfmt(root, dacp::MODULE, &rust_types(dacp::DIR, bundle)?)?,
+    });
+    modules.push(dacp::MODULE.to_owned());
+    modules.sort();
+    outputs.push(Output {
+        path: format!("{RUST_DIR}/mod.rs"),
+        text: rustfmt(root, "mod", &rust_mod(&modules))?,
     });
     Ok(outputs)
 }
@@ -124,10 +141,8 @@ fn ts_file_stem(module: &str) -> String {
     module.replace('_', "-")
 }
 
-fn rust_types(root: &Path, schema: &str) -> Result<String> {
-    let text = repo::read(root, schema)?;
-    let root_schema: schemars::schema::RootSchema =
-        serde_json::from_str(&text).context(format!("{schema} is not a valid JSON Schema"))?;
+/// Rust types for `root_schema`, read from `schema`.
+fn rust_types(schema: &str, root_schema: schemars::schema::RootSchema) -> Result<String> {
     let mut space = typify::TypeSpace::new(&typify::TypeSpaceSettings::default());
     space
         .add_root_schema(root_schema)
@@ -144,7 +159,7 @@ fn rust_mod(modules: &[String]) -> String {
     let mut text = String::from(
         "//! Generated from `schemas/` by `cargo xtask codegen`. Do not edit.\n\
          // typify's output follows its own conventions; lints are relaxed for generated code only.\n\
-         #![allow(missing_docs, clippy::pedantic)]\n\n",
+         #![allow(missing_docs, clippy::pedantic, clippy::large_enum_variant)]\n\n",
     );
     text.extend(modules.iter().map(|m| format!("pub mod {m};\n")));
     text

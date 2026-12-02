@@ -22,5 +22,9 @@
   "scripts": {
     "build": "tsup src/index.ts --format esm --dts --clean",
     "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@finos/fdc3-context": "2.2.3",
+    "@finos/fdc3-schema": "2.2.3"
   }
 }

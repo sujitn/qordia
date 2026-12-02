@@ -9,6 +9,7 @@
 mod check;
 mod codegen;
 mod coverage;
+mod dacp;
 mod deps;
 mod failure;
 mod hygiene;

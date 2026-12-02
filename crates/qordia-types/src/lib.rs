@@ -7,4 +7,5 @@
 pub mod generated;
 
 pub use generated::error_v1::{ErrorCode, PlatformError};
+pub use generated::fdc3_2_2 as fdc3;
 pub use generated::platform_manifest_v1 as manifest_v1;
