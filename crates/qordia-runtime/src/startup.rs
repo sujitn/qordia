@@ -1,0 +1,249 @@
+//! Where the runtime finds its manifest: `--manifest <path|url>`, then a
+//! `qordia://launch?manifest=<url>` link, then `qordia.json` next to the binary.
+
+use std::path::{Path, PathBuf};
+
+use qordia_manifest::{NetworkRefusal, check_network};
+use url::Url;
+
+/// The manifest file the runtime looks for next to its binary.
+const MANIFEST_FILE: &str = "qordia.json";
+
+/// The URL scheme of launch links.
+const LINK_SCHEME: &str = "qordia";
+
+const FLAG: &str = "--manifest";
+
+/// Where to load the manifest from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ManifestSource {
+    /// A local file.
+    File(PathBuf),
+    /// A network URL.
+    Url {
+        /// Where to fetch it.
+        url: Url,
+        /// It came from a `qordia://` link, which any web page can open, so the user must
+        /// confirm it first.
+        from_link: bool,
+    },
+}
+
+/// Why the runtime cannot tell where its manifest is.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum StartupError {
+    /// `--manifest` has no value.
+    #[error("`--manifest` needs a path or a URL")]
+    MissingValue,
+    /// A `qordia://` link that is not `qordia://launch?manifest=<url>`.
+    #[error("`{link}` is not a launch link: use qordia://launch?manifest=<https URL>")]
+    BadLink {
+        /// The link as given.
+        link: String,
+    },
+    /// A manifest URL that may not be loaded.
+    #[error("{0}: serve the manifest over https")]
+    NotAllowed(#[from] NetworkRefusal),
+    /// A `file:` URL that names no local path.
+    #[error("`{url}` is not a local file path")]
+    NotAFile {
+        /// The URL as given.
+        url: String,
+    },
+    /// Nothing says where the manifest is.
+    #[error(
+        "no manifest: pass --manifest <path or URL>, open a qordia://launch?manifest=<URL> link, or put qordia.json in {}",
+        dir.display()
+    )]
+    NoManifest {
+        /// The binary's folder, which was searched.
+        dir: PathBuf,
+    },
+}
+
+/// Picks the manifest source from the command line `args` (without the program name).
+/// Relative paths resolve against `cwd`; `exe_dir` is searched last.
+///
+/// # Errors
+///
+/// [`StartupError`] for a malformed flag or link, or when nothing names a manifest.
+pub fn manifest_source(
+    args: &[String],
+    cwd: &Path,
+    exe_dir: &Path,
+) -> Result<ManifestSource, StartupError> {
+    if let Some(value) = flag_value(args)? {
+        return from_value(value, cwd);
+    }
+    let link_prefix = format!("{LINK_SCHEME}:");
+    if let Some(link) = args.iter().find(|a| a.starts_with(&link_prefix)) {
+        return from_link(link);
+    }
+    let beside = exe_dir.join(MANIFEST_FILE);
+    if beside.is_file() {
+        return Ok(ManifestSource::File(beside));
+    }
+    Err(StartupError::NoManifest {
+        dir: exe_dir.to_path_buf(),
+    })
+}
+
+/// The value of `--manifest <value>` or `--manifest=<value>`, if the flag is present.
+fn flag_value(args: &[String]) -> Result<Option<&str>, StartupError> {
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        if arg == FLAG {
+            let value = rest.next().ok_or(StartupError::MissingValue)?;
+            return Ok(Some(value));
+        }
+        if let Some(value) = arg.strip_prefix(FLAG).and_then(|v| v.strip_prefix('=')) {
+            return Ok(Some(value));
+        }
+    }
+    Ok(None)
+}
+
+/// A URL (`https:`, `http:` or `file:`) or a path relative to `cwd`. A one-letter scheme is
+/// a Windows drive, not a URL.
+fn from_value(value: &str, cwd: &Path) -> Result<ManifestSource, StartupError> {
+    let url = Url::parse(value).ok().filter(|url| url.scheme().len() > 1);
+    let Some(url) = url else {
+        return Ok(ManifestSource::File(cwd.join(value)));
+    };
+    if url.scheme() == "file" {
+        let path = url.to_file_path().map_err(|()| StartupError::NotAFile {
+            url: value.to_owned(),
+        })?;
+        return Ok(ManifestSource::File(path));
+    }
+    allowed(url, false)
+}
+
+fn allowed(url: Url, from_link: bool) -> Result<ManifestSource, StartupError> {
+    check_network(&url)?;
+    Ok(ManifestSource::Url { url, from_link })
+}
+
+/// Reads the manifest URL out of a `qordia://launch?manifest=<url>` link.
+fn from_link(link: &str) -> Result<ManifestSource, StartupError> {
+    let bad = || StartupError::BadLink {
+        link: link.to_owned(),
+    };
+    let parsed = Url::parse(link).map_err(|_| bad())?;
+    if parsed.host_str() != Some("launch") {
+        return Err(bad());
+    }
+    let (_, target) = parsed
+        .query_pairs()
+        .find(|(key, _)| key == "manifest")
+        .ok_or_else(bad)?;
+    let url = Url::parse(&target).map_err(|_| bad())?;
+    allowed(url, true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn source(args: &[&str]) -> Result<ManifestSource, StartupError> {
+        let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
+        let dir = std::env::temp_dir().join("qordia-startup-tests-no-manifest-here");
+        manifest_source(&args, Path::new("/work"), &dir)
+    }
+
+    fn url(raw: &str, from_link: bool) -> ManifestSource {
+        ManifestSource::Url {
+            url: Url::parse(raw).unwrap(),
+            from_link,
+        }
+    }
+
+    #[test]
+    fn the_flag_takes_a_path_or_a_url() {
+        let file = ManifestSource::File(Path::new("/work").join("examples/qordia.json"));
+        assert_eq!(source(&["--manifest", "examples/qordia.json"]), Ok(file));
+        assert_eq!(
+            source(&["--manifest=https://desks.acme.example/q.json"]),
+            Ok(url("https://desks.acme.example/q.json", false))
+        );
+        assert_eq!(source(&["--manifest"]), Err(StartupError::MissingValue));
+        let drive = source(&[r"--manifest=C:\desk\qordia.json"]);
+        assert_eq!(
+            drive,
+            Ok(ManifestSource::File(
+                Path::new("/work").join(r"C:\desk\qordia.json")
+            ))
+        );
+    }
+
+    #[test]
+    fn file_urls_become_paths_and_remote_http_is_refused() {
+        let local = if cfg!(windows) {
+            "file:///C:/desk/qordia.json"
+        } else {
+            "file:///desk/qordia.json"
+        };
+        let expected = Url::parse(local).unwrap().to_file_path().unwrap();
+        assert_eq!(
+            source(&["--manifest", local]),
+            Ok(ManifestSource::File(expected))
+        );
+        for refused in [
+            "--manifest=http://desks.acme.example/q.json",
+            "qordia://launch?manifest=http://desks.acme.example/q.json",
+        ] {
+            let error = source(&[refused]).unwrap_err();
+            assert_eq!(
+                error.to_string(),
+                "`http://desks.acme.example/q.json` is not https or http on localhost: serve the manifest over https"
+            );
+        }
+        assert_eq!(
+            source(&["--manifest=http://localhost:8080/q.json"]),
+            Ok(url("http://localhost:8080/q.json", false))
+        );
+    }
+
+    #[test]
+    fn the_flag_wins_over_a_link() {
+        let args = [
+            "qordia://launch?manifest=https://a.example/q.json",
+            "--manifest",
+            "https://b.example/q.json",
+        ];
+        assert_eq!(source(&args), Ok(url("https://b.example/q.json", false)));
+    }
+
+    #[test]
+    fn launch_links_carry_the_manifest_url() {
+        let link = "qordia://launch?manifest=https%3A%2F%2Fdesks.acme.example%2Fq.json";
+        assert_eq!(
+            source(&[link]),
+            Ok(url("https://desks.acme.example/q.json", true))
+        );
+        for bad in [
+            "qordia://open?manifest=https://a.example",
+            "qordia://launch?x=1",
+            "qordia://launch?manifest=nope",
+            "qordia:",
+        ] {
+            assert!(
+                matches!(source(&[bad]), Err(StartupError::BadLink { .. })),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn without_flag_or_link_the_binary_folder_is_searched() {
+        let error = source(&["--other"]).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .starts_with("no manifest: pass --manifest")
+        );
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let found = manifest_source(&[], Path::new("/work"), &dir);
+        assert_eq!(found, Ok(ManifestSource::File(dir.join(MANIFEST_FILE))));
+    }
+}

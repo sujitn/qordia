@@ -13,6 +13,7 @@ mod deps;
 mod failure;
 mod hygiene;
 mod layers;
+mod miri;
 mod process;
 mod purity;
 mod repo;
@@ -23,7 +24,7 @@ const USAGE: &str = "usage: cargo xtask <command>
 
 commands:
   check [STEP...]  run quality gates: fmt, hygiene, deps, codegen, clippy, machete, deny,
-                   jscpd, test (all of them when no step is named)
+                   jscpd, test, miri (all of them when no step is named)
   codegen          regenerate Rust and TypeScript types from schemas/";
 
 fn main() -> ExitCode {

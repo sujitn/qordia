@@ -1,0 +1,17 @@
+:root {
+  color-scheme: light dark;
+  font-family: Georgia, serif;
+}
+
+body {
+  margin: 1.5rem;
+}
+
+li {
+  margin: 0.5rem 0;
+}
+
+#status {
+  font-family: system-ui, sans-serif;
+  opacity: 0.7;
+}

@@ -1,0 +1,4 @@
+{
+  "platform": { "id": "test-desk", "name": "Test Desk" },
+  "apps": [{ "appId": "blotter", "title": "Blotter", "type": "native", "details": { "url": "x" } }]
+}

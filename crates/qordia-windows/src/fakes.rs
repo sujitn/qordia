@@ -1,0 +1,103 @@
+//! A recording fake of the `WindowHost` port, for tests in any crate.
+//!
+//! Enable with `qordia-windows = { workspace = true, features = ["fakes"] }` under
+//! `[dev-dependencies]`.
+
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use qordia_core::InstanceId;
+
+use crate::host::{HostError, WindowHost, WindowSpec};
+
+/// A request the fake host received.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Request {
+    /// `WindowHost::open`.
+    Open(WindowSpec),
+    /// `WindowHost::close`.
+    Close(InstanceId),
+}
+
+/// Records every request. Reports nothing by itself: tests feed `HostEvent`s to the code
+/// under test, the way the real host would later.
+#[derive(Debug, Default)]
+pub struct FakeWindowHost {
+    requests: Mutex<Vec<Request>>,
+    refuse: Mutex<Option<HostError>>,
+}
+
+impl FakeWindowHost {
+    /// A host that accepts every request.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Makes every later request fail with `error`.
+    pub fn refuse_with(&self, error: HostError) {
+        *lock(&self.refuse) = Some(error);
+    }
+
+    /// The requests received so far, oldest first.
+    #[must_use]
+    pub fn requests(&self) -> Vec<Request> {
+        lock(&self.requests).clone()
+    }
+
+    fn record(&self, request: Request) -> Result<(), HostError> {
+        if let Some(error) = lock(&self.refuse).clone() {
+            return Err(error);
+        }
+        lock(&self.requests).push(request);
+        Ok(())
+    }
+}
+
+/// A test that panicked while holding a lock leaves the data usable.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl WindowHost for FakeWindowHost {
+    fn open(&self, spec: WindowSpec) -> Result<(), HostError> {
+        self.record(Request::Open(spec))
+    }
+
+    fn close(&self, instance: &InstanceId) -> Result<(), HostError> {
+        self.record(Request::Close(instance.clone()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Content, Size};
+    use qordia_core::fakes::SequentialIdGen;
+    use qordia_core::{AppId, AppKey};
+
+    #[test]
+    fn records_requests_until_told_to_refuse() {
+        let host = FakeWindowHost::new();
+        let instance = InstanceId::generate(&SequentialIdGen::new());
+        let spec = WindowSpec {
+            instance: instance.clone(),
+            key: AppKey::of(&AppId::parse("blotter").unwrap()).unwrap(),
+            title: "Blotter".to_owned(),
+            content: Content::Bundle {
+                path: "/index.html".to_owned(),
+            },
+            size: Size::DEFAULT,
+            resizable: true,
+        };
+        host.open(spec.clone()).unwrap();
+        host.close(&instance).unwrap();
+        assert_eq!(
+            host.requests(),
+            [Request::Open(spec), Request::Close(instance.clone())]
+        );
+        let refusal = HostError::Failed("closing down".to_owned());
+        host.refuse_with(refusal.clone());
+        assert_eq!(host.close(&instance), Err(refusal));
+        assert_eq!(host.requests().len(), 2);
+    }
+}

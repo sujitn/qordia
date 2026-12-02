@@ -1,12 +1,37 @@
 [package]
 name = "qordia-adapter-tauri"
-description = "WindowHost and Transport over Tauri IPC."
+description = "WindowHost, app capabilities, bundle serving and the qordia IPC plugin over Tauri."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
+# The Tauri plugin's name. tauri-build keys the plugin's ACL on it (`qordia:allow-…`).
+links = "qordia"
+
+[dependencies]
+getrandom = { workspace = true }
+qordia-core = { workspace = true }
+qordia-manifest = { workspace = true }
+qordia-permissions = { workspace = true }
+qordia-runtime = { workspace = true }
+qordia-types = { workspace = true }
+qordia-windows = { workspace = true }
+rfd = { workspace = true }
+serde = { workspace = true }
+tauri = { workspace = true, features = ["tray-icon", "image-png", "image-ico"] }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+url = { workspace = true }
+
+[dev-dependencies]
+qordia-core = { workspace = true, features = ["fakes"] }
+tempfile = { workspace = true }
+
+[build-dependencies]
+qordia-permissions = { workspace = true }
+tauri-plugin = { workspace = true, features = ["build"] }
 
 [lints]
 workspace = true

@@ -6,12 +6,12 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use crate::failure::{Failure, Result};
-use crate::{codegen, coverage, deps, hygiene, process};
+use crate::{codegen, coverage, deps, hygiene, miri, process};
 
 /// A gate and the name it is selected by.
 type Step = (&'static str, fn(&Path) -> Result);
 
-const STEPS: [Step; 9] = [
+const STEPS: [Step; 10] = [
     ("fmt", |root| {
         process::run("cargo", &["fmt", "--all", "--check"], root)
     }),
@@ -27,6 +27,7 @@ const STEPS: [Step; 9] = [
         process::run("pnpm", &["exec", "jscpd", "--config", ".jscpd.json"], root)
     }),
     ("test", coverage::check),
+    ("miri", miri::check),
 ];
 
 fn clippy(root: &Path) -> Result {
@@ -108,7 +109,8 @@ mod tests {
         assert_eq!(
             names(&select(&[]).unwrap()),
             [
-                "fmt", "hygiene", "deps", "codegen", "clippy", "machete", "deny", "jscpd", "test"
+                "fmt", "hygiene", "deps", "codegen", "clippy", "machete", "deny", "jscpd", "test",
+                "miri"
             ]
         );
     }

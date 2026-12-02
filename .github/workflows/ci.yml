@@ -41,6 +41,10 @@ jobs:
       - name: Install Rust
         run: rustup toolchain install
 
+      # The `miri` gate's pinned nightly; keep in step with crates/xtask/src/miri.rs.
+      - name: Install Miri
+        run: rustup toolchain install nightly-2026-10-03 --profile minimal --component miri,rust-src
+
       - uses: Swatinem/rust-cache@v2
 
       - uses: taiki-e/install-action@v2
@@ -59,6 +63,37 @@ jobs:
       - name: Test (TypeScript)
         run: pnpm test
 
-      # Installers (MSI, NSIS, DMG) arrive with packaging in M7 and M8.
+      # Installers (MSI, NSIS, DMG) arrive with distribution in M9.
       - name: Build the shell
         run: pnpm --filter @qordia/shell tauri build --debug --no-bundle
+
+      # The unsigned debug runtime, for the CLI (M8) and the release pipeline (M9) to fetch.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: qordia-runtime-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            target/debug/qordia-shell
+            target/debug/qordia-shell.exe
+          if-no-files-found: error
+
+  # A smoke run of the manifest fuzz target (docs/adr/0002). Linux, because libFuzzer on
+  # Windows needs the MSVC ASan runtime on PATH; the parser is pure, so the OS does not matter.
+  fuzz:
+    name: fuzz (manifest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      # Keep in step with crates/xtask/src/miri.rs.
+      - name: Install nightly
+        run: rustup toolchain install nightly-2026-10-03 --profile minimal
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz
+
+      # The prebuilt cargo-fuzz defaults to the musl target, whose std nightly lacks here.
+      - name: Fuzz the manifest parser for 60 seconds
+        working-directory: crates/qordia-manifest
+        run: cargo +nightly-2026-10-03 fuzz run --target x86_64-unknown-linux-gnu manifest -- -max_total_time=60

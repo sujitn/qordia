@@ -11,9 +11,8 @@
       "$ref": "#/definitions/ErrorCode"
     },
     "message": {
-      "description": "Human-readable explanation. Never contains secrets or tokens.",
-      "type": "string",
-      "maxLength": 1024
+      "description": "Human-readable explanation, at most 1024 characters (longer ones are cut). Never contains secrets or tokens.",
+      "type": "string"
     },
     "details": {
       "description": "Optional structured context, such as the JSON path of an invalid field.",

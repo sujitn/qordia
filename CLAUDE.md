@@ -3,11 +3,21 @@
 An open-source desktop interop platform built on Tauri 2. It runs many web apps in native windows. It shares context and intents between them through FDC3 2.2. Developers extend it with modules written in TypeScript, Rust, or any language via a local bridge.
 
 ## Product principles
-- Developer experience comes first. A web developer gets two linked apps running within 5 minutes of `npm create qordia-app`.
+- Developer experience comes first. A web developer gets two linked apps running within 5 minutes of `npx create-qordia`.
 - Follow standards before adding our own APIs. `window.fdc3` is pure FDC3 2.2, and existing FDC3 apps must run unchanged. Our extras live in `@qordia/platform`.
 - Keep the kernel small. Everything beyond the kernel is a module on the public module API, including our own dock, notifications and launcher.
 - Secure by default. Each app gets only the permissions its manifest declares. Refresh tokens never reach a webview.
 - Windows is the first-class target, macOS second, Linux later.
+- **Zero compile for app developers.** About 95% of developers never install Rust or a C++ toolchain and never compile anything. They install npm packages, the CLI downloads a signed prebuilt runtime, and an app is a manifest entry plus a URL or a static web bundle. Rust is only for core contributors and for optional native extensions.
+- **Configure at run time, never at build time.** The same signed runtime binary runs any desk. Manifest, branding, modules and auth settings are read when the runtime starts, from a file path or a URL.
+
+## Who builds what
+
+| Audience | Share | What they touch | Toolchain |
+|---|---|---|---|
+| App developers | ~95% | `qordia.json` manifest, web apps (any framework), npm modules, `@qordia/*` SDKs, `@qordia/node` for backend services | Node.js only |
+| Native extension authors | ~4% | Out-of-process extensions in any language (Rust, Go, .NET, Python), shipped as prebuilt binaries inside npm packages | Their own language |
+| Core contributors | ~1% | Rust crates, runtime builds, custom runtimes with in-process Tauri plugins | Rust plus Tauri prerequisites |
 
 ## Engineering standards (mandatory)
 Read docs/ENGINEERING_STANDARDS.md before writing code. In short:
@@ -24,6 +34,7 @@ Rust (`crates/`):
 - `qordia-core`: shared primitives only. These are typed ids, bounded collections, the error model, `Clock` and `IdGen` ports, limits and assertion helpers. It has no domain logic.
 - `qordia-types`: types generated from `schemas/`. It holds no hand-written logic.
 - Domain crates. Each is pure, synchronous where possible, and defines its own ports as traits:
+  - `qordia-manifest`: the platform manifest (`qordia.json`): parsing, checks with a JSON path and a fix for every problem, and the typed apps, workspaces and branding
   - `qordia-fdc3`: desktop agent (channels, intents, routing, resolution), with a `Transport` port
   - `qordia-windows`: window registry, geometry, monitor clamping, snapping maths, with a `WindowHost` port
   - `qordia-permissions`: manifest permissions to capability decisions
@@ -36,11 +47,13 @@ Rust (`crates/`):
   - `qordia-adapter-sqlite`: `StateStore`
   - `qordia-adapter-http`: remote `StateStore` and `IdpClient`
   - `qordia-adapter-keyring`: `SecretStore`
-- `qordia-plugin-*`: thin Tauri plugins (native modules) that delegate to domain crates.
-- `xtask`: repo automation (`cargo xtask check`, codegen, dependency-direction check).
+  - `qordia-adapter-bridge`: `Transport` over a local authenticated WebSocket (FDC3 Desktop Agent Communication Protocol), used by `@qordia/node` and out-of-process extensions
+- `qordia-plugin-*`: thin Tauri plugins for features built into the official runtime (snapping, hotkeys, tray). Third parties do not need these; see "extension tiers" below.
+- `xtask`: repo automation (`cargo xtask check`, codegen, dependency-direction check, release artifacts).
 
 Apps and services:
-- `apps/shell`: the Tauri 2 app. It is a composition root only: it builds adapters, injects them into the runtime and registers commands. It holds no logic.
+- `apps/shell`: the Tauri 2 app, shipped as the signed prebuilt **Qordia runtime**. It is a composition root only: it builds adapters, injects them into the runtime and registers commands. It holds no logic and no customer-specific configuration. It reads the manifest at start-up (`--manifest <path|url>` or `qordia://launch?manifest=<url>`).
+- `apps/launcher`: a tiny launcher that installs and selects side-by-side runtime versions, so each desk can pin `runtime.version` in its manifest.
 - `services/state-server`: the reference central state service (axum plus Postgres). It reuses `qordia-types` and `qordia-workspace` so client and server share one conflict policy.
 
 TypeScript (`packages/`):
@@ -50,7 +63,14 @@ TypeScript (`packages/`):
 - `module`: `defineModule()` plus the contribution-point types.
 - `react`: hooks over `platform`.
 - `testing`: an in-memory transport, so the SDK runs in Vitest without the shell. Prefer running the real `qordia-fdc3` compiled to WASM behind it, so there is no second agent implementation.
-- `cli`: the `qordia` CLI and `create-qordia-app`.
+- `node`: `@qordia/node`, a standalone Node.js SDK for headless and backend services. It joins the desktop's FDC3 bus over the local bridge (broadcast, listen, raise and handle intents), and calls the state service and auth broker. It has the same API shape as the browser SDK and is built on `@qordia/protocol`.
+- `cli`: the `qordia` CLI and `create-qordia`. It downloads, verifies and caches the prebuilt runtime, and never requires Rust.
+- `runtime-<os>-<arch>`: platform packages (`@qordia/runtime-win32-x64`, `-win32-arm64`, `-darwin-universal`, `-linux-x64`) that carry the signed runtime binary as optional dependencies of the CLI, the same pattern esbuild uses. A direct download from release assets is the fallback.
+
+Extension tiers (no tier requires recompiling the runtime):
+1. Web modules: npm packages with a module manifest and a JS bundle, loaded at run time.
+2. Out-of-process extensions: a prebuilt binary in any language, shipped in an npm package (with per-platform optional dependencies) and connected over the bridge.
+3. In-process Tauri plugins: only for core contributors or companies building a custom runtime (documented, not the default path).
 
 Other:
 - `modules/*`: first-party web modules (dock, notification-center, launcher, intent-resolver, inspector). They use only public packages.
@@ -76,6 +96,7 @@ Other:
 ## Working rules
 - Work milestone by milestone from docs/BUILD_PLAN.md. Finish its acceptance checks and quality gates before moving on.
 - Design first: show the ports (traits), schemas or .d.ts for approval before implementing.
+- Protect the zero-compile path: any feature an app developer uses must work with the prebuilt runtime and Node.js only. If a design needs a runtime rebuild for app developers, stop and write an ADR.
 - Before writing new code, search for an existing crate, port or helper that already does it. Extend it, never copy it.
 - Write tests with every feature. Unit-test domain crates with fake adapters, and add property tests for anything with invariants.
 - Review every step before committing it. Check the change for unused code, correctness, AI slop (filler comments, docs that restate the code, redundant config) and over-engineering (abstractions, options or APIs nothing uses yet). Use `/code-review` and `/simplify`, fix what holds up, and rerun the gates.

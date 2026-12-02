@@ -7,15 +7,6 @@
     "frontendDist": "../ui"
   },
   "app": {
-    "windows": [
-      {
-        "label": "main",
-        "title": "Qordia",
-        "width": 960,
-        "height": 640,
-        "center": true
-      }
-    ],
     "security": {
       "csp": "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'"
     }
@@ -30,5 +21,12 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ]
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["qordia"]
+      }
+    }
   }
 }

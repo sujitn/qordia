@@ -1,4 +1,62 @@
-//! Window registry, geometry, monitor clamping and snapping maths behind a `WindowHost` port.
+//! The window registry and window sizes, behind the `WindowHost` port.
 //!
-//! Domain crate: pure Rust with no Tauri, no I/O and no async runtime. Stub until M1.
+//! Domain crate: pure Rust with no Tauri, no I/O and no async runtime. The registry is a
+//! state machine driven by what the host reports; [`WindowHost`] is how the runtime asks
+//! for windows.
 #![forbid(unsafe_code)]
+
+mod geometry;
+mod host;
+mod registry;
+
+#[cfg(any(test, feature = "fakes"))]
+pub mod fakes;
+
+use qordia_core::{Classify, CoreError, ErrorCode, InstanceId};
+
+pub use geometry::Size;
+pub use host::{Content, HostError, HostEvent, WindowHost, WindowSpec};
+pub use registry::{Change, WindowRegistry};
+
+/// Errors from the window registry and window geometry.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum WindowError {
+    /// A cap from `qordia_core::Limit` was hit.
+    #[error(transparent)]
+    Core(#[from] CoreError),
+    /// The id source repeated an instance id that is still in use.
+    #[error("instance {0} is already in use")]
+    DuplicateInstance(InstanceId),
+    /// No window is opening or open for the instance.
+    #[error("no window is open for instance {0}")]
+    UnknownInstance(InstanceId),
+    /// The window is still opening, so it cannot be closed yet.
+    #[error("instance {0} is still opening; close it once it has opened")]
+    StillOpening(InstanceId),
+    /// The host reported that an open window opened again or failed to open.
+    #[error("instance {0} is already open")]
+    IllegalTransition(InstanceId),
+    /// A window size outside [`Size::MIN`] and [`Size::MAX`].
+    #[error(
+        "window size {width}x{height} is outside {}x{} to {}x{}",
+        Size::MIN.width(), Size::MIN.height(), Size::MAX.width(), Size::MAX.height()
+    )]
+    SizeOutOfRange {
+        /// The requested width.
+        width: i64,
+        /// The requested height.
+        height: i64,
+    },
+}
+
+impl Classify for WindowError {
+    fn code(&self) -> ErrorCode {
+        match self {
+            Self::Core(error) => error.code(),
+            Self::DuplicateInstance(_) | Self::IllegalTransition(_) => ErrorCode::Internal,
+            Self::UnknownInstance(_) => ErrorCode::NotFound,
+            Self::StillOpening(_) => ErrorCode::Conflict,
+            Self::SizeOutOfRange { .. } => ErrorCode::InvalidInput,
+        }
+    }
+}

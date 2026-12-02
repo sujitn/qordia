@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Blotter</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <h1>Blotter</h1>
+    <table>
+      <thead>
+        <tr>
+          <th>Ticker</th>
+          <th>Side</th>
+          <th>Quantity</th>
+          <th>Price</th>
+        </tr>
+      </thead>
+      <tbody id="trades"></tbody>
+    </table>
+    <p id="status">Loading trades…</p>
+    <script type="module">
+      const response = await fetch('trades.json');
+      const trades = await response.json();
+      const rows = trades.map((t) => {
+        const row = document.createElement('tr');
+        for (const value of [t.ticker, t.side, t.quantity.toLocaleString(), t.price.toFixed(2)]) {
+          row.insertCell().textContent = value;
+        }
+        return row;
+      });
+      document.querySelector('#trades').replaceChildren(...rows);
+      document.querySelector('#status').textContent =
+        `${trades.length} trades, served from ${location.origin}`;
+    </script>
+  </body>
+</html>

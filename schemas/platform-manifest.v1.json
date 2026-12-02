@@ -1,0 +1,516 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://qordia.dev/schemas/platform-manifest.v1.json",
+  "title": "PlatformManifest",
+  "description": "A Qordia desk: its branding, apps, workspaces, modules, sign-in and state service. The runtime reads it at start-up, so the same runtime binary runs any desk. Relative paths and URLs in it resolve against the manifest's own location.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["platform", "apps"],
+  "properties": {
+    "$schema": {
+      "description": "This schema's URL, for editor completion and validation.",
+      "type": "string"
+    },
+    "platform": {
+      "$ref": "#/definitions/Platform"
+    },
+    "apps": {
+      "description": "The apps this desk can launch, as FDC3 App Directory v2 records.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/App"
+      }
+    },
+    "workspaces": {
+      "description": "Named sets of apps to open together.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Workspace"
+      }
+    },
+    "modules": {
+      "description": "Modules that extend the platform, such as the dock or the launcher.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Module"
+      }
+    },
+    "auth": {
+      "$ref": "#/definitions/Auth"
+    },
+    "state": {
+      "$ref": "#/definitions/State"
+    }
+  },
+  "definitions": {
+    "Platform": {
+      "title": "Platform",
+      "description": "The desk's identity and branding.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name"],
+      "properties": {
+        "id": {
+          "description": "Stable id of this desk: lowercase letters, digits and hyphens, such as `acme-trading`. Each desk keeps its own data, storage and single-instance lock under it.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Display name, shown in the tray, the launcher and the start-up prompt.",
+          "type": "string"
+        },
+        "icon": {
+          "description": "PNG icon for the tray and windows: a path relative to this manifest, or an https URL.",
+          "type": "string",
+          "format": "uri-reference"
+        },
+        "startWorkspace": {
+          "description": "The `id` of the workspace to open at start-up. Without it, only the launcher opens.",
+          "type": "string"
+        }
+      }
+    },
+    "App": {
+      "title": "App",
+      "description": "An FDC3 App Directory v2 application record, plus Qordia's `window`, `permissions` and `auth` fields.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["appId", "title", "type", "details"],
+      "properties": {
+        "appId": {
+          "description": "Unique id of the app in this desk.",
+          "type": "string"
+        },
+        "title": {
+          "description": "Display title.",
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/definitions/AppType"
+        },
+        "details": {
+          "$ref": "#/definitions/WebAppDetails"
+        },
+        "name": {
+          "description": "Deprecated in FDC3 2.0 in favour of `appId` and `title`. Accepted and ignored.",
+          "type": "string"
+        },
+        "version": {
+          "description": "Version of the app.",
+          "type": "string"
+        },
+        "tooltip": {
+          "description": "Short tooltip text.",
+          "type": "string"
+        },
+        "lang": {
+          "description": "Primary language, as an RFC 5646 tag such as `en-GB`.",
+          "type": "string"
+        },
+        "description": {
+          "description": "What the app does.",
+          "type": "string"
+        },
+        "categories": {
+          "description": "Lower-case categories from the FDC3 list, such as `market data` or `charts`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "icons": {
+          "description": "Icons for the app.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Icon"
+          }
+        },
+        "screenshots": {
+          "description": "Screenshots of the app.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Screenshot"
+          }
+        },
+        "contactEmail": {
+          "description": "Contact email for the app.",
+          "type": "string",
+          "format": "email"
+        },
+        "supportEmail": {
+          "description": "Support email for the app.",
+          "type": "string",
+          "format": "email"
+        },
+        "moreInfo": {
+          "description": "URL of a page with more information.",
+          "type": "string",
+          "format": "uri"
+        },
+        "publisher": {
+          "description": "Who publishes the app.",
+          "type": "string"
+        },
+        "customConfig": {
+          "description": "Deprecated in FDC3 2.0. Accepted and ignored.",
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "hostManifests": {
+          "description": "Settings for other FDC3 desktop agents, keyed by agent name. Accepted and ignored.",
+          "type": "object"
+        },
+        "interop": {
+          "$ref": "#/definitions/Interop"
+        },
+        "localizedVersions": {
+          "description": "Per-language overrides of these fields, keyed by language tag. Accepted and not used yet.",
+          "type": "object"
+        },
+        "window": {
+          "$ref": "#/definitions/WindowOptions"
+        },
+        "permissions": {
+          "description": "Platform features the app may use. It gets nothing that is not listed here.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Permission"
+          }
+        },
+        "auth": {
+          "$ref": "#/definitions/AppAuth"
+        }
+      }
+    },
+    "AppType": {
+      "title": "AppType",
+      "description": "The FDC3 app type. Qordia runs web apps.",
+      "type": "string",
+      "enum": ["web"]
+    },
+    "WebAppDetails": {
+      "title": "WebAppDetails",
+      "description": "Where a web app loads from.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url"],
+      "properties": {
+        "url": {
+          "description": "An absolute https URL (or http on localhost), or a path relative to this manifest. When the manifest is a local file, a relative path names the entry page of a static bundle folder, which the runtime serves itself with no web server.",
+          "type": "string",
+          "format": "uri-reference"
+        }
+      }
+    },
+    "Icon": {
+      "title": "Icon",
+      "description": "An image for the app.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["src"],
+      "properties": {
+        "src": {
+          "description": "URL of the image.",
+          "type": "string",
+          "format": "uri"
+        },
+        "size": {
+          "description": "Size as `<height>x<width>`, such as `64x64`.",
+          "type": "string"
+        },
+        "type": {
+          "description": "Media type, such as `image/png`.",
+          "type": "string"
+        }
+      }
+    },
+    "Screenshot": {
+      "title": "Screenshot",
+      "description": "A screenshot of the app.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["src"],
+      "properties": {
+        "src": {
+          "description": "URL of the image.",
+          "type": "string",
+          "format": "uri"
+        },
+        "size": {
+          "description": "Size as `<height>x<width>`.",
+          "type": "string"
+        },
+        "type": {
+          "description": "Media type, such as `image/png`.",
+          "type": "string"
+        },
+        "label": {
+          "description": "Caption.",
+          "type": "string"
+        }
+      }
+    },
+    "Interop": {
+      "title": "Interop",
+      "description": "The intents and channels the app uses, as in the FDC3 App Directory.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "intents": {
+          "$ref": "#/definitions/InteropIntents"
+        },
+        "userChannels": {
+          "$ref": "#/definitions/ChannelUse"
+        },
+        "appChannels": {
+          "description": "App channels the app uses.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/AppChannelUse"
+          }
+        }
+      }
+    },
+    "InteropIntents": {
+      "title": "InteropIntents",
+      "description": "Intents the app handles and raises.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "listensFor": {
+          "description": "Intents the app handles, keyed by intent name.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/IntentHandler"
+          }
+        },
+        "raises": {
+          "description": "Context types the app raises each intent with, keyed by intent name.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "IntentHandler": {
+      "title": "IntentHandler",
+      "description": "An intent the app handles.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["contexts"],
+      "properties": {
+        "contexts": {
+          "description": "Context types the app accepts for this intent.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "resultType": {
+          "description": "Type of result the app returns, such as `fdc3.order` or `channel<fdc3.order>`.",
+          "type": "string"
+        },
+        "displayName": {
+          "description": "Deprecated in FDC3 2.0. Accepted and ignored.",
+          "type": "string"
+        },
+        "customConfig": {
+          "description": "Deprecated in FDC3 2.0. Accepted and ignored.",
+          "type": "object"
+        }
+      }
+    },
+    "ChannelUse": {
+      "title": "ChannelUse",
+      "description": "Context types the app broadcasts and listens for on user channels.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "broadcasts": {
+          "description": "Context types the app broadcasts.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "listensFor": {
+          "description": "Context types the app listens for.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "AppChannelUse": {
+      "title": "AppChannelUse",
+      "description": "An app channel the app uses.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": {
+          "description": "The channel id.",
+          "type": "string"
+        },
+        "description": {
+          "description": "What the channel carries.",
+          "type": "string"
+        },
+        "broadcasts": {
+          "description": "Context types the app broadcasts on it.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "listensFor": {
+          "description": "Context types the app listens for on it.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "WindowOptions": {
+      "title": "WindowOptions",
+      "description": "How the app's windows open.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "width": {
+          "description": "Initial width in logical pixels.",
+          "type": "integer"
+        },
+        "height": {
+          "description": "Initial height in logical pixels.",
+          "type": "integer"
+        },
+        "resizable": {
+          "description": "Whether the user can resize the window. Defaults to true.",
+          "type": "boolean"
+        }
+      }
+    },
+    "Permission": {
+      "title": "Permission",
+      "description": "A platform feature an app may use.",
+      "oneOf": [
+        {
+          "description": "List the desk's apps and launch them.",
+          "const": "apps.launch"
+        }
+      ]
+    },
+    "AppAuth": {
+      "title": "AppAuth",
+      "description": "What the app may ask the sign-in broker for.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "scopes": {
+          "description": "OAuth scopes the app may request tokens for. A request for any other scope is denied.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "Workspace": {
+      "title": "Workspace",
+      "description": "A named set of apps to open together.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "apps"],
+      "properties": {
+        "id": {
+          "description": "Unique id of the workspace in this desk.",
+          "type": "string"
+        },
+        "title": {
+          "description": "Display title.",
+          "type": "string"
+        },
+        "apps": {
+          "description": "The apps to open, in order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/WorkspaceApp"
+          }
+        }
+      }
+    },
+    "WorkspaceApp": {
+      "title": "WorkspaceApp",
+      "description": "An app in a workspace.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["appId"],
+      "properties": {
+        "appId": {
+          "description": "The `appId` of an app in this manifest.",
+          "type": "string"
+        }
+      }
+    },
+    "Module": {
+      "title": "Module",
+      "description": "A platform module.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source"],
+      "properties": {
+        "source": {
+          "description": "Where the module comes from: an npm package name, a path relative to this manifest, or an https URL.",
+          "type": "string"
+        }
+      }
+    },
+    "Auth": {
+      "title": "Auth",
+      "description": "Sign-in through an OpenID Connect provider.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["issuer", "clientId"],
+      "properties": {
+        "issuer": {
+          "description": "The provider's issuer URL.",
+          "type": "string",
+          "format": "uri"
+        },
+        "clientId": {
+          "description": "The desk's public client id at the provider.",
+          "type": "string"
+        },
+        "scopes": {
+          "description": "Scopes requested at sign-in.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "State": {
+      "title": "State",
+      "description": "The central state service that stores layouts and app state.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url"],
+      "properties": {
+        "url": {
+          "description": "Base URL of the state service.",
+          "type": "string",
+          "format": "uri"
+        }
+      }
+    }
+  }
+}

@@ -3,3 +3,4 @@
 #![allow(missing_docs, clippy::pedantic)]
 
 pub mod error_v1;
+pub mod platform_manifest_v1;

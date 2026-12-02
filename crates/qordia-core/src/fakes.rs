@@ -106,8 +106,10 @@ mod tests {
     #[test]
     fn concurrent_advances_are_never_lost() {
         let clock = FakeClock::new(Timestamp::EPOCH);
+        // Miri explores thread interleavings step by step, so it gets fewer rounds.
+        let rounds: u64 = if cfg!(miri) { 50 } else { 1000 };
         let worker = || {
-            for _ in 0..1000 {
+            for _ in 0..rounds {
                 clock.advance(Duration::from_millis(1));
             }
         };
@@ -116,7 +118,7 @@ mod tests {
                 scope.spawn(worker);
             }
         });
-        assert_eq!(clock.now(), Timestamp::from_millis(8000));
+        assert_eq!(clock.now(), Timestamp::from_millis(8 * rounds));
     }
 
     #[test]

@@ -1,12 +1,22 @@
 [package]
 name = "qordia-adapter-http"
-description = "Remote StateStore and IdpClient over HTTPS."
+description = "The Fetch port over HTTPS (manifests); remote StateStore and IdpClient from M4."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
+
+[dependencies]
+qordia-core = { workspace = true }
+qordia-manifest = { workspace = true }
+qordia-runtime = { workspace = true }
+reqwest = { workspace = true }
+url = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros", "net", "io-util", "time"] }
 
 [lints]
 workspace = true
