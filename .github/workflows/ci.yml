@@ -71,6 +71,11 @@ jobs:
       - name: Build the shell
         run: pnpm --filter @qordia/shell tauri build --debug --no-bundle
 
+      # Drives real windows over WebView2's DevTools protocol, so Windows only. docs/conformance.md
+      - name: FDC3 conformance
+        if: runner.os == 'Windows'
+        run: pnpm conformance
+
       # The unsigned debug runtime, for the CLI (M8) and the release pipeline (M9) to fetch.
       - uses: actions/upload-artifact@v7
         with:
