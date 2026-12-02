@@ -31,17 +31,21 @@ pub(crate) fn files(root: &Path) -> Result<Vec<String>> {
         "--exclude-standard",
     ];
     let listing = process::capture("git", &args, root)?;
-    let mut files: Vec<String> = listing
+    let listed: Vec<&str> = listing
         .split('\0')
-        .filter(|path| !path.is_empty() && root.join(path).is_file())
-        .map(str::to_owned)
+        .filter(|path| !path.is_empty())
+        .take(MAX_FILES + 1)
         .collect();
-    if files.len() > MAX_FILES {
+    if listed.len() > MAX_FILES {
         return Err(Failure::new(format!(
-            "{} files found, more than the {MAX_FILES} xtask scans",
-            files.len()
+            "more than {MAX_FILES} files; raise MAX_FILES in xtask if that is intended"
         )));
     }
+    let mut files: Vec<String> = listed
+        .into_iter()
+        .filter(|path| root.join(path).is_file())
+        .map(str::to_owned)
+        .collect();
     files.sort();
     files.dedup();
     Ok(files)

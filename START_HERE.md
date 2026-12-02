@@ -3,7 +3,7 @@
 This folder is the seed for the Qordia repository. It contains the instructions Claude Code needs; there is no code yet. Claude Code writes the code milestone by milestone.
 
 ## What you need installed
-- Git, Node.js 20 or newer, pnpm (`npm i -g pnpm`)
+- Git, Node.js 22 or newer, pnpm (`npm i -g pnpm`)
 - Rust stable (https://rustup.rs) and the Tauri 2 prerequisites for your OS (https://tauri.app/start/prerequisites/)
 - Claude Code (`npm i -g @anthropic-ai/claude-code`)
 

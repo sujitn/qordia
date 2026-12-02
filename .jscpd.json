@@ -4,7 +4,5 @@
   "ignore": ["**/node_modules/**", "**/target/**", "**/dist/**", "**/generated/**", "**/gen/**"],
   "minTokens": 60,
   "minLines": 1,
-  "exitCode": 1,
-  "reporters": ["console"],
-  "gitignore": true
+  "exitCode": 1
 }

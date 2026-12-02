@@ -36,10 +36,12 @@ Dependencies point strictly inward. `cargo xtask check deps` enforces this table
     `keyring`, `openidconnect`).
   - L3 may use `tokio` but nothing else on that list.
   - `qordia-state-server` may not reach Tauri.
-- Pure crates (L0 to L2) also may not name `std::fs`, `std::net`, `std::process`, `std::thread`,
-  `std::env`, `SystemTime::now` or `Instant::now`. They reach time and ids through the `Clock`
-  and `IdGen` ports. Real implementations live in outer layers, and fakes in
-  `qordia_core::fakes` (feature `fakes`).
+- The `src/` of pure crates (L0 to L2) also may not name `std::fs`, `std::net`, `std::process`,
+  `std::thread`, `std::env`, `std::time::SystemTime` or `std::time::Instant`. xtask parses each
+  file with `syn`, so grouped imports (`use std::{fs, env}`), aliases and globs count.
+  `#[cfg(test)]` code and `tests/` are exempt, and paths inside macro invocations are not
+  inspected. Pure code reaches time and ids through the `Clock` and `IdGen` ports. Real
+  implementations live in outer layers, and fakes in `qordia_core::fakes` (feature `fakes`).
 - In TypeScript, only `@qordia/protocol` (and the shell package) may depend on `@tauri-apps/*`.
   This is checked in `package.json` by xtask and in imports by eslint.
 
@@ -47,7 +49,8 @@ Dependencies point strictly inward. `cargo xtask check deps` enforces this table
 
 `qordia_core::Id<K: IdKind>` is one generic, validated newtype. A crate declares
 `pub enum App {} impl IdKind for App { const NAME = "app"; } pub type AppId = Id<App>;`. This
-needs no `macro_rules!`, so rule 8 (limit the preprocessor) is untouched.
+needs no `macro_rules!`, so rule 8 (limit the preprocessor) is untouched. Ids are visible ASCII
+only, so two ids that look the same are the same: no zero-width, bidi or look-alike characters.
 
 ### Power of 10, adapted
 
@@ -57,10 +60,10 @@ needs no `macro_rules!`, so rule 8 (limit the preprocessor) is untouched.
 | Step | Tool | Enforces |
 |---|---|---|
 | fmt | rustfmt | formatting |
-| hygiene | xtask | `[lints] workspace = true` and `#![forbid(unsafe_code)]` in every crate; files of 400 lines or fewer; no unbounded channels; no I/O or system clock in pure crates |
+| hygiene | xtask | `[lints] workspace = true` and `#![forbid(unsafe_code)]` in every crate; files of 400 lines or fewer; no I/O or system clock in pure crates |
 | deps | xtask over `cargo metadata` | the layer table and banned crates above, plus the TypeScript Tauri rule |
 | codegen | xtask (typify, json-schema-to-typescript) | generated types match `schemas/` |
-| clippy | clippy, `-D warnings` | pedantic plus the restriction lints: no `unwrap`, `expect`, `panic`, indexing, or functions over 60 lines |
+| clippy | clippy, `-D warnings` | pedantic plus the restriction lints: no `unwrap`, `expect`, `panic`, indexing, or functions over 60 lines; `disallowed-methods` bans unbounded channel constructors (resolved paths, so aliases cannot hide them) |
 | machete | cargo-machete | no unused dependencies |
 | deny | cargo-deny | advisories, licences, sources |
 | jscpd | jscpd | no clone of 60 tokens or more in Rust or TypeScript |
@@ -70,7 +73,7 @@ needs no `macro_rules!`, so rule 8 (limit the preprocessor) is untouched.
 
 1. **Test allowances.** Rule 7 bans `unwrap`, `expect`, `panic` and indexing *outside tests*.
    To express "outside tests", `clippy.toml` sets
-   `allow-{unwrap,expect,panic,indexing-slicing,print}-in-tests = true`.
+   `allow-{unwrap,expect,panic,indexing-slicing}-in-tests = true`.
 2. **Duplicate crate versions warn.** Tauri's tree pulls more than one version of several
    crates, such as `windows-sys`, `syn` and `getrandom`. `deny.toml` sets
    `multiple-versions = "warn"`, so these are reported but do not fail. Advisories, licences and

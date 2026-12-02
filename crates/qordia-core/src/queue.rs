@@ -53,12 +53,6 @@ impl<T> BoundedQueue<T> {
         self.items.pop_front()
     }
 
-    /// The front item, without removing it.
-    #[must_use]
-    pub fn peek(&self) -> Option<&T> {
-        self.items.front()
-    }
-
     /// Number of queued items.
     #[must_use]
     pub fn len(&self) -> usize {
@@ -167,8 +161,8 @@ mod tests {
         assert_eq!(overflow.to_string(), "queue is full (capacity 2)");
         assert_eq!(format!("{overflow:?}"), "Overflow { capacity: 2, .. }");
         assert_eq!(overflow.into_inner(), "c");
-        assert_eq!(q.peek(), Some(&"a"));
         assert_eq!(format!("{q:?}"), "BoundedQueue { len: 2, capacity: 2, .. }");
+        assert_eq!(q.pop(), Some("a"));
     }
 
     #[derive(Clone, Debug)]

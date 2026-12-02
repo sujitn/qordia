@@ -14,6 +14,7 @@ mod failure;
 mod hygiene;
 mod layers;
 mod process;
+mod purity;
 mod repo;
 
 use std::process::ExitCode;

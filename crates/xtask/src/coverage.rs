@@ -62,9 +62,17 @@ pub(crate) fn check(root: &Path) -> Result {
         serde_json::from_str(&json).context("cannot parse the coverage summary")?;
     let files: Vec<&FileCoverage> = report.data.iter().flat_map(|e| &e.files).collect();
     let meta = Metadata::load(root)?;
+    let members = meta.members();
     let mut violations = Vec::new();
+    // Crates without data pass as "n/a", so a report matching no crate would pass silently.
+    if !files
+        .iter()
+        .any(|f| members.iter().any(|p| f.filename.starts_with(p.dir())))
+    {
+        violations.push(format!("{SUMMARY} has no data for any workspace crate"));
+    }
     eprintln!("\n  line coverage (floor)");
-    for package in meta.members() {
+    for package in members {
         let Some(floor) = layers::layer_of(&package.name).and_then(layers::Layer::coverage_floor)
         else {
             continue;

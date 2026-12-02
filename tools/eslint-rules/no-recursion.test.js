@@ -16,6 +16,7 @@ new RuleTester().run('no-recursion', rule, {
     'const f = () => g(); const g = () => 1;',
     'class C { close() { close(); } }',
     'class C { open() { this.close(); } close() {} }',
+    'class C { #close() {} close() { this.#close(); } }',
     'function outer() { return inner(); function inner() { return 1; } }',
     'const run = () => [1, 2].map((n) => n * 2);',
   ],
@@ -25,6 +26,7 @@ new RuleTester().run('no-recursion', rule, {
     { code: 'const walk = function (n) { if (n) walk(n.next); };', errors: recursion },
     { code: 'class T { visit(n) { this.visit(n.child); } }', errors: recursion },
     { code: 'const o = { visit(n) { this.visit(n.child); } };', errors: recursion },
+    { code: 'class T { #visit(n) { this.#visit(n.child); } }', errors: recursion },
     { code: 'function a() { const b = () => a(); return b; }', errors: recursion },
   ],
 });

@@ -6,30 +6,30 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
 
 use crate::failure::{self, Result};
-use crate::layers::{self, Layer};
+use crate::layers::{self, Bans, Layer};
 use crate::repo::{self, Metadata};
 
 /// The resolved crate graph, by package id.
 struct Graph<'m> {
     names: HashMap<&'m str, &'m str>,
-    /// Normal (non-dev, non-build) dependencies of each package.
-    normal: HashMap<&'m str, Vec<&'m str>>,
+    /// Each package's dependencies, flagged `true` for a normal (non-dev, non-build) edge.
+    deps: HashMap<&'m str, Vec<(&'m str, bool)>>,
 }
 
 impl<'m> Graph<'m> {
     fn new(meta: &'m Metadata) -> Self {
-        let normal = meta
+        let deps = meta
             .resolve
             .nodes
             .iter()
             .map(|node| {
-                let deps = node.deps.iter().filter(|d| d.is_normal());
-                (node.id.as_str(), deps.map(|d| d.pkg.as_str()).collect())
+                let edges = node.deps.iter().map(|d| (d.pkg.as_str(), d.is_normal()));
+                (node.id.as_str(), edges.collect())
             })
             .collect();
         Self {
             names: meta.names(),
-            normal,
+            deps,
         }
     }
 
@@ -37,8 +37,32 @@ impl<'m> Graph<'m> {
         self.names.get(id).copied().unwrap_or(id)
     }
 
-    /// Breadth-first walk from `start`; returns the dependency path to every banned crate.
-    fn banned_paths(&self, start: &'m str, bans: &[&str]) -> Vec<String> {
+    fn edges(&self, id: &str) -> &[(&'m str, bool)] {
+        self.deps.get(id).map_or(&[], Vec::as_slice)
+    }
+
+    /// Every edge between workspace crates, dev and build included, must point inward.
+    fn edge_violations(
+        &self,
+        id: &'m str,
+        layer: Layer,
+        layer_by_id: &HashMap<&str, Layer>,
+    ) -> Vec<String> {
+        self.edges(id)
+            .iter()
+            .filter_map(|&(dep, _)| {
+                let inner = *layer_by_id.get(dep)?;
+                (!layer.may_depend_on(inner)).then(|| {
+                    let (from, to) = (self.name(id), self.name(dep));
+                    format!("{from} ({layer:?}) must not depend on {to} ({inner:?}): dependencies point inward only")
+                })
+            })
+            .collect()
+    }
+
+    /// Breadth-first walk over normal edges from `start`; returns the dependency path to
+    /// every banned crate.
+    fn banned_paths(&self, start: &'m str, bans: Bans) -> Vec<String> {
         let mut parent: HashMap<&str, &str> = HashMap::new();
         let mut seen: HashSet<&str> = HashSet::from([start]);
         let mut queue = VecDeque::from([start]);
@@ -49,21 +73,14 @@ impl<'m> Graph<'m> {
                 found.push(self.path(&parent, start, id));
                 continue;
             }
-            let unseen = self
-                .deps_of(id)
-                .iter()
-                .copied()
-                .filter(|dep| seen.insert(*dep));
+            let normal = self.edges(id).iter().filter(|(_, normal)| *normal);
+            let unseen = normal.map(|&(dep, _)| dep).filter(|dep| seen.insert(*dep));
             for dep in unseen {
                 parent.insert(dep, id);
                 queue.push_back(dep);
             }
         }
         found
-    }
-
-    fn deps_of(&self, id: &str) -> &[&'m str] {
-        self.normal.get(id).map_or(&[], Vec::as_slice)
     }
 
     fn path(&self, parent: &HashMap<&str, &str>, start: &str, end: &'m str) -> String {
@@ -91,22 +108,21 @@ pub(crate) fn check(root: &Path) -> Result {
 
 fn rust_violations(meta: &Metadata) -> Vec<String> {
     let graph = Graph::new(meta);
-    let layer_by_id: HashMap<&str, Layer> = meta
-        .members()
+    let members = meta.members();
+    let layer_by_id: HashMap<&str, Layer> = members
         .iter()
         .filter_map(|p| Some((p.id.as_str(), layers::layer_of(&p.name)?)))
         .collect();
     let mut violations = Vec::new();
-    for package in meta.members() {
-        let Some(layer) = layers::layer_of(&package.name) else {
+    for package in members {
+        let Some(&layer) = layer_by_id.get(package.id.as_str()) else {
             violations.push(format!(
-                "{} is not in the layer table (crates/xtask/src/layers.rs); \
-                 a new crate is an architecture change and needs an ADR",
+                "{} is not in the layer table (crates/xtask/src/layers.rs);                  a new crate is an architecture change and needs an ADR",
                 package.name
             ));
             continue;
         };
-        violations.extend(edge_violations(meta, &layer_by_id, &package.id, layer));
+        violations.extend(graph.edge_violations(&package.id, layer, &layer_by_id));
         let bans = layers::banned_for(&package.name, layer);
         for path in graph.banned_paths(&package.id, bans) {
             violations.push(format!(
@@ -116,30 +132,6 @@ fn rust_violations(meta: &Metadata) -> Vec<String> {
         }
     }
     violations
-}
-
-/// Edges between workspace crates, of any kind (dev included), must point inward.
-fn edge_violations(
-    meta: &Metadata,
-    layer_by_id: &HashMap<&str, Layer>,
-    id: &str,
-    layer: Layer,
-) -> Vec<String> {
-    let names = meta.names();
-    let Some(node) = meta.resolve.nodes.iter().find(|n| n.id == id) else {
-        return Vec::new();
-    };
-    node.deps
-        .iter()
-        .filter_map(|dep| {
-            let inner = *layer_by_id.get(dep.pkg.as_str())?;
-            let from = names.get(id).copied().unwrap_or(id);
-            let to = names.get(dep.pkg.as_str()).copied().unwrap_or(&dep.pkg);
-            (!layer.may_depend_on(inner)).then(|| {
-                format!("{from} ({layer:?}) must not depend on {to} ({inner:?}): dependencies point inward only")
-            })
-        })
-        .collect()
 }
 
 /// Only `@qordia/protocol` (and the shell itself) may depend on `@tauri-apps/*`.
@@ -183,14 +175,14 @@ mod tests {
     use super::*;
 
     fn graph<'a>(edges: &[(&'a str, &'a str)]) -> Graph<'a> {
-        let mut normal: HashMap<&str, Vec<&str>> = HashMap::new();
+        let mut deps: HashMap<&str, Vec<(&str, bool)>> = HashMap::new();
         let mut names = HashMap::new();
         for &(from, to) in edges {
-            normal.entry(from).or_default().push(to);
+            deps.entry(from).or_default().push((to, true));
             names.insert(from, from);
             names.insert(to, to);
         }
-        Graph { names, normal }
+        Graph { names, deps }
     }
 
     #[test]
@@ -209,9 +201,29 @@ mod tests {
     }
 
     #[test]
+    fn workspace_edges_must_point_inward() {
+        let g = graph(&[
+            ("qordia-fdc3", "qordia-core"),
+            ("qordia-fdc3", "qordia-adapter-sqlite"),
+        ]);
+        let layer_by_id = HashMap::from([
+            ("qordia-fdc3", Layer::Domain),
+            ("qordia-core", Layer::Core),
+            ("qordia-adapter-sqlite", Layer::Adapter),
+        ]);
+        assert_eq!(
+            g.edge_violations("qordia-fdc3", Layer::Domain, &layer_by_id),
+            vec![
+                "qordia-fdc3 (Domain) must not depend on qordia-adapter-sqlite (Adapter): \
+                 dependencies point inward only"
+            ]
+        );
+    }
+
+    #[test]
     fn clean_trees_and_cycles_terminate_without_findings() {
         let g = graph(&[("a", "b"), ("b", "c"), ("c", "a")]);
-        assert_eq!(g.banned_paths("a", &["tauri"]), Vec::<String>::new());
+        assert_eq!(g.banned_paths("a", &[&["tauri"]]), Vec::<String>::new());
     }
 
     #[test]

@@ -10,4 +10,13 @@ allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
 allow-indexing-slicing-in-tests = true
-allow-print-in-tests = true
+
+# Unbounded channels (rule 2). Clippy resolves each path, so grouped imports and aliases
+# cannot hide a call. Crates we do not depend on yet may stay unresolved.
+disallowed-methods = [
+  { path = "std::sync::mpsc::channel", reason = "unbounded: use std::sync::mpsc::sync_channel or qordia_core::BoundedQueue" },
+  { path = "tokio::sync::mpsc::unbounded_channel", reason = "unbounded: use tokio::sync::mpsc::channel(capacity)", allow-invalid = true },
+  { path = "futures::channel::mpsc::unbounded", reason = "unbounded: use futures::channel::mpsc::channel(capacity)", allow-invalid = true },
+  { path = "crossbeam_channel::unbounded", reason = "unbounded: use crossbeam_channel::bounded(capacity)", allow-invalid = true },
+  { path = "flume::unbounded", reason = "unbounded: use flume::bounded(capacity)", allow-invalid = true },
+]
