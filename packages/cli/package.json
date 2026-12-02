@@ -1,0 +1,26 @@
+{
+  "name": "@qordia/cli",
+  "version": "0.0.0",
+  "description": "The qordia CLI (dev, add, build, package, doctor). create-qordia-app ships separately in M7. Stub until M7.",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sujitn/qordia.git",
+    "directory": "packages/cli"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsup src/index.ts --format esm --dts --clean",
+    "typecheck": "tsc --noEmit"
+  }
+}

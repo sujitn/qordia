@@ -1,0 +1,11 @@
+{
+  "name": "@qordia/inspector",
+  "version": "0.0.0",
+  "private": true,
+  "description": "First-party dev-only inspector of windows, channels, contexts, intents and modules. Stub until M6.",
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  }
+}

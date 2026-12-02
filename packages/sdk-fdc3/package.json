@@ -1,0 +1,26 @@
+{
+  "name": "@qordia/sdk-fdc3",
+  "version": "0.0.0",
+  "description": "Preload script that injects a standard FDC3 2.2 window.fdc3, mapped onto @qordia/protocol. Stub until M2.",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sujitn/qordia.git",
+    "directory": "packages/sdk-fdc3"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsup src/index.ts --format esm --dts --clean",
+    "typecheck": "tsc --noEmit"
+  }
+}

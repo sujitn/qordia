@@ -1,0 +1,12 @@
+# Generated, vendored or owned by other formatters.
+**/generated/
+**/node_modules/
+**/dist/
+target/
+coverage/
+pnpm-lock.yaml
+apps/shell/src-tauri/gen/
+apps/shell/src-tauri/icons/
+
+# Markdown is written by hand and reviewed as prose.
+*.md
