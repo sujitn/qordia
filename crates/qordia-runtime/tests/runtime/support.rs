@@ -1,6 +1,7 @@
 //! A desk on fake ports: a recording window host, sequential ids, a recording event sink, a
 //! recording transport, a fake clock and a canned fetcher.
 
+use std::cell::Cell;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::pin;
@@ -15,6 +16,7 @@ use qordia_runtime::{
 };
 use qordia_windows::HostEvent;
 use qordia_windows::fakes::FakeWindowHost;
+use serde_json::{Value, json};
 use url::Url;
 
 pub(crate) fn fixture_path(name: &str) -> PathBuf {
@@ -67,6 +69,7 @@ pub(crate) struct Desk {
     pub(crate) events: Arc<Recorder>,
     pub(crate) sent: Arc<RecordingTransport>,
     pub(crate) clock: Arc<FakeClock>,
+    posted: Cell<u32>,
 }
 
 impl Desk {
@@ -74,6 +77,35 @@ impl Desk {
     pub(crate) fn opened(&self, instance: &InstanceId) {
         let opened = HostEvent::Opened(instance.clone());
         self.runtime.on_host_event(&opened).unwrap();
+    }
+
+    /// Reports the window of `instance` open, and its page joins the agent.
+    pub(crate) fn join(&self, instance: &InstanceId) {
+        self.opened(instance);
+        self.runtime.fdc3_connect(instance, || {}).unwrap();
+    }
+
+    /// An instance of `app` whose window is open and whose page has joined the agent.
+    pub(crate) fn joined(&self, app_id: &str) -> InstanceId {
+        let instance = self.runtime.launch_app(&app(app_id)).unwrap();
+        self.join(&instance);
+        instance
+    }
+
+    /// Posts an FDC3 request from `from`, under a request id of its own.
+    pub(crate) fn post(&self, from: &InstanceId, kind: &str, payload: &Value) {
+        self.posted.set(self.posted.get() + 1);
+        let request = format!("r{}", self.posted.get());
+        let meta = json!({ "requestUuid": request, "timestamp": "2026-12-02T11:30:00.000Z" });
+        let message = json!({ "type": kind, "meta": meta, "payload": payload });
+        self.runtime.fdc3_post(from, &message.to_string()).unwrap();
+    }
+
+    /// The one message sent since the last look, with its instance.
+    pub(crate) fn one_sent(&self) -> (String, Value) {
+        let mut sent = self.sent.take();
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        sent.remove(0)
     }
 }
 
@@ -98,6 +130,7 @@ pub(crate) fn desk() -> Desk {
         events,
         sent,
         clock,
+        posted: Cell::new(0),
     }
 }
 

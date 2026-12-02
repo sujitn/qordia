@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import type { AppMetadata, DesktopAgent } from '@finos/fdc3-standard';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createDesk } from './index';
 import { instrument, manifest } from './manifest.fixture';
@@ -40,17 +41,55 @@ describe('intents', () => {
     expect(resolution.source.appId).toBe('chart');
     expect(await resolution.getResult()).toEqual({ ...instrument('AAPL'), name: 'Apple' });
   });
+});
 
-  it('asks the resolver when several instances handle an intent', async () => {
+describe('the resolver', () => {
+  it('is asked when several instances handle an intent', async () => {
     const desk = await createDesk(manifest);
     const blotter = await desk.connect('blotter');
     for (const chart of [await desk.connect('chart'), await desk.connect('chart')]) {
       await chart.addIntentListener('ViewChart', () => undefined);
     }
 
-    // The test desk's resolver cancels every choice.
+    // Without `chooseIntent`, the user cancels every choice.
     await expect(blotter.raiseIntent('ViewChart', instrument('AAPL'))).rejects.toThrow(
       'UserCancelledResolution',
     );
+  });
+
+  it("raises the intent again at the user's pick: a running instance, or a new one", async () => {
+    let pick: (apps: AppMetadata[]) => AppMetadata | undefined = () => undefined;
+    const heard: string[] = [];
+    const listen = async (fdc3: DesktopAgent) => {
+      const { appMetadata } = await fdc3.getInfo();
+      await fdc3.addIntentListener('ViewChart', () => {
+        heard.push(appMetadata.instanceId ?? '');
+      });
+      return appMetadata.instanceId;
+    };
+    const desk = await createDesk(manifest, {
+      onLaunch: async (_appId, fdc3) => {
+        await listen(fdc3);
+      },
+      chooseIntent: ([options]) => {
+        const appId = options && pick(options.apps);
+        return Promise.resolve(appId && { intent: options.intent.name, appId });
+      },
+    });
+    const blotter = await desk.connect('blotter');
+    await listen(await desk.connect('chart'));
+    const second = await listen(await desk.connect('chart'));
+
+    pick = (apps) => apps.find((app) => app.instanceId === second);
+    const atRunning = await blotter.raiseIntent('ViewChart', instrument('AAPL'));
+    expect(atRunning.source.instanceId).toBe(second);
+
+    pick = (apps) => apps.find((app) => app.instanceId === undefined);
+    const atNew = await blotter.raiseIntent('ViewChart', instrument('MSFT'));
+    expect(atNew.source.appId).toBe('chart');
+    expect([second, undefined]).not.toContain(atNew.source.instanceId);
+    await vi.waitFor(() => {
+      expect(heard).toEqual([second, atNew.source.instanceId]);
+    });
   });
 });

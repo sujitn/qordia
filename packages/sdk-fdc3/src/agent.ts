@@ -8,6 +8,12 @@ import {
 } from '@finos/fdc3-agent-proxy';
 import { type ChannelSelector, type IntentResolver, LogLevel } from '@finos/fdc3-standard';
 
+/**
+ * Picks the app or instance to handle an intent when the desktop agent leaves the choice to the
+ * user, or nothing when the user cancels.
+ */
+export type ChooseIntent = IntentResolver['chooseIntent'];
+
 /** How long a request may wait for its answer. */
 const EXCHANGE_TIMEOUT_MS = 10_000;
 /** How long `open` and `raiseIntent` may wait, since they may start an app. */
@@ -22,13 +28,19 @@ const NO_CHANNEL_SELECTOR: ChannelSelector = {
 };
 
 /**
- * A standard FDC3 2.2 `DesktopAgent`: the FINOS reference proxy over `messaging`. Call
- * `connect()` on it before use.
+ * A standard FDC3 2.2 `DesktopAgent`: the FINOS reference proxy over `messaging`, which asks
+ * `chooseIntent` when the user must pick the app for an intent. Call `connect()` on it before
+ * use.
  */
 export function createDesktopAgent(
   messaging: Messaging,
-  resolver: IntentResolver,
+  chooseIntent: ChooseIntent,
 ): DesktopAgentProxy {
+  const resolver: IntentResolver = {
+    connect: () => Promise.resolve(),
+    disconnect: () => Promise.resolve(),
+    chooseIntent,
+  };
   const heartbeat = new DefaultHeartbeatSupport(messaging);
   const channels = new DefaultChannelSupport(messaging, NO_CHANNEL_SELECTOR, EXCHANGE_TIMEOUT_MS);
   const intents = new DefaultIntentSupport(

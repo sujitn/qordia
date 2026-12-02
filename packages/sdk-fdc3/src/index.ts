@@ -3,5 +3,5 @@
  *
  * @packageDocumentation
  */
-export { createDesktopAgent } from './agent';
-export { QordiaMessaging, type Send } from './messaging';
+export { type ChooseIntent, createDesktopAgent } from './agent';
+export { type AgentMessage, QordiaMessaging, type Send } from './messaging';

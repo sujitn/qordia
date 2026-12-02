@@ -140,7 +140,7 @@ fn the_start_workspace_opens_in_order() {
 fn access_follows_each_apps_permissions() {
     let desk = desk();
     let access = desk.runtime.access();
-    assert_eq!(access.len(), 2);
+    assert_eq!(access.len(), 3);
     // An app that lists no permissions gets only the FDC3 commands every app gets.
     assert_eq!(access[0].origin, Origin::Local);
     assert_eq!(access[0].commands, BTreeSet::from(BASELINE));

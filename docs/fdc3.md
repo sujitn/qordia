@@ -1,0 +1,57 @@
+# FDC3 in Qordia
+
+Qordia's desktop agent is a standard [FDC3 2.2](https://fdc3.finos.org/docs/2.2/api/spec)
+desktop agent. Apps written for FDC3 run unchanged: they broadcast and listen on user, app and
+private channels, open apps, and raise and handle intents. The apps a desk has, and the intents
+each handles, come from its manifest (see [the desk manifest](manifest.md)).
+
+## Testing apps without the runtime
+
+`@qordia/testing` runs apps against the real desktop agent, compiled to WebAssembly, in Vitest,
+Jest or a browser test runner. Nothing needs the runtime or Rust.
+
+```ts
+import { createDesk } from '@qordia/testing';
+
+const desk = await createDesk(manifest, {
+  onLaunch: (appId, fdc3) => fdc3.addIntentListener('ViewChart', showChart),
+  chooseIntent: ([options]) => Promise.resolve({ intent: 'ViewChart', appId: options.apps[0] }),
+});
+const blotter = await desk.connect('blotter');
+await blotter.raiseIntent('ViewChart', { type: 'fdc3.instrument', id: { ticker: 'AAPL' } });
+```
+
+- `createDesk(manifest, options)` takes the desk manifest (`qordia.json`).
+- `desk.connect(appId)` starts an instance of that app and returns its `DesktopAgent`, already
+  connected.
+- `onLaunch(appId, fdc3)` is called for each instance the agent starts itself, such as for
+  `fdc3.open` or a raised intent, so the test can add the listeners the real app would.
+- `chooseIntent(appIntents, context)` picks the app or instance when the agent leaves the
+  choice to the user, as the runtime's resolver window does. It returns the
+  `{ intent, appId }` to raise at, or nothing when the user cancels. Without it the user
+  cancels every choice, so a raise that needs one rejects with `UserCancelledResolution`.
+
+## A desktop agent over another transport
+
+`@qordia/sdk-fdc3` builds the `DesktopAgent` an app sees. It is the FINOS reference proxy over
+the FDC3 Desktop Agent Communication Protocol, so any transport that carries those messages
+can reach the desktop agent.
+
+- `new QordiaMessaging(identity, send)` carries the protocol for the app instance `identity`.
+  It hands each message to `send` as JSON, in the order the app made its calls, and takes the
+  agent's messages through `receive(message)`.
+- `createDesktopAgent(messaging, chooseIntent)` returns the `DesktopAgent`. Call `connect()` on
+  it before use. `chooseIntent` is asked when the user must pick the app for an intent.
+
+## The runtime's IPC
+
+`@qordia/protocol` is the only package that talks to the runtime's IPC.
+
+- `invoke(command, args)` calls a runtime command from an app window. It rejects with the
+  `PlatformError` the command fails with, including when the app's manifest does not grant
+  the command.
+- `channel(onMessage)` makes a channel to pass to a command. Each message the runtime sends
+  down it reaches `onMessage`, in the order sent.
+
+`@tauri-apps/api` is pinned to the minor version of the `tauri` crate the runtime is built
+with. Upgrade the two together.

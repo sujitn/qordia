@@ -16,27 +16,10 @@ use crate::support::{Desk, app, desk};
 
 const NOTHING: Vec<(String, Value)> = Vec::new();
 
-/// Posts an FDC3 request from `instance`.
-fn post(desk: &Desk, instance: &InstanceId, kind: &str, payload: &Value) {
-    let meta = json!({ "requestUuid": "r1", "timestamp": "2026-12-02T11:30:00.000Z" });
-    let message = json!({ "type": kind, "meta": meta, "payload": payload });
-    desk.runtime
-        .fdc3_post(instance, &message.to_string())
-        .unwrap();
-}
-
-/// A blotter whose window is open and whose page has joined the agent.
-fn blotter(desk: &Desk) -> InstanceId {
-    let instance = desk.runtime.launch_app(&app("blotter")).unwrap();
-    desk.opened(&instance);
-    desk.runtime.fdc3_connect(&instance, || {}).unwrap();
-    instance
-}
-
 /// Asks the agent, from `from`, to open the chart.
 fn request_chart(desk: &Desk, from: &InstanceId) {
     let chart = json!({ "app": { "appId": "chart" } });
-    post(desk, from, "openRequest", &chart);
+    desk.post(from, "openRequest", &chart);
 }
 
 /// Opens the chart from `from`, and returns the instance whose window the agent asked for.
@@ -50,16 +33,9 @@ fn open_chart(desk: &Desk, from: &InstanceId) -> InstanceId {
     spec.instance.clone()
 }
 
-/// The one message sent since the last look, with its instance.
-fn one_sent(desk: &Desk) -> (String, Value) {
-    let mut sent = desk.sent.take();
-    assert_eq!(sent.len(), 1, "{sent:?}");
-    sent.remove(0)
-}
-
 /// The open `opener` asked for failed with `ErrorOnLaunch`.
 fn assert_error_on_launch(desk: &Desk, opener: &InstanceId) {
-    let (to, answer) = one_sent(desk);
+    let (to, answer) = desk.one_sent();
     assert_eq!(to, opener.to_string());
     assert_eq!(answer["payload"], json!({ "error": "ErrorOnLaunch" }));
 }
@@ -74,8 +50,8 @@ fn a_page_joins_as_the_app_its_window_is() {
         .fdc3_connect(&instance, || attached.set(true))
         .unwrap();
     assert!(attached.get(), "the host routes the page's messages");
-    post(&desk, &instance, "getInfoRequest", &json!({}));
-    let (to, info) = one_sent(&desk);
+    desk.post(&instance, "getInfoRequest", &json!({}));
+    let (to, info) = desk.one_sent();
     assert_eq!(to, instance.to_string());
     let caller = &info["payload"]["implementationMetadata"]["appMetadata"];
     assert_eq!(caller["appId"], "blotter");
@@ -95,12 +71,11 @@ fn a_page_joins_as_the_app_its_window_is() {
 #[test]
 fn an_open_launches_under_the_agents_id_and_is_answered_once_the_app_joins() {
     let desk = desk();
-    let blotter = blotter(&desk);
+    let blotter = desk.joined("blotter");
     let chart = open_chart(&desk, &blotter);
     assert_eq!(desk.sent.take(), NOTHING, "the open waits for the chart");
-    desk.opened(&chart);
-    desk.runtime.fdc3_connect(&chart, || {}).unwrap();
-    let (to, answer) = one_sent(&desk);
+    desk.join(&chart);
+    let (to, answer) = desk.one_sent();
     assert_eq!(to, blotter.to_string());
     assert_eq!(answer["type"], "openResponse");
     let opened = &answer["payload"]["appIdentifier"];
@@ -118,7 +93,7 @@ fn an_open_launches_under_the_agents_id_and_is_answered_once_the_app_joins() {
 #[test]
 fn an_open_the_host_refuses_fails_with_error_on_launch() {
     let desk = desk();
-    let blotter = blotter(&desk);
+    let blotter = desk.joined("blotter");
     desk.host.refuse_with(HostError::Failed("no".to_owned()));
     request_chart(&desk, &blotter);
     assert_error_on_launch(&desk, &blotter);
@@ -127,7 +102,7 @@ fn an_open_the_host_refuses_fails_with_error_on_launch() {
 #[test]
 fn an_open_past_the_apps_window_cap_fails_with_error_on_launch() {
     let desk = desk();
-    let blotter = blotter(&desk);
+    let blotter = desk.joined("blotter");
     for _ in 0..Limit::WindowsPerApp.max() {
         desk.runtime.launch_app(&app("chart")).unwrap();
     }
@@ -138,7 +113,7 @@ fn an_open_past_the_apps_window_cap_fails_with_error_on_launch() {
 #[test]
 fn an_open_whose_window_fails_fails_with_error_on_launch() {
     let desk = desk();
-    let blotter = blotter(&desk);
+    let blotter = desk.joined("blotter");
     let instance = open_chart(&desk, &blotter);
     let reason = HostError::Failed("no".to_owned());
     let failed = HostEvent::OpenFailed { instance, reason };
@@ -149,7 +124,7 @@ fn an_open_whose_window_fails_fails_with_error_on_launch() {
 #[test]
 fn an_open_whose_window_closes_before_the_app_joins_fails_with_error_on_launch() {
     let desk = desk();
-    let blotter = blotter(&desk);
+    let blotter = desk.joined("blotter");
     let chart = open_chart(&desk, &blotter);
     desk.opened(&chart);
     desk.runtime
@@ -161,7 +136,7 @@ fn an_open_whose_window_closes_before_the_app_joins_fails_with_error_on_launch()
 #[test]
 fn time_passing_times_an_open_out() {
     let desk = desk();
-    let blotter = blotter(&desk);
+    let blotter = desk.joined("blotter");
     let chart = open_chart(&desk, &blotter);
     desk.opened(&chart);
     desk.clock.advance(Duration::from_millis(29_999));
@@ -169,7 +144,7 @@ fn time_passing_times_an_open_out() {
     assert_eq!(desk.sent.take(), NOTHING);
     desk.clock.advance(Duration::from_millis(1));
     desk.runtime.fdc3_tick();
-    let (to, answer) = one_sent(&desk);
+    let (to, answer) = desk.one_sent();
     assert_eq!(to, blotter.to_string());
     assert_eq!(answer["payload"], json!({ "error": "AppTimeout" }));
 }

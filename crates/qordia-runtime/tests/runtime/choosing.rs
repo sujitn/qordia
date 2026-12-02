@@ -3,6 +3,7 @@
 use qordia_core::Limit;
 use qordia_runtime::IntentChoice;
 use qordia_types::fdc3::AppIntent;
+use qordia_windows::fakes::Request;
 use serde_json::{Value, json};
 
 use crate::support::{app, desk};
@@ -72,4 +73,55 @@ fn only_every_app_and_every_windows_worth_of_offers_is_read() {
     apps.insert(0, json!({ "appId": "stranger" }));
     let unread = json!([{ "intent": { "name": "ViewChart" }, "apps": apps }]);
     assert_eq!(desk.runtime.intent_choices(&options(&unread)), []);
+}
+
+#[test]
+fn each_choice_from_the_agents_own_options_raises_where_it_says() {
+    let desk = desk();
+    let blotter = desk.joined("blotter");
+    let chart = desk.joined("chart");
+    desk.post(
+        &chart,
+        "addIntentListenerRequest",
+        &json!({ "intent": "ViewChart" }),
+    );
+    desk.sent.take();
+    let context = json!({ "type": "fdc3.instrument", "id": { "ticker": "AAPL" } });
+    let raise = json!({ "intent": "ViewChart", "context": context });
+    desk.post(&blotter, "raiseIntentRequest", &raise);
+    let (_, answer) = desk.one_sent();
+    let offered = options(&json!([answer["payload"]["appIntent"]]));
+
+    let mut choices = desk.runtime.intent_choices(&offered);
+    choices.sort();
+    let shown: Vec<_> = choices
+        .iter()
+        .map(|c| (c.title.as_str(), c.label.as_str(), c.instance.is_some()))
+        .collect();
+    let expected = [
+        ("Price Ladder", "Show Ladder", false),
+        ("Chart", "View Chart", false),
+        ("Chart", "View Chart", true),
+    ];
+    assert_eq!(shown, expected);
+
+    for choice in choices {
+        let windows = desk.host.requests().len();
+        let at = json!({ "intent": choice.intent, "context": context, "app": choice.target() });
+        desk.post(&blotter, "raiseIntentRequest", &at);
+        let sent = desk.sent.take();
+        let requests = desk.host.requests();
+        if let Some(instance) = choice.instance {
+            let to_handler = |(to, message): &(String, Value)| {
+                *to == instance.to_string() && message["type"] == "intentEvent"
+            };
+            assert!(sent.iter().any(to_handler), "{sent:?}");
+            assert_eq!(requests.len(), windows, "no new window");
+        } else {
+            let Some(Request::Open(spec)) = requests.get(windows) else {
+                panic!("no new window for {}: {requests:?}", choice.app)
+            };
+            assert_eq!(spec.key.as_str(), choice.app.as_str());
+        }
+    }
 }

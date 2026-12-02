@@ -4,9 +4,14 @@
  *
  * @packageDocumentation
  */
-import type { DesktopAgent, IntentResolver } from '@finos/fdc3-standard';
+import type { DesktopAgent } from '@finos/fdc3-standard';
 import type { PlatformManifest } from '@qordia/protocol';
-import { QordiaMessaging, createDesktopAgent } from '@qordia/sdk-fdc3';
+import {
+  type AgentMessage,
+  type ChooseIntent,
+  QordiaMessaging,
+  createDesktopAgent,
+} from '@qordia/sdk-fdc3';
 
 import init, { Desk, initSync } from '../wasm/agent.js';
 
@@ -24,20 +29,21 @@ export interface DeskOptions {
    * it, a started instance connects and does nothing else.
    */
   onLaunch?: (appId: string, fdc3: DesktopAgent) => void | Promise<void>;
+  /**
+   * Picks the app or instance to handle an intent when the agent leaves the choice to the user,
+   * as the user would in the runtime's resolver window. Without it, the user cancels.
+   */
+  chooseIntent?: ChooseIntent;
 }
 
 /** What the agent did with one input. */
 interface Done {
-  messages: { to: string; message: Parameters<QordiaMessaging['receive']>[0] }[];
+  messages: { to: string; message: AgentMessage }[];
   launches: { instanceId: string; appId: string }[];
 }
 
 /** Chooses no app, as a user who closes the resolver. */
-const CANCELLING_RESOLVER: IntentResolver = {
-  connect: () => Promise.resolve(),
-  disconnect: () => Promise.resolve(),
-  chooseIntent: () => Promise.resolve(),
-};
+const cancel: ChooseIntent = () => Promise.resolve();
 
 /**
  * A desk for the apps of `manifest`, the platform manifest (`qordia.json`). Relative URLs in it
@@ -71,7 +77,7 @@ export async function createDesk(
     const messaging = new QordiaMessaging({ appId, instanceId }, send);
     instances.set(instanceId, messaging);
     deliver(connected);
-    const agent = createDesktopAgent(messaging, CANCELLING_RESOLVER);
+    const agent = createDesktopAgent(messaging, options.chooseIntent ?? cancel);
     await agent.connect();
     return agent;
   }

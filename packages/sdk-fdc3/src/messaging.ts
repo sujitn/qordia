@@ -3,7 +3,8 @@ import type { AppIdentifier } from '@finos/fdc3-standard';
 import type { BrowserTypes } from '@finos/fdc3-schema';
 
 type AppRequestMessage = BrowserTypes.AppRequestMessage;
-type AgentMessage = BrowserTypes.AgentResponseMessage | BrowserTypes.AgentEventMessage;
+/** A message from the desktop agent to the app. */
+export type AgentMessage = BrowserTypes.AgentResponseMessage | BrowserTypes.AgentEventMessage;
 
 /** A message port as Node.js has it, where an idle port must not keep the process alive. */
 type Port = MessagePort & { ref?: () => void; unref?: () => void };

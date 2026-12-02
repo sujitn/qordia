@@ -182,12 +182,8 @@ async fn fdc3_choose_intent<R: Runtime>(
     let picked = begun.answer.recv().await;
     let chosen = picked.and_then(|index| choices.into_iter().nth(index));
     Ok(chosen.map(|choice| Chosen {
+        app_id: choice.target(),
         intent: choice.intent,
-        app_id: AppIdentifier {
-            app_id: choice.app.to_string(),
-            desktop_agent: None,
-            instance_id: choice.instance.map(|instance| instance.to_string()),
-        },
     }))
 }
 

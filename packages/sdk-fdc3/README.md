@@ -1,3 +1,4 @@
 # @qordia/sdk-fdc3
 
-Preload script that injects a standard FDC3 2.2 window.fdc3, mapped onto @qordia/protocol. Stub until M2.
+A standard FDC3 2.2 `DesktopAgent`, the FINOS reference proxy, over a Qordia transport. See
+[docs/fdc3.md](../../docs/fdc3.md#a-desktop-agent-over-another-transport).

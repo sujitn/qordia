@@ -2,19 +2,8 @@ import type { Context } from '@finos/fdc3-context';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createDesktopAgent } from './agent';
+import { answer } from './agent.fixture';
 import { QordiaMessaging } from './messaging';
-
-const NO_RESOLVER = {
-  connect: () => Promise.resolve(),
-  disconnect: () => Promise.resolve(),
-  chooseIntent: () => Promise.resolve(),
-};
-
-interface Request {
-  type: string;
-  meta: { requestUuid: string };
-  payload: Record<string, unknown>;
-}
 
 const INSTRUMENT = { type: 'fdc3.instrument', id: { ticker: 'AAPL' } };
 
@@ -24,24 +13,17 @@ const INSTRUMENT = { type: 'fdc3.instrument', id: { ticker: 'AAPL' } };
  * agent's messages all arrive before the app runs again.
  */
 function eagerAgent(messaging: () => QordiaMessaging) {
-  let n = 0;
-  const meta = (request: Request) => ({
-    requestUuid: request.meta.requestUuid,
-    responseUuid: `r${String(++n)}`,
-    timestamp: new Date(),
-  });
-  const payloads: Record<string, Record<string, unknown>> = {
+  const payloads = {
     getCurrentChannelRequest: { channel: null },
     addEventListenerRequest: { listenerUUID: 'e1' },
     getOrCreateChannelRequest: { channel: { id: 'trades', type: 'app' } },
     addContextListenerRequest: { listenerUUID: 'l1' },
   };
   return (json: string) => {
-    const request = JSON.parse(json) as Request;
-    const type = request.type.replace(/Request$/, 'Response');
-    const payload = payloads[request.type] ?? {};
-    messaging().receive({ type, meta: meta(request), payload } as never);
-    if (request.type === 'addContextListenerRequest') {
+    answer(json, payloads, (message) => {
+      messaging().receive(message);
+    });
+    if (json.includes('"addContextListenerRequest"')) {
       const event = { eventUuid: 'ev1', timestamp: new Date() };
       const broadcast = { channelId: 'trades', context: INSTRUMENT };
       messaging().receive({ type: 'broadcastEvent', meta: event, payload: broadcast } as never);
@@ -62,7 +44,7 @@ async function listenOnTrades(
     { appId: 'chart', instanceId: 'c1' },
     eagerAgent(() => messaging),
   );
-  const fdc3 = sdk.createDesktopAgent(messaging, NO_RESOLVER);
+  const fdc3 = sdk.createDesktopAgent(messaging, () => Promise.resolve());
   await fdc3.connect();
   const trades = await fdc3.getOrCreateChannel('trades');
   await trades.addContextListener(null, (context) => heard.push(context));

@@ -1,0 +1,59 @@
+import type { AppIdentifier, DesktopAgent, IntentResolutionChoice } from '@finos/fdc3-standard';
+
+import { type ChooseIntent, createDesktopAgent } from './agent';
+import { type AgentMessage, QordiaMessaging } from './messaging';
+
+/** The runtime's IPC, as `@qordia/protocol` provides it. */
+export interface Ipc {
+  /** Calls an IPC command of the runtime. */
+  invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>;
+  /** A channel whose messages from the runtime reach `onMessage`, to pass to a command. */
+  channel(onMessage: (message: unknown) => void): unknown;
+}
+
+/** The window the desktop agent is installed in. */
+export interface Target extends EventTarget {
+  fdc3?: DesktopAgent;
+  close(): void;
+}
+
+/**
+ * Installs a standard `window.fdc3` in `target`, the window of the app instance `identity`:
+ * sets it at once, connects it to the desktop agent, then fires `fdc3Ready`. Calls made before
+ * it connects wait for it. `window.close()`, which does nothing in a Tauri webview, closes the
+ * window.
+ */
+export function install(target: Target, identity: AppIdentifier, ipc: Ipc): DesktopAgent {
+  // The runtime sends nothing down the channel before `fdc3_connect` returns, which is after
+  // this function has run.
+  const channel = ipc.channel((message) => {
+    messaging.receive(message as AgentMessage);
+  });
+  const connected = ipc.invoke('fdc3_connect', { channel });
+  const messaging = new QordiaMessaging(identity, (json) =>
+    connected.then(() => ipc.invoke('fdc3_post', { message: json })),
+  );
+  const fdc3 = createDesktopAgent(messaging, askUser(ipc));
+  target.fdc3 = fdc3;
+  target.close = () => {
+    ipc.invoke('close_window').catch((error: unknown) => {
+      console.error('Qordia: the window could not close', error);
+    });
+  };
+  Promise.all([connected, fdc3.connect()]).then(
+    () => target.dispatchEvent(new Event('fdc3Ready')),
+    (error: unknown) => {
+      console.error('Qordia: window.fdc3 could not connect to the desktop agent', error);
+    },
+  );
+  return fdc3;
+}
+
+/** Asks the user, in the runtime's resolver window, which app should handle an intent. */
+export function askUser(ipc: Ipc): ChooseIntent {
+  return async (appIntents) => {
+    const args = { appIntents };
+    const choice = await ipc.invoke<IntentResolutionChoice | null>('fdc3_choose_intent', args);
+    return choice ?? undefined;
+  };
+}

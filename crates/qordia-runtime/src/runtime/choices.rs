@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 
 use qordia_core::{AppId, InstanceId, Limit};
-use qordia_types::fdc3::{AppIntent, AppMetadata};
+use qordia_types::fdc3::{AppIdentifier, AppIntent, AppMetadata};
 
 use super::Runtime;
 
@@ -25,6 +25,18 @@ pub struct IntentChoice {
     pub title: String,
     /// The running instance, or `None` for a new one.
     pub instance: Option<InstanceId>,
+}
+
+impl IntentChoice {
+    /// The app or instance to raise the intent at, as FDC3 names it.
+    #[must_use]
+    pub fn target(&self) -> AppIdentifier {
+        AppIdentifier {
+            app_id: self.app.to_string(),
+            desktop_agent: None,
+            instance_id: self.instance.as_ref().map(ToString::to_string),
+        }
+    }
 }
 
 impl Runtime {
