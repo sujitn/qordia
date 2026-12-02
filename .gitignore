@@ -12,3 +12,6 @@ apps/shell/src-tauri/gen/
 
 # tauri-plugin writes the qordia plugin's permission files here on every build.
 crates/qordia-adapter-tauri/permissions/
+
+# wasm-pack writes the agent for @qordia/testing here (`pnpm build`).
+packages/testing/wasm/

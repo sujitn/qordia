@@ -13,6 +13,7 @@ export default defineConfig(
       '**/node_modules/**',
       '**/dist/**',
       '**/generated/**',
+      'packages/testing/wasm/**',
       'target/**',
       'coverage/**',
       'apps/shell/src-tauri/**',

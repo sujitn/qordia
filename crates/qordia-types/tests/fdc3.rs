@@ -1,4 +1,5 @@
 //! The generated FDC3 types read and write the messages the FINOS agent proxy exchanges.
+#![cfg(test)]
 
 use qordia_types::fdc3::{AgentEvent, AgentResponse, AppRequest};
 use serde_json::{Value, json};

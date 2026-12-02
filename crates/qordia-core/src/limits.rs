@@ -44,11 +44,15 @@ pub enum Limit {
     IconBytes,
     /// Longest error message that crosses a boundary, in characters.
     ErrorMessageChars,
+    /// Largest FDC3 message from an app, in bytes: a full context plus room for the envelope.
+    MessageBytes,
+    /// Most listeners (context, intent and event) one app instance registers.
+    ListenersPerInstance,
 }
 
 impl Limit {
     /// Every limit, so tests can hit each one.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 20] = [
         Self::ContextPayloadBytes,
         Self::ListenersPerChannel,
         Self::WindowsPerApp,
@@ -67,6 +71,8 @@ impl Limit {
         Self::BundleFileBytes,
         Self::IconBytes,
         Self::ErrorMessageChars,
+        Self::MessageBytes,
+        Self::ListenersPerInstance,
     ];
 
     /// The largest allowed value.
@@ -75,7 +81,12 @@ impl Limit {
         match self {
             Self::ContextPayloadBytes | Self::ManifestBytes | Self::IconBytes => 1024 * 1024,
             Self::BundleFileBytes => 32 * 1024 * 1024,
-            Self::ListenersPerChannel | Self::IdLength | Self::Apps | Self::Windows => 256,
+            Self::MessageBytes => 1024 * 1024 + 64 * 1024,
+            Self::ListenersPerChannel
+            | Self::ListenersPerInstance
+            | Self::IdLength
+            | Self::Apps
+            | Self::Windows => 256,
             Self::WindowsPerApp => 32,
             Self::Modules | Self::Workspaces => 64,
             Self::QueueDepth | Self::BundlePathBytes | Self::ErrorMessageChars => 1024,
@@ -108,6 +119,8 @@ impl Limit {
             Self::BundleFileBytes => "bundle_file_bytes",
             Self::IconBytes => "icon_bytes",
             Self::ErrorMessageChars => "error_message_chars",
+            Self::MessageBytes => "message_bytes",
+            Self::ListenersPerInstance => "listeners_per_instance",
         }
     }
 
@@ -159,6 +172,11 @@ mod tests {
     #[test]
     fn context_payload_is_one_mebibyte() {
         assert_eq!(Limit::ContextPayloadBytes.max(), 1_048_576);
+    }
+
+    #[test]
+    fn a_message_fits_a_full_context() {
+        assert!(Limit::MessageBytes.max() > Limit::ContextPayloadBytes.max());
     }
 
     #[test]

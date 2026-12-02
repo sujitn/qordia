@@ -3195,6 +3195,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "qordia-adapter-wasm"
+version = "0.0.0"
+dependencies = [
+ "qordia-core",
+ "qordia-fdc3",
+ "qordia-manifest",
+ "serde",
+ "serde_json",
+ "url",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "qordia-auth"
 version = "0.0.0"
 
@@ -3210,6 +3223,15 @@ dependencies = [
 [[package]]
 name = "qordia-fdc3"
 version = "0.0.0"
+dependencies = [
+ "qordia-core",
+ "qordia-manifest",
+ "qordia-types",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "url",
+]
 
 [[package]]
 name = "qordia-manifest"

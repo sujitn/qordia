@@ -59,9 +59,11 @@ adapter's `src/generated/`, and the adapter embeds it, so building the runtime n
 ### One agent
 
 `qordia-fdc3` is the agent: pure, synchronous Rust. Routing is one function,
-`Agent::handle(now, ids, input) -> Outbox`, where the outbox holds messages per app instance and
-app launches to perform. Its ports are `Transport` (deliver a message to an instance) and the
-`Clock` and `IdGen` ports of `qordia-core`.
+`Agent::handle(now, ids, input)`. It takes one input (an instance connecting, a message from
+one, an instance closing) and returns an outbox of messages per instance, or a rejection for an
+input it cannot take, such as a malformed message, which the caller logs. The caller passes the
+time and the `IdGen` port of `qordia-core`; the runtime delivers outboxes through the
+`Transport` port.
 
 The runtime holds the agent behind a lock and delivers each outbox while still holding it.
 `Transport::send` never blocks or calls back, so each instance receives messages in the order

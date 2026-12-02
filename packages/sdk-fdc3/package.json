@@ -1,7 +1,7 @@
 {
   "name": "@qordia/sdk-fdc3",
   "version": "0.0.0",
-  "description": "Preload script that injects a standard FDC3 2.2 window.fdc3, mapped onto @qordia/protocol. Stub until M2.",
+  "description": "A standard FDC3 2.2 window.fdc3: the FINOS reference proxy over a Qordia transport.",
   "license": "MIT OR Apache-2.0",
   "repository": {
     "type": "git",
@@ -12,6 +12,7 @@
   "sideEffects": false,
   "exports": {
     ".": {
+      "@qordia/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     }
@@ -24,7 +25,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@finos/fdc3-agent-proxy": "2.2.3",
     "@finos/fdc3-context": "2.2.3",
-    "@finos/fdc3-schema": "2.2.3"
+    "@finos/fdc3-schema": "2.2.3",
+    "@finos/fdc3-standard": "2.2.3"
   }
 }

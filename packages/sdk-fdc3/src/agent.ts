@@ -1,0 +1,44 @@
+import {
+  DefaultAppSupport,
+  DefaultChannelSupport,
+  DefaultHeartbeatSupport,
+  DefaultIntentSupport,
+  DesktopAgentProxy,
+  type Messaging,
+} from '@finos/fdc3-agent-proxy';
+import { type ChannelSelector, type IntentResolver, LogLevel } from '@finos/fdc3-standard';
+
+/** How long a request may wait for its answer. */
+const EXCHANGE_TIMEOUT_MS = 10_000;
+/** How long `open` and `raiseIntent` may wait, since they may start an app. */
+const APP_LAUNCH_TIMEOUT_MS = 45_000;
+
+/** Qordia shows the user channel in its own window chrome, not inside the app. */
+const NO_CHANNEL_SELECTOR: ChannelSelector = {
+  connect: () => Promise.resolve(),
+  disconnect: () => Promise.resolve(),
+  updateChannel: () => Promise.resolve(),
+  setChannelChangeCallback: () => undefined,
+};
+
+/**
+ * A standard FDC3 2.2 `DesktopAgent`: the FINOS reference proxy over `messaging`. Call
+ * `connect()` on it before use.
+ */
+export function createDesktopAgent(
+  messaging: Messaging,
+  resolver: IntentResolver,
+): DesktopAgentProxy {
+  const heartbeat = new DefaultHeartbeatSupport(messaging);
+  const channels = new DefaultChannelSupport(messaging, NO_CHANNEL_SELECTOR, EXCHANGE_TIMEOUT_MS);
+  const intents = new DefaultIntentSupport(
+    messaging,
+    resolver,
+    EXCHANGE_TIMEOUT_MS,
+    APP_LAUNCH_TIMEOUT_MS,
+  );
+  const apps = new DefaultAppSupport(messaging, EXCHANGE_TIMEOUT_MS, APP_LAUNCH_TIMEOUT_MS);
+  const connectables = [heartbeat, channels, resolver, NO_CHANNEL_SELECTOR];
+  // The proxy's own default is meant to be WARN but is set where it has no effect (2.2.3).
+  return new DesktopAgentProxy(heartbeat, channels, intents, apps, connectables, LogLevel.WARN);
+}

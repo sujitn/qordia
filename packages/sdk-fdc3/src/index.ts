@@ -1,6 +1,7 @@
 /**
- * Preload script that injects a standard FDC3 2.2 window.fdc3, mapped onto @qordia/protocol. Stub until M2.
+ * A standard FDC3 2.2 `window.fdc3`: the FINOS reference proxy over a Qordia transport.
  *
  * @packageDocumentation
  */
-export {};
+export { createDesktopAgent } from './agent';
+export { QordiaMessaging, type Send } from './messaging';

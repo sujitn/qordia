@@ -9,7 +9,8 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
-# Deterministic fakes for the Clock and IdGen ports. Other crates enable it as a dev-dependency.
+# Deterministic fakes for the Clock and IdGen ports. Other crates enable it as a dev-dependency,
+# except qordia-adapter-wasm, the agent for app tests.
 fakes = []
 
 [dependencies]
