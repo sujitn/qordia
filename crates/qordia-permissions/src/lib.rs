@@ -26,15 +26,24 @@ pub enum Command {
     Fdc3Connect,
     /// Send one FDC3 message to the desktop agent.
     Fdc3Post,
+    /// Ask the user which app should handle a raised intent.
+    Fdc3ChooseIntent,
+    /// Close the calling window, as `window.close()` does in a browser.
+    CloseWindow,
+    /// Give the user's answer to the choice the resolver window shows.
+    AnswerChoice,
 }
 
 impl Command {
     /// Every command.
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 7] = [
         Self::ListApps,
         Self::LaunchApp,
         Self::Fdc3Connect,
         Self::Fdc3Post,
+        Self::Fdc3ChooseIntent,
+        Self::CloseWindow,
+        Self::AnswerChoice,
     ];
 
     /// The command's IPC name.
@@ -45,13 +54,21 @@ impl Command {
             Self::LaunchApp => "launch_app",
             Self::Fdc3Connect => "fdc3_connect",
             Self::Fdc3Post => "fdc3_post",
+            Self::Fdc3ChooseIntent => "fdc3_choose_intent",
+            Self::CloseWindow => "close_window",
+            Self::AnswerChoice => "answer_choice",
         }
     }
 }
 
 /// The commands every app gets, whatever its manifest lists: the FDC3 API, the standard
-/// contract between a desktop agent and its apps.
-pub const BASELINE: [Command; 2] = [Command::Fdc3Connect, Command::Fdc3Post];
+/// contract between a desktop agent and its apps, and closing its own window.
+pub const BASELINE: [Command; 4] = [
+    Command::Fdc3Connect,
+    Command::Fdc3Post,
+    Command::Fdc3ChooseIntent,
+    Command::CloseWindow,
+];
 
 /// The commands a permission grants.
 #[must_use]
@@ -66,6 +83,13 @@ pub const fn commands(permission: Permission) -> &'static [Command] {
 #[must_use]
 pub fn launcher_commands() -> BTreeSet<Command> {
     commands(Permission::AppsLaunch).iter().copied().collect()
+}
+
+/// The commands the built-in intent resolver page gets: it answers the choice it shows, and
+/// nothing else. Until M6 the resolver is part of the runtime, not an app.
+#[must_use]
+pub fn resolver_commands() -> BTreeSet<Command> {
+    BTreeSet::from([Command::AnswerChoice])
 }
 
 /// Where an app's commands may be called from.
@@ -142,7 +166,9 @@ mod tests {
             .unwrap()
             .origin();
         assert_eq!(access.origin, Origin::Remote(origin));
-        assert_eq!(access.commands, BTreeSet::from(Command::ALL));
+        let launching = [Command::ListApps, Command::LaunchApp];
+        let expected: BTreeSet<_> = BASELINE.into_iter().chain(launching).collect();
+        assert_eq!(access.commands, expected);
         let default_port = decide(&app("https://charts.acme.example/", ""));
         let origin = Url::parse("https://charts.acme.example").unwrap().origin();
         assert_eq!(default_port.origin, Origin::Remote(origin));
@@ -160,8 +186,10 @@ mod tests {
             .iter()
             .copied()
             .chain(BASELINE)
+            .chain(resolver_commands())
             .collect();
         assert_eq!(granted, BTreeSet::from(Command::ALL));
+        assert!(resolver_commands().is_disjoint(&BTreeSet::from(BASELINE)));
         let names: BTreeSet<&str> = Command::ALL.iter().map(|c| c.name()).collect();
         assert_eq!(names.len(), Command::ALL.len());
     }

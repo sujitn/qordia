@@ -13,6 +13,7 @@ mod desk;
 mod host;
 mod launcher;
 mod plugin;
+mod resolver;
 mod system;
 mod transport;
 

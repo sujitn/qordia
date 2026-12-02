@@ -129,8 +129,20 @@ When more than one handler matches, the agent answers with the `appIntent` optio
 allows. The proxy then calls the `IntentResolver` the preload gives it, which asks the runtime to
 show the built-in resolver window, and raises the intent again at the chosen app. So the agent
 keeps no resolver state, and the time a user spends choosing never counts against a message
-timeout. The resolver shows only apps from the manifest, with their manifest titles, whatever
-options the app passes.
+timeout.
+
+The `IntentResolver` calls `fdc3_choose_intent` with the options, and the command waits for the
+user. The options come from the app's page, so the resolver shows each choice once, and only:
+new instances of apps whose manifest entry declares the intent, and instances the window
+registry has for the app, which may have added a listener at run time. It names them by their
+manifest titles and the manifest's display names for the intent, and reads at most every app
+and every window's worth of options. Each app window waits for at most one choice, so one app
+never cancels another's. Its newer choice cancels the older, as do closing the resolver and
+closing or reloading the window that asked, and a cancelled choice gives
+`UserCancelledResolution`. Nothing else ends the wait: a user may take as long as they need. The
+resolver page answers with the index of a choice it shows, through `answer_choice`, the one
+command its window gets; an answer from the window of a choice no longer waiting is dropped.
+The waiting lives in the Tauri adapter until the resolver becomes a module in M6.
 
 Where a raised intent goes is decided apart from acting on it, so the rules are tested as a
 property: a raise at no app goes where `findIntent` says it can, and a raise at an app never
@@ -192,7 +204,8 @@ heartbeats, and ignores acknowledgements.
   (`FDC3_TICK`).
 - `window.close()` does nothing in a Tauri webview, so the preload maps it to a `close_window`
   command that closes only the calling window. FDC3 apps, including the conformance suite's,
-  close themselves this way.
+  close themselves this way. It works before the host reports the window open, and a window
+  that closes first never counts as launched.
 
 ### Every app gets FDC3
 

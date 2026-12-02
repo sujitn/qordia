@@ -173,3 +173,25 @@ fn time_passing_times_an_open_out() {
     assert_eq!(to, blotter.to_string());
     assert_eq!(answer["payload"], json!({ "error": "AppTimeout" }));
 }
+
+#[test]
+fn a_page_closes_its_own_window_even_before_the_host_reports_it_open() {
+    let desk = desk();
+    let chart = desk.runtime.launch_app(&app("chart")).unwrap();
+    desk.runtime.fdc3_connect(&chart, || {}).unwrap();
+    assert_eq!(desk.runtime.close_own_window(&chart), Ok(()));
+    let requests = desk.host.requests();
+    assert_eq!(requests.last(), Some(&Request::Close(chart.clone())));
+
+    let closed = HostEvent::Closed(chart.clone());
+    desk.runtime.on_host_event(&closed).unwrap();
+    // The host's report of the window opening comes too late to count.
+    desk.opened(&chart);
+    assert!(desk.events.0.lock().unwrap().is_empty());
+    let gone = WindowError::UnknownInstance(chart.clone());
+    let again = desk.runtime.close_own_window(&chart);
+    assert_eq!(again, Err(RuntimeError::Window(gone)));
+    let unheard = desk.runtime.fdc3_post(&chart, "{}");
+    let left = Rejection::NotConnected(chart);
+    assert_eq!(unheard, Err(RuntimeError::Agent(left)));
+}

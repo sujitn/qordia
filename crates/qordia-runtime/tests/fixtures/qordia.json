@@ -13,7 +13,12 @@
       "title": "Chart",
       "type": "web",
       "details": { "url": "https://charts.example/" },
-      "permissions": ["apps.launch"]
+      "permissions": ["apps.launch"],
+      "interop": {
+        "intents": {
+          "listensFor": { "ViewChart": { "displayName": "View Chart", "contexts": ["fdc3.instrument"] } }
+        }
+      }
     }
   ],
   "workspaces": [

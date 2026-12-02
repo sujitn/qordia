@@ -1,6 +1,7 @@
 //! The use cases: launch an app, close it, and keep the registry in step with what the
 //! window host reports.
 
+mod choices;
 mod fdc3;
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -9,8 +10,11 @@ use qordia_core::{AppId, Clock, IdGen, InstanceId};
 use qordia_fdc3::{Agent, Directory, Transport};
 use qordia_manifest::{App, AppSource, Manifest};
 use qordia_permissions::Access;
-use qordia_windows::{Change, Content, HostEvent, WindowHost, WindowRegistry, WindowSpec};
+use qordia_windows::{
+    Change, Content, HostEvent, WindowError, WindowHost, WindowRegistry, WindowSpec,
+};
 
+pub use choices::IntentChoice;
 pub use fdc3::FDC3_TICK;
 
 use crate::error::RuntimeError;
@@ -126,6 +130,22 @@ impl Runtime {
     /// [`RuntimeError::Host`] when the host refuses the request.
     pub fn close_app(&self, instance: &InstanceId) -> Result<(), RuntimeError> {
         self.registry().closable(instance)?;
+        self.ports.host.close(instance)?;
+        Ok(())
+    }
+
+    /// `close_window`: the page in the window of `instance` closes it. Its page is running, so
+    /// the window exists even before the host reports it open, and unlike [`Self::close_app`]
+    /// this does not wait for that report. A window that closes first never counts as
+    /// launched.
+    ///
+    /// # Errors
+    ///
+    /// [`RuntimeError::Window`] for an instance with no window, and [`RuntimeError::Host`]
+    /// when the host refuses the request.
+    pub fn close_own_window(&self, instance: &InstanceId) -> Result<(), RuntimeError> {
+        let unknown = || WindowError::UnknownInstance(instance.clone());
+        self.registry().app_of(instance).ok_or_else(unknown)?;
         self.ports.host.close(instance)?;
         Ok(())
     }

@@ -15,6 +15,7 @@ use tauri::{Manager, Runtime};
 
 use crate::launcher::LAUNCHER;
 use crate::plugin::PLUGIN;
+use crate::resolver::RESOLVER;
 use crate::{AdapterError, window_pattern};
 
 struct Granted(Capability);
@@ -25,7 +26,8 @@ impl RuntimeCapability for Granted {
     }
 }
 
-/// Puts every app's access in force, plus the built-in launcher's, from its own local page.
+/// Puts every app's access in force, plus that of the built-in launcher and intent resolver,
+/// each from its own local page.
 ///
 /// # Errors
 ///
@@ -36,11 +38,14 @@ pub fn grant<R: Runtime, M: Manager<R>>(
 ) -> Result<(), AdapterError> {
     let commands = qordia_permissions::launcher_commands();
     let launcher = capability(LAUNCHER, LAUNCHER.to_owned(), &Origin::Local, &commands);
+    let commands = qordia_permissions::resolver_commands();
+    let windows = format!("{RESOLVER}*");
+    let resolver = capability("resolver", windows, &Origin::Local, &commands);
     let apps = access.iter().map(|a| {
         let identifier = format!("app-{}", a.key);
         capability(&identifier, window_pattern(&a.key), &a.origin, &a.commands)
     });
-    for granted in std::iter::once(launcher).chain(apps) {
+    for granted in [launcher, resolver].into_iter().chain(apps) {
         let granted = granted?;
         let key = granted.0.identifier.clone();
         manager
@@ -158,7 +163,10 @@ mod tests {
                 "qordia:allow-list-apps",
                 "qordia:allow-launch-app",
                 "qordia:allow-fdc3-connect",
-                "qordia:allow-fdc3-post"
+                "qordia:allow-fdc3-post",
+                "qordia:allow-fdc3-choose-intent",
+                "qordia:allow-close-window",
+                "qordia:allow-answer-choice"
             ]
         );
     }

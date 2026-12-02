@@ -1,6 +1,6 @@
-//! The `qordia` Tauri plugin: the IPC commands apps call, each allowed per app by the
-//! capability `grant` adds, the report that an app window is gone, and the desktop agent's
-//! clock tick.
+//! The `qordia` Tauri plugin: the IPC commands apps and the built-in pages call, each allowed
+//! per window by the capability `grant` adds, the report that a window is gone, and the
+//! desktop agent's clock tick.
 //!
 //! The commands that reach the desktop agent are async, so they run off the event loop: the
 //! agent's lock is held while its messages go to pages, which Tauri does on the event loop.
@@ -10,6 +10,7 @@ use std::thread;
 
 use qordia_core::{AppId, InstanceId};
 use qordia_runtime::{FDC3_TICK, Runtime as Desk, to_platform_error};
+use qordia_types::fdc3::{AppIdentifier, AppIntent};
 use qordia_types::{ErrorCode, PlatformError};
 use qordia_windows::HostEvent;
 use serde::Serialize;
@@ -18,6 +19,7 @@ use tauri::plugin::{Builder, TauriPlugin};
 use tauri::{AppHandle, Manager, RunEvent, Runtime, State, Webview, WindowEvent};
 
 use crate::host::report;
+use crate::resolver::{self, Choosing};
 use crate::transport::TauriTransport;
 use crate::{desk, instance_of};
 
@@ -41,9 +43,13 @@ pub fn plugin<R: Runtime>() -> TauriPlugin<R> {
             list_apps,
             launch_app,
             fdc3_connect,
-            fdc3_post
+            fdc3_post,
+            fdc3_choose_intent,
+            close_window,
+            answer_choice
         ])
         .setup(|app, _api| {
+            app.manage(Choosing::default());
             tick(app.clone())?;
             Ok(())
         })
@@ -53,9 +59,12 @@ pub fn plugin<R: Runtime>() -> TauriPlugin<R> {
                 event: WindowEvent::Destroyed,
                 ..
             } = event
-                && let Some(instance) = instance_of(label)
             {
-                window_gone(app.clone(), instance);
+                if let Some(instance) = instance_of(label) {
+                    window_gone(app.clone(), instance);
+                } else if let Some(choosing) = app.try_state::<Choosing>() {
+                    choosing.end(label, None);
+                }
             }
         })
         .build()
@@ -69,6 +78,10 @@ fn window_gone<R: Runtime>(app: AppHandle<R>, instance: InstanceId) {
         report(&app, &HostEvent::Closed(instance.clone()));
         if let Some(transport) = app.try_state::<Arc<TauriTransport>>() {
             transport.disconnect(&instance);
+        }
+        let choosing = app.try_state::<Choosing>();
+        if let Some(label) = choosing.and_then(|c| c.cancel(&instance)) {
+            resolver::close(&app, &label);
         }
     });
 }
@@ -112,9 +125,14 @@ async fn fdc3_connect<R: Runtime>(
     webview: Webview<R>,
     desk: State<'_, Arc<Desk>>,
     transport: State<'_, Arc<TauriTransport>>,
+    choosing: State<'_, Choosing>,
     channel: Channel,
 ) -> Result<(), PlatformError> {
     let instance = caller(&webview)?;
+    // A page that connects again has reloaded, and no longer waits for what it asked.
+    if let Some(label) = choosing.cancel(&instance) {
+        resolver::close(webview.app_handle(), &label);
+    }
     let attach = || transport.connect(instance.clone(), channel);
     desk.fdc3_connect(&instance, attach)
         .map_err(|error| to_platform_error(&error))
@@ -130,6 +148,73 @@ async fn fdc3_post<R: Runtime>(
     let instance = caller(&webview)?;
     desk.fdc3_post(&instance, &message)
         .map_err(|error| to_platform_error(&error))
+}
+
+/// The user's pick, as FDC3's `IntentResolutionChoice`.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Chosen {
+    intent: String,
+    app_id: AppIdentifier,
+}
+
+/// `fdc3_choose_intent`: asks the user which app should handle the intent the calling app
+/// raised, from `appIntents`, the options the desktop agent gave it. Answers with the pick,
+/// or `null` when the user cancels or none of the options can be shown.
+#[tauri::command]
+async fn fdc3_choose_intent<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    desk: State<'_, Arc<Desk>>,
+    choosing: State<'_, Choosing>,
+    app_intents: Vec<AppIntent>,
+) -> Result<Option<Chosen>, PlatformError> {
+    let instance = caller(&webview)?;
+    let choices = desk.intent_choices(&app_intents);
+    if choices.is_empty() {
+        return Ok(None);
+    }
+    let mut begun = choosing.begin(instance);
+    if let Some(replaced) = &begun.replaced {
+        resolver::close(&app, replaced);
+    }
+    resolver::show(&app, begun.label, &choices);
+    let picked = begun.answer.recv().await;
+    let chosen = picked.and_then(|index| choices.into_iter().nth(index));
+    Ok(chosen.map(|choice| Chosen {
+        intent: choice.intent,
+        app_id: AppIdentifier {
+            app_id: choice.app.to_string(),
+            desktop_agent: None,
+            instance_id: choice.instance.map(|instance| instance.to_string()),
+        },
+    }))
+}
+
+/// `close_window`: the page in the calling app window closes it, as `window.close()` would
+/// in a browser.
+#[tauri::command]
+async fn close_window<R: Runtime>(
+    webview: Webview<R>,
+    desk: State<'_, Arc<Desk>>,
+) -> Result<(), PlatformError> {
+    let instance = caller(&webview)?;
+    desk.close_own_window(&instance)
+        .map_err(|error| to_platform_error(&error))
+}
+
+/// `answer_choice`: the resolver page gives the user's answer, the index of the choice it
+/// shows or `null` to cancel, and closes. An answer from the window of a choice no longer
+/// waiting is dropped.
+#[tauri::command]
+async fn answer_choice<R: Runtime>(
+    webview: Webview<R>,
+    choosing: State<'_, Choosing>,
+    index: Option<usize>,
+) -> Result<(), PlatformError> {
+    choosing.end(webview.label(), index);
+    resolver::close(webview.app_handle(), webview.label());
+    Ok(())
 }
 
 /// The app instance whose window called. Only app windows' capabilities grant the FDC3
