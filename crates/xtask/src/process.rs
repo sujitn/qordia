@@ -41,8 +41,19 @@ fn describe(program: &str, args: &[&str]) -> String {
 
 /// Runs a tool with its output shown to the user; fails on a non-zero exit.
 pub(crate) fn run(program: &str, args: &[&str], dir: &Path) -> Result {
+    run_with_env(program, args, dir, &[])
+}
+
+/// [`run`], with extra environment variables for the tool.
+pub(crate) fn run_with_env(
+    program: &str,
+    args: &[&str],
+    dir: &Path,
+    env: &[(&str, &str)],
+) -> Result {
     let what = describe(program, args);
     let status = command(program, args, dir)
+        .envs(env.iter().copied())
         .status()
         .context(format!("could not start {what} (is it installed?)"))?;
     if status.success() {
