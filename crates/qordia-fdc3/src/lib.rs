@@ -13,6 +13,8 @@ mod channels;
 mod connection;
 mod contexts;
 mod directory;
+#[cfg(any(test, feature = "fakes"))]
+pub mod fakes;
 mod intents;
 mod private;
 mod raise;

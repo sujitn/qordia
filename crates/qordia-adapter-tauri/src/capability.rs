@@ -26,7 +26,6 @@ impl RuntimeCapability for Granted {
 }
 
 /// Puts every app's access in force, plus the built-in launcher's, from its own local page.
-/// An app with no commands gets no capability.
 ///
 /// # Errors
 ///
@@ -37,7 +36,7 @@ pub fn grant<R: Runtime, M: Manager<R>>(
 ) -> Result<(), AdapterError> {
     let commands = qordia_permissions::launcher_commands();
     let launcher = capability(LAUNCHER, LAUNCHER.to_owned(), &Origin::Local, &commands);
-    let apps = access.iter().filter(|a| !a.commands.is_empty()).map(|a| {
+    let apps = access.iter().map(|a| {
         let identifier = format!("app-{}", a.key);
         capability(&identifier, window_pattern(&a.key), &a.origin, &a.commands)
     });
@@ -153,7 +152,15 @@ mod tests {
             .iter()
             .map(|p| p.identifier().get().to_owned())
             .collect();
-        assert_eq!(names, ["qordia:allow-list-apps", "qordia:allow-launch-app"]);
+        assert_eq!(
+            names,
+            [
+                "qordia:allow-list-apps",
+                "qordia:allow-launch-app",
+                "qordia:allow-fdc3-connect",
+                "qordia:allow-fdc3-post"
+            ]
+        );
     }
 
     #[test]

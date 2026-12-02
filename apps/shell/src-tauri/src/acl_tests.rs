@@ -5,7 +5,9 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use qordia_adapter_tauri::{LAUNCHER, LogEvents, grant, plugin, window_label};
+use qordia_adapter_tauri::{
+    LAUNCHER, LogEvents, SystemClock, grant, manage_transport, plugin, window_label,
+};
 use qordia_core::fakes::SequentialIdGen;
 use qordia_core::{AppId, AppKey, InstanceId};
 use qordia_runtime::{ManifestSource, Ports, Runtime, manifest_source};
@@ -63,6 +65,8 @@ fn desk() -> App<MockRuntime> {
         host: Arc::new(FakeWindowHost::new()),
         ids: Arc::new(SequentialIdGen::new()),
         events: Arc::new(LogEvents),
+        transport: manage_transport(&app),
+        clock: Arc::new(SystemClock),
     };
     let runtime = Arc::new(Runtime::new(manifest(), ports));
     grant(&app, &runtime.access()).unwrap();
@@ -104,6 +108,7 @@ fn invoke(
 
 const LIST: &str = "plugin:qordia|list_apps";
 const LAUNCH: &str = "plugin:qordia|launch_app";
+const POST: &str = "plugin:qordia|fdc3_post";
 
 #[test]
 fn an_app_runs_the_commands_its_permissions_grant() {
@@ -119,6 +124,21 @@ fn an_app_runs_the_commands_its_permissions_grant() {
     assert!(invoke(&desk, &label("ipv6"), &format!("{IPV6}/x"), LIST, json!({})).is_ok());
     // The built-in launcher, on its own local page.
     assert!(invoke(&desk, LAUNCHER, local_page(), LIST, json!({})).is_ok());
+}
+
+#[test]
+fn every_app_may_talk_to_the_desktop_agent() {
+    let desk = desk();
+    let posted = invoke(
+        &desk,
+        &label("news"),
+        NEWS,
+        POST,
+        json!({ "message": "{}" }),
+    );
+    // Past the ACL, the agent refuses a page that has not joined it.
+    let error = posted.unwrap_err();
+    assert!(error.contains("not connected"), "{error}");
 }
 
 #[test]

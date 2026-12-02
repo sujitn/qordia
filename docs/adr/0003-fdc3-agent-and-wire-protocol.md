@@ -67,7 +67,16 @@ time and the `IdGen` port of `qordia-core`; the runtime delivers outboxes throug
 
 The runtime holds the agent behind a lock and delivers each outbox while still holding it.
 `Transport::send` never blocks or calls back, so each instance receives messages in the order
-the agent produced them. The preload sends its own messages one after another, so the agent
+the agent produced them. Over Tauri, the preload hands `fdc3_connect` an IPC `Channel`, and the
+transport queues each message on the channel of its instance's current page. Tauri hands the
+message to the page on the event loop, so the event loop must never wait for the agent's lock:
+the commands that reach the agent are async, which runs them off the event loop, and the report
+of a destroyed window goes to the runtime from a worker. The runtime looks the window up and
+attaches its page's channel with the agent held, as the agent takes the page, and drops the
+channel once the window has left the agent. So no message for the page before a reload reaches
+the new one, and no channel outlives its window.
+
+The preload sends its own messages one after another, so the agent
 receives them in the order the app made the calls. It hands each message from the agent to the
 proxy in a task of its own: the proxy finishes acting on a message, such as adding the listener
 a response confirms, only once its promises settle, and the next message may need that. The
@@ -179,7 +188,8 @@ heartbeats, and ignores acknowledgements.
   still waiting 30 s after the request fails with `AppTimeout`, inside the proxy's 45 s wait
   for a launch; one whose instance closes or cannot start fails with `ErrorOnLaunch`. A reload
   keeps it waiting. At most `Limit::PendingDeliveries` answers wait at once. Time reaches the
-  agent with every input, and as `Input::Tick`, which the runtime sends regularly.
+  agent with every input, and as `Input::Tick`, which the Tauri adapter sends every 500 ms
+  (`FDC3_TICK`).
 - `window.close()` does nothing in a Tauri webview, so the preload maps it to a `close_window`
   command that closes only the calling window. FDC3 apps, including the conformance suite's,
   close themselves this way.

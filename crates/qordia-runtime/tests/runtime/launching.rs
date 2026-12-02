@@ -1,95 +1,17 @@
-//! The use cases against fake ports: a recording window host, sequential ids, a recording
-//! event sink and a canned fetcher.
-#![cfg(test)]
+//! Launching and closing apps, the start workspace, access, and loading the manifest.
 
-use std::future::Future;
-use std::path::{Path, PathBuf};
-use std::pin::pin;
-use std::sync::{Arc, Mutex};
-use std::task::{Context, Poll, Waker};
+use qordia_core::Limit;
+use std::collections::BTreeSet;
 
-use qordia_core::fakes::SequentialIdGen;
-use qordia_core::{AppId, Limit};
-use qordia_permissions::{Command, Origin};
+use qordia_permissions::{BASELINE, Command, Origin};
 use qordia_runtime::{
-    Event, EventSink, Fetch, FetchError, Fetched, LoadError, ManifestSource, Ports, Runtime,
-    RuntimeError, load_bytes, load_manifest,
+    Event, FetchError, Fetched, LoadError, ManifestSource, RuntimeError, load_bytes, load_manifest,
 };
-use qordia_windows::fakes::{FakeWindowHost, Request};
+use qordia_windows::fakes::Request;
 use qordia_windows::{Content, HostError, HostEvent, Size, WindowError};
 use url::Url;
 
-fn fixture_path(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures")
-        .join(name)
-}
-
-fn fixture(name: &str) -> ManifestSource {
-    ManifestSource::File(fixture_path(name))
-}
-
-/// Runs a future that completes without waiting, as every fake here does.
-fn now<F: Future>(future: F) -> F::Output {
-    match pin!(future).poll(&mut Context::from_waker(Waker::noop())) {
-        Poll::Ready(output) => output,
-        Poll::Pending => panic!("the fake future was pending"),
-    }
-}
-
-/// Answers every fetch with one body, as if served from `url`.
-struct CannedFetch(Result<Fetched, FetchError>);
-
-impl Fetch for CannedFetch {
-    fn fetch(
-        &self,
-        _url: &Url,
-        _max: usize,
-    ) -> impl Future<Output = Result<Fetched, FetchError>> + Send {
-        std::future::ready(self.0.clone())
-    }
-}
-
-fn no_fetch() -> CannedFetch {
-    CannedFetch(Err(FetchError::Failed("not used".to_owned())))
-}
-
-#[derive(Default)]
-struct Recorder(Mutex<Vec<Event>>);
-
-impl EventSink for Recorder {
-    fn publish(&self, event: &Event) {
-        self.0.lock().unwrap().push(event.clone());
-    }
-}
-
-struct Desk {
-    runtime: Runtime,
-    host: Arc<FakeWindowHost>,
-    events: Arc<Recorder>,
-}
-
-fn desk() -> Desk {
-    let manifest = now(load_manifest(&fixture("qordia.json"), &no_fetch())).unwrap();
-    let (host, events) = (
-        Arc::new(FakeWindowHost::new()),
-        Arc::new(Recorder::default()),
-    );
-    let ports = Ports {
-        host: host.clone(),
-        ids: Arc::new(SequentialIdGen::new()),
-        events: events.clone(),
-    };
-    Desk {
-        runtime: Runtime::new(manifest, ports),
-        host,
-        events,
-    }
-}
-
-fn app(id: &str) -> AppId {
-    AppId::parse(id).unwrap()
-}
+use crate::support::{CannedFetch, app, desk, fixture, fixture_path, no_fetch, now};
 
 #[test]
 fn a_launched_app_opens_then_closes_with_events() {
@@ -115,9 +37,7 @@ fn a_launched_app_opens_then_closes_with_events() {
         "launched only once the host reports it"
     );
 
-    desk.runtime
-        .on_host_event(&HostEvent::Opened(instance.clone()))
-        .unwrap();
+    desk.opened(&instance);
     desk.runtime.close_app(&instance).unwrap();
     assert_eq!(
         desk.host.requests().last(),
@@ -157,9 +77,7 @@ fn a_window_still_opening_cannot_be_closed_yet() {
     let early = desk.runtime.close_app(&instance);
     let still = WindowError::StillOpening(instance.clone());
     assert_eq!(early, Err(RuntimeError::Window(still)));
-    desk.runtime
-        .on_host_event(&HostEvent::Opened(instance.clone()))
-        .unwrap();
+    desk.opened(&instance);
     assert_eq!(desk.runtime.close_app(&instance), Ok(()));
 }
 
@@ -171,9 +89,7 @@ fn unknown_apps_and_contradictory_reports_are_errors() {
         Err(RuntimeError::UnknownApp(app("nope")))
     );
     let instance = desk.runtime.launch_app(&app("chart")).unwrap();
-    desk.runtime
-        .on_host_event(&HostEvent::Opened(instance.clone()))
-        .unwrap();
+    desk.opened(&instance);
     let again = desk
         .runtime
         .on_host_event(&HostEvent::Opened(instance.clone()));
@@ -225,10 +141,9 @@ fn access_follows_each_apps_permissions() {
     let desk = desk();
     let access = desk.runtime.access();
     assert_eq!(access.len(), 2);
-    assert_eq!(
-        (access[0].origin.clone(), access[0].commands.len()),
-        (Origin::Local, 0)
-    );
+    // An app that lists no permissions gets only the FDC3 commands every app gets.
+    assert_eq!(access[0].origin, Origin::Local);
+    assert_eq!(access[0].commands, BTreeSet::from(BASELINE));
     let origin = Url::parse("https://charts.example").unwrap().origin();
     assert_eq!(access[1].origin, Origin::Remote(origin));
     assert!(access[1].commands.contains(&Command::LaunchApp));

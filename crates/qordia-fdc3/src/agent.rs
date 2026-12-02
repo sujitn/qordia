@@ -96,6 +96,12 @@ impl Outbox {
         &self.launches
     }
 
+    /// The app instances to start, once the messages have gone.
+    #[must_use]
+    pub fn into_launches(self) -> Vec<Launch> {
+        self.launches
+    }
+
     /// Sends every message through `transport`, in order.
     pub fn deliver(&self, transport: &dyn Transport) {
         for (instance, message) in &self.messages {
@@ -113,7 +119,7 @@ impl Outbox {
 }
 
 /// The port an [`Outbox`] is delivered through: one connection per app instance.
-pub trait Transport {
+pub trait Transport: Send + Sync {
     /// Sends `message` to `instance`. It must not block or call back into the agent, so that
     /// each instance receives messages in the order the agent produced them.
     fn send(&self, instance: &InstanceId, message: &AgentMessage);
@@ -121,7 +127,7 @@ pub trait Transport {
 
 /// Why the agent did not take an input. Nothing is sent back for it: an app that sends a
 /// malformed request gets no answer, and its call times out.
-#[derive(Debug, PartialEq, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Rejection {
     /// The instance never connected, or has disconnected.
     #[error("instance {0} is not connected")]

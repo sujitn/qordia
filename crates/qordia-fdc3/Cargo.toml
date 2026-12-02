@@ -16,8 +16,13 @@ serde = { workspace = true, features = ["rc"] }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 
+[features]
+# A recording fake of the Transport port. Other crates enable it as a dev-dependency.
+fakes = []
+
 [dev-dependencies]
 qordia-core = { workspace = true, features = ["fakes"] }
+qordia-fdc3 = { workspace = true, features = ["fakes"] }
 proptest = { workspace = true }
 url = { workspace = true }
 

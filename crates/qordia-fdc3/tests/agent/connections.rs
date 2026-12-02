@@ -1,10 +1,9 @@
 //! Connecting, disconnecting, and requests every instance can make.
 
-use std::cell::RefCell;
-
 use qordia_core::{AppId, Classify, ErrorCode, InstanceId, Limit};
-use qordia_fdc3::{AgentMessage, Input, Rejection, Transport};
-use serde_json::{Value, json};
+use qordia_fdc3::fakes::RecordingTransport;
+use qordia_fdc3::{Input, Rejection};
+use serde_json::json;
 
 use crate::support::{Desk, request};
 
@@ -156,20 +155,13 @@ fn a_malformed_request_is_rejected_with_the_reason() {
 
 #[test]
 fn an_outbox_is_delivered_in_order() {
-    struct Recorder(RefCell<Vec<(String, Value)>>);
-    impl Transport for Recorder {
-        fn send(&self, instance: &InstanceId, message: &AgentMessage) {
-            let message = serde_json::to_value(message).unwrap();
-            self.0.borrow_mut().push((instance.to_string(), message));
-        }
-    }
     let mut desk = Desk::new();
     let blotter = desk.connect("b1", "blotter");
     let json = request("getInfoRequest", &json!({})).to_string();
     let outbox = desk.send(&blotter, &json).unwrap();
-    let recorder = Recorder(RefCell::new(Vec::new()));
+    let recorder = RecordingTransport::new();
     outbox.deliver(&recorder);
-    let sent = recorder.0.into_inner();
+    let sent = recorder.take();
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].0, "b1");
     assert_eq!(sent[0].1["type"], "getInfoResponse");

@@ -14,19 +14,28 @@ use qordia_manifest::{App, AppSource, Permission};
 
 pub use bundle::{PathRejection, bundle_file};
 
-/// An IPC command the platform exposes to apps. Until the IPC schemas arrive in M2, this
-/// enum is the one list of them.
+/// An IPC command the platform exposes to apps: the one list of them. The Tauri adapter's
+/// build script generates an `allow-<command>` permission for each.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Command {
     /// List the desk's apps.
     ListApps,
     /// Launch an app.
     LaunchApp,
+    /// Connect the window's FDC3 agent proxy to the desktop agent.
+    Fdc3Connect,
+    /// Send one FDC3 message to the desktop agent.
+    Fdc3Post,
 }
 
 impl Command {
     /// Every command.
-    pub const ALL: [Self; 2] = [Self::ListApps, Self::LaunchApp];
+    pub const ALL: [Self; 4] = [
+        Self::ListApps,
+        Self::LaunchApp,
+        Self::Fdc3Connect,
+        Self::Fdc3Post,
+    ];
 
     /// The command's IPC name.
     #[must_use]
@@ -34,9 +43,15 @@ impl Command {
         match self {
             Self::ListApps => "list_apps",
             Self::LaunchApp => "launch_app",
+            Self::Fdc3Connect => "fdc3_connect",
+            Self::Fdc3Post => "fdc3_post",
         }
     }
 }
+
+/// The commands every app gets, whatever its manifest lists: the FDC3 API, the standard
+/// contract between a desktop agent and its apps.
+pub const BASELINE: [Command; 2] = [Command::Fdc3Connect, Command::Fdc3Post];
 
 /// The commands a permission grants.
 #[must_use]
@@ -70,23 +85,23 @@ pub struct Access {
     pub key: AppKey,
     /// Where the commands may be called from.
     pub origin: Origin,
-    /// The commands granted. Empty when the manifest lists no permissions.
+    /// The commands granted: at least the [`BASELINE`].
     pub commands: BTreeSet<Command>,
 }
 
-/// The access an app gets: exactly the commands its listed permissions grant, from its own
-/// origin only.
+/// The access an app gets: the [`BASELINE`] plus exactly the commands its listed permissions
+/// grant, from its own origin only.
 #[must_use]
 pub fn decide(app: &App) -> Access {
     let origin = match &app.source {
         AppSource::Bundle { .. } => Origin::Local,
         AppSource::Remote(url) => Origin::Remote(url.origin()),
     };
-    let commands = app
+    let listed = app
         .permissions
         .iter()
-        .flat_map(|permission| commands(*permission).iter().copied())
-        .collect();
+        .flat_map(|permission| commands(*permission).iter().copied());
+    let commands = BASELINE.into_iter().chain(listed).collect();
     Access {
         key: app.key.clone(),
         origin,
@@ -110,11 +125,11 @@ mod tests {
     }
 
     #[test]
-    fn an_app_without_permissions_gets_no_commands() {
+    fn an_app_without_permissions_gets_the_baseline_only() {
         let access = decide(&app("chart/index.html", ""));
         assert_eq!(access.key.as_str(), "chart-app");
         assert_eq!(access.origin, Origin::Local);
-        assert!(access.commands.is_empty());
+        assert_eq!(access.commands, BTreeSet::from(BASELINE));
     }
 
     #[test]
@@ -141,7 +156,11 @@ mod tests {
 
     #[test]
     fn every_command_is_granted_by_some_permission_and_named_once() {
-        let granted: BTreeSet<Command> = commands(Permission::AppsLaunch).iter().copied().collect();
+        let granted: BTreeSet<Command> = commands(Permission::AppsLaunch)
+            .iter()
+            .copied()
+            .chain(BASELINE)
+            .collect();
         assert_eq!(granted, BTreeSet::from(Command::ALL));
         let names: BTreeSet<&str> = Command::ALL.iter().map(|c| c.name()).collect();
         assert_eq!(names.len(), Command::ALL.len());

@@ -12,8 +12,9 @@ use std::sync::Arc;
 
 use qordia_adapter_http::{FETCH_TIMEOUT, HttpFetch};
 use qordia_adapter_tauri::{
-    LogEvents, OsRandomIds, TauriWindowHost, confirm_link, grant, keep_running_in_tray, plugin,
-    report_failure, serve_bundles, show_launcher, tray,
+    LogEvents, OsRandomIds, SystemClock, TauriWindowHost, confirm_link, grant,
+    keep_running_in_tray, manage_transport, plugin, report_failure, serve_bundles, show_launcher,
+    tray,
 };
 use qordia_core::Limit;
 use qordia_manifest::Manifest;
@@ -135,6 +136,8 @@ fn setup(
         host: Arc::new(TauriWindowHost::new(app.handle().clone())),
         ids: Arc::new(OsRandomIds::default()),
         events: Arc::new(LogEvents),
+        transport: manage_transport(app),
+        clock: Arc::new(SystemClock),
     };
     let runtime = Arc::new(Runtime::new(manifest, ports));
     grant(app, &runtime.access())?;

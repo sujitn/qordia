@@ -3,6 +3,7 @@
 use core::fmt::Display;
 
 use qordia_core::{AppId, Classify, ErrorCode, Limit};
+use qordia_fdc3::Rejection;
 use qordia_types::PlatformError;
 use qordia_windows::{HostError, WindowError};
 
@@ -19,6 +20,9 @@ pub enum RuntimeError {
     /// The window host refused the request.
     #[error(transparent)]
     Host(#[from] HostError),
+    /// The desktop agent refused an input, such as a malformed FDC3 message.
+    #[error(transparent)]
+    Agent(#[from] Rejection),
 }
 
 impl Classify for RuntimeError {
@@ -27,6 +31,7 @@ impl Classify for RuntimeError {
             Self::UnknownApp(_) => ErrorCode::NotFound,
             Self::Window(error) => error.code(),
             Self::Host(_) => ErrorCode::Unavailable,
+            Self::Agent(rejection) => rejection.code(),
         }
     }
 }
