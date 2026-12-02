@@ -3,14 +3,7 @@
 use qordia_core::{InstanceId, Limit};
 use serde_json::{Value, json};
 
-use crate::support::{Desk, Sent, kinds};
-
-const INSTRUMENT: &str = "fdc3.instrument";
-const NOBODY: [&str; 0] = [];
-
-fn instrument(ticker: &str) -> Value {
-    json!({ "type": INSTRUMENT, "id": { "ticker": ticker } })
-}
+use crate::support::{Desk, INSTRUMENT, NOBODY, Sent, instrument, kinds};
 
 fn join(desk: &mut Desk, instance: &InstanceId, channel: &str) -> Vec<Sent> {
     desk.post(

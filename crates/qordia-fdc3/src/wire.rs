@@ -2,14 +2,14 @@
 
 use std::sync::Arc;
 
-use qordia_core::{Id, IdGen, IdKind, InstanceId, Limit, Timestamp};
+use qordia_core::{AppId, Id, IdGen, IdKind, InstanceId, Limit, Timestamp};
 use qordia_types::fdc3::{
     self, AgentEvent, AgentEventMeta, AgentResponse, AgentResponseMeta, AgentResponsePayload,
     AppIdentifier, AppRequest, AppRequestMeta,
 };
 use serde::Deserialize;
 
-use crate::agent::{AgentMessage, Outbox, Rejection};
+use crate::agent::{AgentMessage, Launch, Outbox, Rejection};
 
 /// Reads a message from an app.
 ///
@@ -80,6 +80,21 @@ impl<'a> Turn<'a> {
         }
     }
 
+    pub(crate) const fn now(&self) -> Timestamp {
+        self.now
+    }
+
+    /// Has the runtime start an instance of `app`, and returns the id the agent picked for it.
+    pub(crate) fn launch(&mut self, app: AppId) -> InstanceId {
+        let instance = InstanceId::generate(self.ids);
+        let launch = Launch {
+            instance: instance.clone(),
+            app,
+        };
+        self.outbox.launch(launch);
+        instance
+    }
+
     /// A fresh UUID for a response, event or listener.
     pub(crate) fn uuid(&self) -> String {
         Id::<Uuid>::generate(self.ids).as_str().to_owned()
@@ -127,6 +142,10 @@ impl<'a> Turn<'a> {
     }
 
     pub(crate) fn into_outbox(self) -> Outbox {
+        debug_assert!(
+            self.after_response.is_empty(),
+            "messages queued for after a response that was never sent"
+        );
         self.outbox
     }
 }

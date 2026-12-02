@@ -117,6 +117,20 @@ options the app passes.
 - A second connect from the same instance (a reload) first does what a close does: the instance
   leaves its private channels and drops its listeners.
 - A closed window, or one that failed to open, disconnects its instance.
+- The agent starts apps itself, for `open` and for an intent raised at an app with no instance
+  running. It picks the new instance's id and hands the runtime a `Launch`, so what waits on
+  the instance is tied to it before its window exists, and no report of the launch can race
+  the instance connecting. The runtime opens the window under that id, and reports one it
+  cannot open as a disconnect. A launch holds its place under `Limit::Windows` until then, so
+  the agent never refuses the instance it launched. An instance id stays with its app: the
+  agent refuses a connect under the id of another app's instance, connected or launched.
+- An `open` is answered once its instance connects and, when it carries a context, once the
+  instance listens for that type on no particular channel (as `fdc3.addContextListener`
+  does). That listener then gets the context as a broadcast with a null `channelId`. An open
+  still waiting 30 s after the request fails with `AppTimeout`, inside the proxy's 45 s wait
+  for a launch; one whose instance closes or cannot start fails with `ErrorOnLaunch`. A reload
+  keeps it waiting. At most `Limit::PendingDeliveries` answers wait at once. Time reaches the
+  agent with every input, and as `Input::Tick`, which the runtime sends regularly.
 - `window.close()` does nothing in a Tauri webview, so the preload maps it to a `close_window`
   command that closes only the calling window. FDC3 apps, including the conformance suite's,
   close themselves this way.

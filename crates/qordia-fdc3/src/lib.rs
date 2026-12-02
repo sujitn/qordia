@@ -15,7 +15,8 @@ mod contexts;
 mod directory;
 mod private;
 mod user;
+mod waiting;
 mod wire;
 
-pub use agent::{Agent, AgentMessage, Input, Outbox, Rejection, Transport};
+pub use agent::{Agent, AgentMessage, Input, Launch, Outbox, Rejection, Transport};
 pub use directory::Directory;

@@ -24,6 +24,11 @@ impl Directory {
         Self { apps }
     }
 
+    /// The app `app_id` and its metadata, or `None` when the manifest has no such app.
+    pub(crate) fn find(&self, app_id: &str) -> Option<(&AppId, &AppMetadata)> {
+        self.apps.get_key_value(&AppId::parse(app_id).ok()?)
+    }
+
     /// The metadata of one instance of `app`, or `None` when the manifest has no such app.
     pub(crate) fn instance_metadata(
         &self,

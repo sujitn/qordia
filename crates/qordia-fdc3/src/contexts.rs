@@ -18,7 +18,6 @@ use qordia_types::fdc3::{
 use crate::agent::Agent;
 use crate::channel;
 use crate::connection::Listener;
-use crate::directory;
 use crate::private::PrivateEvent;
 use crate::wire::{Turn, empty};
 
@@ -88,8 +87,7 @@ impl Agent {
         let id = payload.channel_id;
         self.channels.usable(&id, from)?;
         let context = channel::check(payload.context)?;
-        let sender = self.connections.get(from);
-        let originating_app = sender.map(|c| directory::identifier(&c.metadata));
+        let originating_app = self.identify(from);
         let event = |turn: &Turn<'_>| {
             Arc::new(AgentEvent::BroadcastEvent {
                 meta: turn.event_meta(),

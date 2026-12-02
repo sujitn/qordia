@@ -1,4 +1,12 @@
+import type { ContextHandler } from '@finos/fdc3-standard';
 import type { PlatformManifest } from '@qordia/protocol';
+
+export type Context = Parameters<ContextHandler>[0];
+
+export const instrument = (ticker: string): Context => ({
+  type: 'fdc3.instrument',
+  id: { ticker },
+});
 
 /** A desk of two apps, blotter and chart, for the tests. */
 export const manifest: PlatformManifest = {

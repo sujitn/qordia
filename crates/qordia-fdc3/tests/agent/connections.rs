@@ -99,6 +99,22 @@ fn at_most_the_window_cap_of_instances_connect() {
 }
 
 #[test]
+fn an_instance_id_stays_with_its_app() {
+    let mut desk = Desk::new();
+    desk.connect("b1", "blotter");
+    let chart = Input::Connected {
+        instance: InstanceId::parse("b1").unwrap(),
+        app: AppId::parse("chart").unwrap(),
+    };
+    let rejection = desk.handle(chart).unwrap_err();
+    assert_eq!(
+        rejection.to_string(),
+        "instance b1 belongs to an app other than `chart`"
+    );
+    assert_eq!(rejection.code(), ErrorCode::Conflict);
+}
+
+#[test]
 fn only_apps_in_the_manifest_connect() {
     let mut desk = Desk::new();
     let news = Input::Connected {

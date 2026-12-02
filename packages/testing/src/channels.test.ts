@@ -1,12 +1,8 @@
-import type { ContextHandler, DesktopAgent } from '@finos/fdc3-standard';
+import type { DesktopAgent } from '@finos/fdc3-standard';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createDesk } from './index';
-import { manifest } from './manifest.fixture';
-
-type Context = Parameters<ContextHandler>[0];
-
-const instrument = (ticker: string): Context => ({ type: 'fdc3.instrument', id: { ticker } });
+import { type Context, instrument, manifest } from './manifest.fixture';
 const contact: Context = { type: 'fdc3.contact', id: { email: 'ada@acme.example' } };
 
 async function twoApps(): Promise<{ blotter: DesktopAgent; chart: DesktopAgent }> {

@@ -16,9 +16,20 @@ export interface TestDesk {
   connect(appId: string): Promise<DesktopAgent>;
 }
 
-interface Delivery {
-  to: string;
-  message: Parameters<QordiaMessaging['receive']>[0];
+/** How a test desk behaves. */
+export interface DeskOptions {
+  /**
+   * Called for each app instance the agent starts, such as for `fdc3.open`, with its
+   * connected `window.fdc3`, so the test can add the listeners the real app would. Without
+   * it, a started instance connects and does nothing else.
+   */
+  onLaunch?: (appId: string, fdc3: DesktopAgent) => void | Promise<void>;
+}
+
+/** What the agent did with one input. */
+interface Done {
+  messages: { to: string; message: Parameters<QordiaMessaging['receive']>[0] }[];
+  launches: { instanceId: string; appId: string }[];
 }
 
 /** Chooses no app, as a user who closes the resolver. */
@@ -28,28 +39,50 @@ const CANCELLING_RESOLVER: IntentResolver = {
   chooseIntent: () => Promise.resolve(),
 };
 
-/** A desk for the apps of `manifest`, the platform manifest (`qordia.json`). */
-export async function createDesk(manifest: PlatformManifest): Promise<TestDesk> {
+/**
+ * A desk for the apps of `manifest`, the platform manifest (`qordia.json`). Relative URLs in it
+ * resolve as for a manifest served over https.
+ */
+export async function createDesk(
+  manifest: PlatformManifest,
+  options: DeskOptions = {},
+): Promise<TestDesk> {
   await loadAgent();
   const desk = agentCall(() => new Desk(JSON.stringify(manifest)));
   const instances = new Map<string, QordiaMessaging>();
-  const deliver = (json: string): void => {
-    for (const { to, message } of JSON.parse(json) as Delivery[]) {
+
+  function deliver(json: string): void {
+    const done = JSON.parse(json) as Done;
+    for (const { to, message } of done.messages) {
       instances.get(to)?.receive(message);
     }
-  };
+    for (const { instanceId, appId } of done.launches) {
+      launch(instanceId, appId).catch((error: unknown) => {
+        console.error(`Qordia: the test desk could not start ${appId}`, error);
+      });
+    }
+  }
+
+  async function start(instanceId: string, appId: string): Promise<DesktopAgent> {
+    const send = (json: string): void => {
+      deliver(agentCall(() => desk.receive(instanceId, json, now())));
+    };
+    const connected = agentCall(() => desk.connect(instanceId, appId, now()));
+    const messaging = new QordiaMessaging({ appId, instanceId }, send);
+    instances.set(instanceId, messaging);
+    deliver(connected);
+    const agent = createDesktopAgent(messaging, CANCELLING_RESOLVER);
+    await agent.connect();
+    return agent;
+  }
+
+  async function launch(instanceId: string, appId: string): Promise<void> {
+    const fdc3 = await start(instanceId, appId);
+    await options.onLaunch?.(appId, fdc3);
+  }
+
   return {
-    async connect(appId) {
-      const instanceId = agentCall(() => desk.connect(appId, now()));
-      const send = (json: string): void => {
-        deliver(agentCall(() => desk.receive(instanceId, json, now())));
-      };
-      const messaging = new QordiaMessaging({ appId, instanceId }, send);
-      instances.set(instanceId, messaging);
-      const agent = createDesktopAgent(messaging, CANCELLING_RESOLVER);
-      await agent.connect();
-      return agent;
-    },
+    connect: (appId) => start(crypto.randomUUID(), appId),
   };
 }
 

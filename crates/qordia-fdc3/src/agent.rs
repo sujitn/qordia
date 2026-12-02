@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use qordia_core::{AppId, Classify, CoreError, ErrorCode, IdGen, InstanceId, Limit, Timestamp};
 use qordia_types::fdc3::{
-    AgentEvent, AgentResponse, AgentResponseMeta, AppRequest, AppRequestMeta,
+    AgentEvent, AgentResponse, AgentResponseMeta, AppIdentifier, AppRequest, AppRequestMeta,
 };
 use serde::Serialize;
 
@@ -14,6 +14,7 @@ use crate::apps;
 use crate::channels::Channels;
 use crate::connection::Connection;
 use crate::directory::{self, Directory};
+use crate::waiting::Waiting;
 use crate::wire::{self, Turn};
 
 /// What happened, fed to [`Agent::handle`] one at a time.
@@ -35,12 +36,14 @@ pub enum Input<'a> {
         /// The message, as the JSON it sent.
         json: &'a str,
     },
-    /// An instance closed; it no longer sends or receives anything, and leaves its private
-    /// channels.
+    /// An instance closed, or could not be launched. It no longer sends or receives anything,
+    /// leaves its private channels, and what waits on it fails.
     Disconnected {
         /// The instance.
         instance: &'a InstanceId,
     },
+    /// Time passed: what is overdue fails. The runtime sends it regularly.
+    Tick,
 }
 
 /// A message the agent sends: a response to a request, or an event.
@@ -59,10 +62,23 @@ impl From<AgentResponse> for AgentMessage {
     }
 }
 
-/// What one input makes the agent send, in the order each instance must receive it.
+/// An app instance for the runtime to start, such as for `open`. The agent chose its id. The
+/// runtime opens the instance's window under that id, and reports an instance it cannot start
+/// as [`Input::Disconnected`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Launch {
+    /// The new instance.
+    pub instance: InstanceId,
+    /// Its app.
+    pub app: AppId,
+}
+
+/// What one input makes the agent do: messages to send, in the order each instance must
+/// receive them, and app instances to start once they are sent.
 #[derive(Debug, Default)]
 pub struct Outbox {
     messages: Vec<(InstanceId, AgentMessage)>,
+    launches: Vec<Launch>,
 }
 
 impl Outbox {
@@ -70,6 +86,12 @@ impl Outbox {
     #[must_use]
     pub fn messages(&self) -> &[(InstanceId, AgentMessage)] {
         &self.messages
+    }
+
+    /// The app instances to start.
+    #[must_use]
+    pub fn launches(&self) -> &[Launch] {
+        &self.launches
     }
 
     /// Sends every message through `transport`, in order.
@@ -81,6 +103,10 @@ impl Outbox {
 
     pub(crate) fn push(&mut self, instance: InstanceId, message: AgentMessage) {
         self.messages.push((instance, message));
+    }
+
+    pub(crate) fn launch(&mut self, launch: Launch) {
+        self.launches.push(launch);
     }
 }
 
@@ -101,6 +127,10 @@ pub enum Rejection {
     /// An instance of an app the manifest does not list tried to connect.
     #[error("the manifest has no app `{0}`")]
     UnknownApp(AppId),
+    /// An instance tried to connect under the id of another app's instance, connected or
+    /// being launched.
+    #[error("instance {0} belongs to an app other than `{1}`")]
+    OtherApp(InstanceId, AppId),
     /// A cap was reached, such as [`Limit::MessageBytes`] or [`Limit::Windows`].
     #[error(transparent)]
     Limit(#[from] CoreError),
@@ -120,6 +150,7 @@ impl Classify for Rejection {
     fn code(&self) -> ErrorCode {
         match self {
             Self::NotConnected(_) | Self::UnknownApp(_) => ErrorCode::NotFound,
+            Self::OtherApp(..) => ErrorCode::Conflict,
             Self::Limit(error) => error.code(),
             Self::Malformed { .. } => ErrorCode::InvalidInput,
         }
@@ -129,9 +160,11 @@ impl Classify for Rejection {
 /// The FDC3 desktop agent.
 #[derive(Debug)]
 pub struct Agent {
-    directory: Directory,
+    pub(crate) directory: Directory,
     pub(crate) connections: BTreeMap<InstanceId, Connection>,
     pub(crate) channels: Channels,
+    /// Opens waiting for the instances they launched, in the order they were asked for.
+    pub(crate) waiting: Vec<Waiting>,
 }
 
 impl Agent {
@@ -142,6 +175,7 @@ impl Agent {
             directory,
             connections: BTreeMap::new(),
             channels: Channels::new(),
+            waiting: Vec::new(),
         }
     }
 
@@ -160,8 +194,13 @@ impl Agent {
         match input {
             Input::Connected { instance, app } => self.connect(&mut turn, instance, app)?,
             Input::Message { from, json } => self.receive(&mut turn, from, json)?,
-            Input::Disconnected { instance } => self.disconnect(&mut turn, instance),
+            Input::Disconnected { instance } => {
+                self.disconnect(&mut turn, instance);
+                self.abandon(&mut turn, instance);
+            }
+            Input::Tick => {}
         }
+        self.settle(&mut turn);
         Ok(turn.into_outbox())
     }
 
@@ -171,14 +210,18 @@ impl Agent {
         instance: InstanceId,
         app: AppId,
     ) -> Result<(), Rejection> {
+        match self.app_of(&instance) {
+            Some(owner) if owner != app.as_str() => return Err(Rejection::OtherApp(instance, app)),
+            // A reload, or an instance the agent launched, which holds its place already.
+            Some(_) => {}
+            None => Limit::Windows.check(self.instances_held() + 1)?,
+        }
         let metadata = self
             .directory
             .instance_metadata(&app, &instance)
             .ok_or(Rejection::UnknownApp(app))?;
         if self.connections.contains_key(&instance) {
             self.disconnect(turn, &instance);
-        } else {
-            Limit::Windows.check(self.connections.len() + 1)?;
         }
         self.connections.insert(instance, Connection::new(metadata));
         Ok(())
@@ -201,10 +244,10 @@ impl Agent {
         let caller = connection.ok_or_else(|| Rejection::NotConnected(from.clone()))?;
         let request = wire::decode(json)?;
         let response = match request {
-            AppRequest::GetInfoRequest { meta, .. } => AgentResponse::GetInfoResponse {
+            AppRequest::GetInfoRequest { meta, .. } => Some(AgentResponse::GetInfoResponse {
                 meta: self.reply(turn, from, &meta),
                 payload: apps::info(&caller.metadata),
-            },
+            }),
             request => match self.answer(turn, from, request) {
                 ControlFlow::Break(response) => response,
                 // Until the agent handles every request.
@@ -213,7 +256,10 @@ impl Agent {
                 }
             },
         };
-        turn.send_response(from, response);
+        // Some answers come later, such as an `open`'s once the app it launched is ready.
+        if let Some(response) = response {
+            turn.send_response(from, response);
+        }
         Ok(())
     }
 
@@ -223,10 +269,11 @@ impl Agent {
         turn: &mut Turn<'_>,
         from: &InstanceId,
         request: AppRequest,
-    ) -> ControlFlow<AgentResponse, AppRequest> {
-        let request = self.context_request(turn, from, request)?;
-        let request = self.user_request(turn, from, request)?;
-        self.private_request(turn, from, request)
+    ) -> ControlFlow<Option<AgentResponse>, AppRequest> {
+        let request = self.apps_request(turn, from, request)?;
+        let request = self.context_request(turn, from, request).map_break(Some)?;
+        let request = self.user_request(turn, from, request).map_break(Some)?;
+        self.private_request(turn, from, request).map_break(Some)
     }
 
     /// The metadata of the response to `request` from `from`.
@@ -236,10 +283,12 @@ impl Agent {
         from: &InstanceId,
         request: &AppRequestMeta,
     ) -> AgentResponseMeta {
-        let source = self
-            .connections
-            .get(from)
-            .map(|c| directory::identifier(&c.metadata));
-        turn.reply_meta(request, source)
+        turn.reply_meta(request, self.identify(from))
+    }
+
+    /// The connected instance `instance` as other apps see it.
+    pub(crate) fn identify(&self, instance: &InstanceId) -> Option<AppIdentifier> {
+        let connection = self.connections.get(instance);
+        connection.map(|c| directory::identifier(&c.metadata))
     }
 }

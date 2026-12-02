@@ -1,12 +1,23 @@
 //! A desk of two apps, blotter and chart, on the agent, with fake ids and a fixed clock.
 
+use core::time::Duration;
+
 use qordia_core::fakes::SequentialIdGen;
 use qordia_core::{AppId, InstanceId, Timestamp};
-use qordia_fdc3::{Agent, Directory, Input, Outbox, Rejection};
+use qordia_fdc3::{Agent, Directory, Input, Launch, Outbox, Rejection};
 use serde_json::{Value, json};
 use url::Url;
 
 pub(crate) const NOW: Timestamp = Timestamp::from_millis(1_796_211_045_123);
+
+/// What a list of instance ids holds when it is empty.
+pub(crate) const NOBODY: [&str; 0] = [];
+
+pub(crate) const INSTRUMENT: &str = "fdc3.instrument";
+
+pub(crate) fn instrument(ticker: &str) -> Value {
+    json!({ "type": INSTRUMENT, "id": { "ticker": ticker } })
+}
 
 /// A message the agent sent: the instance it went to, and the message as JSON.
 pub(crate) type Sent = (String, Value);
@@ -44,6 +55,34 @@ impl Desk {
         })
         .unwrap();
         instance
+    }
+
+    /// Connects the instance `launch` started, as its window would, and returns what the agent
+    /// sent.
+    pub(crate) fn start(&mut self, launch: &Launch) -> Vec<Sent> {
+        let input = Input::Connected {
+            instance: launch.instance.clone(),
+            app: launch.app.clone(),
+        };
+        sent(&self.handle(input).unwrap())
+    }
+
+    /// Lets `after` pass since [`NOW`], and returns what the agent sent.
+    pub(crate) fn tick(&mut self, after: Duration) -> Vec<Sent> {
+        let now = NOW.checked_add(after).unwrap();
+        sent(&self.agent.handle(now, &self.ids, Input::Tick).unwrap())
+    }
+
+    /// Sends `open` from `from`, and returns what the agent sent and the instance it launched.
+    pub(crate) fn open(
+        &mut self,
+        from: &InstanceId,
+        payload: &Value,
+    ) -> (Vec<Sent>, Option<Launch>) {
+        let json = request("openRequest", payload).to_string();
+        let outbox = self.send(from, &json).unwrap();
+        assert!(outbox.launches().len() <= 1);
+        (sent(&outbox), outbox.launches().first().cloned())
     }
 
     /// Closes `instance`, returning what the agent sent the others.

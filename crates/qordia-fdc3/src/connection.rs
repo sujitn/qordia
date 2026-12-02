@@ -121,6 +121,19 @@ impl Connection {
         })
     }
 
+    /// Whether it listens for contexts of `context_type` on whatever user channel it joins, as
+    /// `fdc3.addContextListener` does. Such a listener also takes the context the instance was
+    /// opened with.
+    pub(crate) fn listens_anywhere(&self, context_type: &str) -> bool {
+        self.listeners.values().any(|listener| match listener {
+            Listener::Context {
+                channel: None,
+                context_type: wants,
+            } => wants.as_deref().is_none_or(|wanted| wanted == context_type),
+            Listener::Context { .. } | Listener::Private { .. } | Listener::ChannelChanged => false,
+        })
+    }
+
     /// Whether it listens for `event` on the private channel `channel`.
     pub(crate) fn watches(&self, channel: &str, event: PrivateChannelEventType) -> bool {
         self.listeners.values().any(|listener| match listener {

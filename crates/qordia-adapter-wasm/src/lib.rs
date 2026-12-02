@@ -5,7 +5,7 @@
 
 use qordia_core::fakes::SequentialIdGen;
 use qordia_core::{AppId, InstanceId, Timestamp};
-use qordia_fdc3::{Agent, AgentMessage, Directory, Input};
+use qordia_fdc3::{Agent, AgentMessage, Directory, Input, Outbox};
 use serde::Serialize;
 use url::Url;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -21,11 +21,26 @@ pub struct Desk {
     ids: SequentialIdGen,
 }
 
-/// One message for one instance.
+/// What the agent did, as JSON for the test kit.
+#[derive(Serialize)]
+struct Done<'a> {
+    /// Each message, with the instance it goes to, in order.
+    messages: Vec<Delivery<'a>>,
+    /// The app instances to start.
+    launches: Vec<Started<'a>>,
+}
+
 #[derive(Serialize)]
 struct Delivery<'a> {
     to: &'a str,
     message: &'a AgentMessage,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Started<'a> {
+    instance_id: &'a str,
+    app_id: &'a str,
 }
 
 #[wasm_bindgen]
@@ -46,22 +61,21 @@ impl Desk {
         })
     }
 
-    /// Connects a new instance of the app `app_id`, at `now` (milliseconds since the Unix
-    /// epoch), and returns its instance id.
+    /// Connects the instance `instance_id` of the app `app_id`, at `now` (milliseconds since
+    /// the Unix epoch), as its window would. Returns what the agent did, as JSON:
+    /// `{ "messages": [{ "to", "message" }], "launches": [{ "instanceId", "appId" }] }`.
     ///
     /// # Errors
     ///
     /// When the manifest has no such app, or the desk has as many instances as it can hold.
-    pub fn connect(&mut self, app_id: &str, now: u64) -> Result<String, String> {
+    pub fn connect(&mut self, instance_id: &str, app_id: &str, now: u64) -> Result<String, String> {
+        let instance = InstanceId::parse(instance_id).map_err(|e| e.to_string())?;
         let app = AppId::parse(app_id).map_err(|e| e.to_string())?;
-        let instance = InstanceId::generate(&self.ids);
-        let id = instance.to_string();
-        self.handle(now, Input::Connected { instance, app })?;
-        Ok(id)
+        self.handle(now, Input::Connected { instance, app })
     }
 
-    /// Takes `message`, the JSON an instance sent, at `now`. Returns what to deliver, as
-    /// JSON: `[{ "to": "<instance id>", "message": { ... } }]`, in order.
+    /// Takes `message`, the JSON an instance sent, at `now`. Returns what the agent did, as
+    /// [`Desk::connect`] does.
     ///
     /// # Errors
     ///
@@ -90,15 +104,26 @@ impl Desk {
             .agent
             .handle(now, &self.ids, input)
             .map_err(|e| e.to_string())?;
-        let deliveries: Vec<_> = outbox
-            .messages()
-            .iter()
+        serde_json::to_string(&done(&outbox)).map_err(|e| e.to_string())
+    }
+}
+
+fn done(outbox: &Outbox) -> Done<'_> {
+    let messages = outbox.messages().iter();
+    let launches = outbox.launches().iter();
+    Done {
+        messages: messages
             .map(|(to, message)| Delivery {
                 to: to.as_str(),
                 message,
             })
-            .collect();
-        serde_json::to_string(&deliveries).map_err(|e| e.to_string())
+            .collect(),
+        launches: launches
+            .map(|launch| Started {
+                instance_id: launch.instance.as_str(),
+                app_id: launch.app.as_str(),
+            })
+            .collect(),
     }
 }
 
@@ -109,23 +134,43 @@ mod tests {
     use super::*;
 
     const MANIFEST: &str = r#"{"platform": {"id": "d", "name": "D"}, "apps": [
-        {"appId": "blotter", "title": "Blotter", "type": "web", "details": {"url": "blotter/index.html"}}
+        {"appId": "blotter", "title": "Blotter", "type": "web", "details": {"url": "blotter/index.html"},
+         "icons": [{"src": "icons/blotter.png"}]}
     ]}"#;
+
+    fn request(kind: &str, payload: &Value) -> String {
+        let meta = json!({ "requestUuid": "r1", "timestamp": "2026-12-02T11:30:00.000Z" });
+        json!({ "type": kind, "meta": meta, "payload": payload }).to_string()
+    }
 
     #[test]
     fn a_connected_instance_is_answered() {
         let mut desk = Desk::new(MANIFEST).unwrap();
-        let instance = desk.connect("blotter", 0).unwrap();
-        let request = json!({
-            "type": "getInfoRequest",
-            "meta": { "requestUuid": "r1", "timestamp": "2026-12-02T11:30:00.000Z" },
-            "payload": {}
-        });
-        let out = desk.receive(&instance, &request.to_string(), 0).unwrap();
-        let out: Value = serde_json::from_str(&out).unwrap();
-        assert_eq!(out[0]["to"], instance.as_str());
-        assert_eq!(out[0]["message"]["type"], "getInfoResponse");
-        assert!(desk.receive("stranger", &request.to_string(), 0).is_err());
+        let connected = desk.connect("b1", "blotter", 0).unwrap();
+        assert_eq!(connected, r#"{"messages":[],"launches":[]}"#);
+        let out = desk.receive("b1", &request("getInfoRequest", &json!({})), 0);
+        let out: Value = serde_json::from_str(&out.unwrap()).unwrap();
+        let info = &out["messages"][0];
+        assert_eq!(info["to"], "b1");
+        assert_eq!(info["message"]["type"], "getInfoResponse");
+        let icon = &info["message"]["payload"]["implementationMetadata"]["appMetadata"]["icons"];
+        assert_eq!(icon[0]["src"], "https://desk.example/icons/blotter.png");
+        let stranger = desk.receive("stranger", &request("getInfoRequest", &json!({})), 0);
+        assert!(stranger.is_err());
+    }
+
+    #[test]
+    fn launches_are_reported_with_their_instance_ids() {
+        let mut desk = Desk::new(MANIFEST).unwrap();
+        desk.connect("b1", "blotter", 0).unwrap();
+        let open = request("openRequest", &json!({ "app": { "appId": "blotter" } }));
+        let out: Value = serde_json::from_str(&desk.receive("b1", &open, 0).unwrap()).unwrap();
+        let launch = &out["launches"][0];
+        assert_eq!(launch["appId"], "blotter");
+        let instance = launch["instanceId"].as_str().unwrap();
+        let started = desk.connect(instance, "blotter", 0).unwrap();
+        let started: Value = serde_json::from_str(&started).unwrap();
+        assert_eq!(started["messages"][0]["message"]["type"], "openResponse");
     }
 
     #[test]
@@ -134,12 +179,13 @@ mod tests {
         assert!(problems.contains("platform"), "{problems}");
         let mut desk = Desk::new(MANIFEST).unwrap();
         assert_eq!(
-            desk.connect("chart", 0).unwrap_err(),
+            desk.connect("c1", "chart", 0).unwrap_err(),
             "the manifest has no app `chart`"
         );
-        assert!(desk.connect("", 0).is_err());
-        let instance = desk.connect("blotter", 0).unwrap();
-        let malformed = desk.receive(&instance, "{}", 0).unwrap_err();
+        assert!(desk.connect("c1", "", 0).is_err());
+        assert!(desk.connect("", "blotter", 0).is_err());
+        desk.connect("b1", "blotter", 0).unwrap();
+        let malformed = desk.receive("b1", "{}", 0).unwrap_err();
         assert!(malformed.starts_with("malformed message"), "{malformed}");
         assert!(desk.receive("", "{}", 0).is_err());
     }
