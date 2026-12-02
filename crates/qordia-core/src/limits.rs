@@ -59,11 +59,15 @@ pub enum Limit {
     /// Most bytes of context one channel keeps (its latest context of each type), so one
     /// full-size context always fits.
     ChannelContextBytes,
+    /// Most intents one app handles (`interop.intents.listensFor`).
+    IntentsPerApp,
+    /// Most context types one app accepts for one intent it handles.
+    ContextTypesPerIntent,
 }
 
 impl Limit {
     /// Every limit, so tests can hit each one.
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 27] = [
         Self::ContextPayloadBytes,
         Self::ListenersPerChannel,
         Self::WindowsPerApp,
@@ -89,6 +93,8 @@ impl Limit {
         Self::PrivateChannels,
         Self::ContextTypesPerChannel,
         Self::ChannelContextBytes,
+        Self::IntentsPerApp,
+        Self::ContextTypesPerIntent,
     ];
 
     /// The largest allowed value.
@@ -106,12 +112,13 @@ impl Limit {
             | Self::IdLength
             | Self::Apps
             | Self::Windows => 256,
-            Self::WindowsPerApp => 32,
             Self::Modules
             | Self::Workspaces
             | Self::AppChannels
             | Self::PrivateChannels
-            | Self::ContextTypesPerChannel => 64,
+            | Self::ContextTypesPerChannel
+            | Self::IntentsPerApp => 64,
+            Self::WindowsPerApp | Self::ContextTypesPerIntent => 32,
             Self::ImagesPerApp => 16,
             Self::QueueDepth | Self::BundlePathBytes | Self::ErrorMessageChars => 1024,
             Self::AppKeyLength => 59,
@@ -150,6 +157,8 @@ impl Limit {
             Self::ContextTypesPerChannel => "context_types_per_channel",
             Self::ChannelContextBytes => "channel_context_bytes",
             Self::ListenersPerInstance => "listeners_per_instance",
+            Self::IntentsPerApp => "intents_per_app",
+            Self::ContextTypesPerIntent => "context_types_per_intent",
         }
     }
 

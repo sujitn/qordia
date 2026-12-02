@@ -1,10 +1,10 @@
 //! The checked manifest: typed ids, resolved locations and validated sizes. Every value
 //! here passed the checks in `check`, so consumers need not check again.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use qordia_core::{AppId, AppKey, Id, IdKind};
-use qordia_types::manifest_v1::{Icon, Permission, Screenshot};
+use qordia_types::manifest_v1::{Icon, IntentHandler, Permission, Screenshot};
 use qordia_windows::Size;
 use url::Url;
 
@@ -104,6 +104,9 @@ pub struct App {
     pub permissions: BTreeSet<Permission>,
     /// How it describes itself to other FDC3 apps.
     pub listing: Listing,
+    /// The intents it handles (`interop.intents.listensFor`), by name. Each names at least one
+    /// context type.
+    pub intents: BTreeMap<String, IntentHandler>,
 }
 
 /// How an app describes itself to other FDC3 apps: the App Directory fields of its FDC3

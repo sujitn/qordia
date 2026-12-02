@@ -10,6 +10,7 @@ mod apps;
 mod check;
 mod decode;
 mod error;
+mod intents;
 mod listing;
 mod location;
 mod model;

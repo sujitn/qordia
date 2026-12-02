@@ -1,4 +1,5 @@
-//! Checks for each app record: its id and key, title, location, window size and listing.
+//! Checks for each app record: its id and key, title, location, window size, listing and
+//! intents.
 
 use qordia_core::{AppId, AppKey, Limit};
 use qordia_types::manifest_v1 as record;
@@ -6,9 +7,9 @@ use qordia_windows::Size;
 
 use crate::check::{SPLIT, not_blank, within};
 use crate::error::{Issue, Issues};
-use crate::listing;
 use crate::location::{self, Base};
 use crate::model::App;
+use crate::{intents, listing};
 
 const ID_FIX: &str =
     "use visible ASCII characters only, with no spaces, such as `com.acme.blotter`";
@@ -60,6 +61,7 @@ fn app(i: usize, record: &record::App, base: &Base, issues: &mut Issues) -> Opti
     let window = record.window.clone().unwrap_or_default();
     let size = issues.keep(size(&window, &at("window")));
     let listing = listing::check(record, &at, base, issues);
+    let intents = intents::check(record, &at("interop.intents.listensFor"), issues);
     Some(App {
         id: id?,
         key: key?,
@@ -69,6 +71,7 @@ fn app(i: usize, record: &record::App, base: &Base, issues: &mut Issues) -> Opti
         resizable: window.resizable.unwrap_or(true),
         permissions: record.permissions.iter().copied().collect(),
         listing,
+        intents,
     })
 }
 

@@ -221,7 +221,7 @@ pub struct IntentHandler {
         skip_serializing_if = "::serde_json::Map::is_empty"
     )]
     pub custom_config: ::serde_json::Map<::std::string::String, ::serde_json::Value>,
-    ///Deprecated in FDC3 2.0. Accepted and ignored.
+    ///The intent's name for people, shown when apps look for handlers.
     #[serde(
         rename = "displayName",
         skip_serializing_if = "::std::option::Option::is_none"
@@ -261,13 +261,16 @@ pub struct InteropIntents {
     #[serde(
         rename = "listensFor",
         default,
-        skip_serializing_if = "::std::collections::HashMap::is_empty"
+        skip_serializing_if = "::std::collections::BTreeMap::is_empty"
     )]
-    pub listens_for: ::std::collections::HashMap<::std::string::String, IntentHandler>,
+    pub listens_for: ::std::collections::BTreeMap<::std::string::String, IntentHandler>,
     ///Context types the app raises each intent with, keyed by intent name.
-    #[serde(default, skip_serializing_if = "::std::collections::HashMap::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "::std::collections::BTreeMap::is_empty"
+    )]
     pub raises:
-        ::std::collections::HashMap<::std::string::String, ::std::vec::Vec<::std::string::String>>,
+        ::std::collections::BTreeMap<::std::string::String, ::std::vec::Vec<::std::string::String>>,
 }
 ///A platform module.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]

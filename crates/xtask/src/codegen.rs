@@ -9,6 +9,7 @@ use std::fs;
 use std::path::Path;
 
 use typespace::TypespaceTrait;
+use typespace::settings::ContainerType;
 
 use crate::dacp;
 use crate::failure::{self, Context, Failure, Result};
@@ -146,10 +147,12 @@ fn ts_file_stem(module: &str) -> String {
 /// Rust types for `root_schema`, read from `schema`.
 fn rust_types(schema: &str, root_schema: schemars::schema::RootSchema) -> Result<String> {
     let mut settings = typify::TypeSpaceSettings::default();
-    // So checked models can hold generated types and still be compared.
+    // So checked models can hold generated types and still be compared, and maps iterate in
+    // the same order every time.
     settings.map_typespace_settings(|s| {
         s.with_required_trait(TypespaceTrait::PartialEq)
             .with_required_trait(TypespaceTrait::Eq)
+            .with_map_type(ContainerType::btree_map())
     });
     let mut space = typify::TypeSpace::new(&settings);
     space

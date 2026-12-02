@@ -230,7 +230,7 @@ export interface IntentHandler {
    */
   resultType?: string;
   /**
-   * Deprecated in FDC3 2.0. Accepted and ignored.
+   * The intent's name for people, shown when apps look for handlers.
    */
   displayName?: string;
   /**

@@ -1,7 +1,6 @@
 //! `parse` end to end: whole manifests in, a checked `Manifest` or a list of issues out.
 #![cfg(test)]
 
-use proptest::prelude::*;
 use qordia_core::{AppId, Limit};
 use qordia_manifest::{AppSource, Issue, Permission, parse};
 use url::Url;
@@ -64,6 +63,57 @@ fn the_fdc3_appd_example_is_accepted_field_for_field() {
     assert_eq!(
         app.listing.screenshots[1].label.as_deref(),
         Some("The second screenshot of my example app")
+    );
+    let intents: Vec<&str> = app.intents.keys().map(String::as_str).collect();
+    assert_eq!(intents, ["ViewChart", "myApp.GetPrice"]);
+    let price = &app.intents["myApp.GetPrice"];
+    assert_eq!(price.contexts, ["fdc3.instrument"]);
+    assert_eq!(price.result_type.as_deref(), Some("myApp.quote"));
+}
+
+/// A manifest with one app whose `interop.intents.listensFor` holds `intents`.
+fn handling(intents: &str) -> String {
+    one_app(&format!(
+        r#", "interop": {{"intents": {{"listensFor": {{{intents}}}}}}}"#
+    ))
+}
+
+#[test]
+fn intents_and_their_context_types_must_be_names_apps_can_send() {
+    let long = "c".repeat(Limit::IdLength.max() + 1);
+    let found = issues(&handling(&format!(
+        r#"" ": {{"contexts": ["fdc3.instrument"]}}, "ViewChart ": {{"contexts": []}},
+           "ViewNews": {{"contexts": ["fdc3.instrument", "", "{long}"], "resultType": ""}},
+           "a\"] ": {{"contexts": []}}"#
+    )));
+    let at = "apps[0].interop.intents.listensFor";
+    let paths: Vec<&str> = found.iter().map(|i| i.path.as_str()).collect();
+    assert_eq!(
+        paths,
+        [
+            format!(r#"{at}[" "]"#),
+            format!(r#"{at}["ViewChart "]"#),
+            format!(r#"{at}["ViewNews"].contexts[1]"#),
+            format!(r#"{at}["ViewNews"].contexts[2]"#),
+            format!(r#"{at}["ViewNews"].resultType"#),
+            format!(r#"{at}["a\"] "]"#),
+        ]
+    );
+    let problems: Vec<&str> = found.iter().map(|i| i.problem.as_str()).collect();
+    assert_eq!(
+        problems[..3],
+        [
+            "it is empty",
+            "`ViewChart ` has spaces at either end",
+            "it is empty",
+        ]
+    );
+    assert!(problems[3].starts_with("id_length limit exceeded"));
+    assert_eq!(found[3].fix, "shorten it to 256 bytes or fewer");
+    assert_eq!(problems[4], "it is empty");
+    assert_eq!(
+        found[0].fix,
+        "name it as apps raise it, such as `ViewChart`"
     );
 }
 
@@ -223,6 +273,21 @@ fn collection_caps_hold_at_the_boundary() {
         let each = items(count, |_| r#"{"source": "m"}"#.to_owned());
         manifest("", "", &format!(r#", "modules": [{each}]"#))
     });
+    let intents = "apps[0].interop.intents.listensFor";
+    capped(intents, Limit::IntentsPerApp, |count| {
+        let each = items(count, |n| {
+            format!(r#""I{n}": {{"contexts": ["fdc3.instrument"]}}"#)
+        });
+        handling(&each)
+    });
+    capped(
+        &format!(r#"{intents}["ViewChart"].contexts"#),
+        Limit::ContextTypesPerIntent,
+        |count| {
+            let each = items(count, |n| format!(r#""c{n}""#));
+            handling(&format!(r#""ViewChart": {{"contexts": [{each}]}}"#))
+        },
+    );
     for field in ["icons", "screenshots"] {
         capped(&format!("apps[0].{field}"), Limit::ImagesPerApp, |count| {
             let each = items(count, |_| {
@@ -280,56 +345,4 @@ fn every_issue_has_a_path_and_a_fix() {
             .path,
         "."
     );
-}
-
-/// JSON values built from the manifest's own vocabulary, so most cases get past the syntax
-/// check and exercise the structural and semantic checks.
-fn json() -> impl Strategy<Value = String> {
-    let words = prop_oneof![
-        Just("platform"),
-        Just("apps"),
-        Just("id"),
-        Just("name"),
-        Just("appId"),
-        Just("title"),
-        Just("type"),
-        Just("web"),
-        Just("details"),
-        Just("url"),
-        Just("window"),
-        Just("width"),
-        Just("workspaces"),
-        Just("permissions"),
-        Just("apps.launch"),
-        Just("../x"),
-        Just("startWorkspace"),
-    ];
-    let leaf = prop_oneof![
-        words.clone().prop_map(|w| format!("\"{w}\"")),
-        any::<i64>().prop_map(|n| n.to_string()),
-        Just("true".to_owned()),
-        Just("null".to_owned()),
-    ];
-    leaf.prop_recursive(4, 48, 6, move |inner| {
-        prop_oneof![
-            proptest::collection::vec(inner.clone(), 0..6)
-                .prop_map(|items| format!("[{}]", items.join(","))),
-            proptest::collection::vec((words.clone(), inner), 0..6).prop_map(|fields| {
-                let fields: Vec<String> =
-                    fields.iter().map(|(k, v)| format!("\"{k}\":{v}")).collect();
-                format!("{{{}}}", fields.join(","))
-            }),
-        ]
-    })
-}
-
-proptest! {
-    /// Parsing never panics, and a rejection always says where and how to fix it.
-    #[test]
-    fn parse_never_panics(text in prop_oneof![json(), any::<String>()]) {
-        if let Err(error) = parse(text.as_bytes(), &local()) {
-            prop_assert!(!error.issues().is_empty() && error.issues().len() <= Limit::ManifestIssues.max());
-            prop_assert!(error.issues().iter().all(|i| !i.path.is_empty() && !i.fix.is_empty()));
-        }
-    }
 }

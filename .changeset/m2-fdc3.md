@@ -1,7 +1,11 @@
 ---
+'@qordia/protocol': minor
 '@qordia/sdk-fdc3': minor
 '@qordia/testing': minor
 ---
+
+The desk manifest reads each app's `interop.intents.listensFor`: the intents it handles, the
+context types each accepts, and their optional `resultType` and `displayName`.
 
 `@qordia/sdk-fdc3` builds a standard FDC3 2.2 `DesktopAgent`: `createDesktopAgent(messaging,
 resolver)` puts the FINOS reference proxy over `QordiaMessaging`, which carries the FDC3 Desktop

@@ -58,6 +58,20 @@ as the app's FDC3 metadata. Other apps load the images, so each `src` must be an
 (or http on localhost), or a path relative to a manifest that came from such a URL. An app
 lists at most 16 icons and 16 screenshots.
 
+`interop.intents.listensFor` names the intents the app handles, as in AppD:
+
+```json
+"interop": { "intents": { "listensFor": {
+  "ViewChart": { "contexts": ["fdc3.instrument"], "displayName": "View Chart" },
+  "GetPrice": { "contexts": ["fdc3.instrument"], "resultType": "fdc3.valuation" }
+} } }
+```
+
+Each intent lists the context types it accepts, at most 32. `resultType` and `displayName`
+are optional; apps that look for handlers see the `displayName`. An app handles at most 64
+intents. Apps raise intents and send context types by exact name, so names must not be blank
+or have spaces at either end.
+
 Qordia adds three fields:
 - `window`: `width` and `height` in logical pixels (200 to 16384 wide, 150 to 16384 high;
   1024 by 768 by default), and `resizable` (default `true`).

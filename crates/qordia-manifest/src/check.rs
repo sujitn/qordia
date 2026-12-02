@@ -61,11 +61,28 @@ pub(crate) fn within(
     issues.keep(checked).is_some()
 }
 
-/// Reports an issue at `path` when `text` is empty or only white space.
-pub(crate) fn not_blank(text: &str, path: String, fix: &str, issues: &mut Issues) {
-    if text.trim().is_empty() {
+/// Whether `text` has more than white space; reports an issue at `path` when it does not.
+pub(crate) fn not_blank(text: &str, path: String, fix: &str, issues: &mut Issues) -> bool {
+    let blank = text.trim().is_empty();
+    if blank {
         issues.push(Issue::new(path, "it is empty", fix));
     }
+    !blank
+}
+
+/// Reports an issue at `path` when `name`, an FDC3 intent name or context type, is not one an
+/// app could send: blank, padded with spaces, or longer than `Limit::IdLength` bytes.
+pub(crate) fn fdc3_name(name: &str, path: &str, fix: &str, issues: &mut Issues) {
+    if !not_blank(name, path.to_owned(), fix, issues) {
+        return;
+    }
+    if name.trim() != name {
+        let problem = format!("`{name}` has spaces at either end");
+        issues.push(Issue::new(path, problem, fix));
+        return;
+    }
+    let fix = format!("shorten it to {} bytes or fewer", Limit::IdLength.max());
+    within(path, name.len(), Limit::IdLength, &fix, issues);
 }
 
 /// The desk id names the desk's data folder and lock, so its length is capped as a whole.
