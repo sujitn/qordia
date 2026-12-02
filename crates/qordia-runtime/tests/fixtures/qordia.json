@@ -1,0 +1,22 @@
+{
+  "platform": { "id": "test-desk", "name": "Test Desk", "startWorkspace": "both" },
+  "apps": [
+    {
+      "appId": "blotter",
+      "title": "Blotter",
+      "type": "web",
+      "details": { "url": "blotter/index.html" },
+      "window": { "width": 900, "height": 600 }
+    },
+    {
+      "appId": "chart",
+      "title": "Chart",
+      "type": "web",
+      "details": { "url": "https://charts.example/" },
+      "permissions": ["apps.launch"]
+    }
+  ],
+  "workspaces": [
+    { "id": "both", "title": "Both", "apps": [{ "appId": "blotter" }, { "appId": "chart" }] }
+  ]
+}

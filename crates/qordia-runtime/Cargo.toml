@@ -8,5 +8,17 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[dependencies]
+qordia-core = { workspace = true }
+qordia-manifest = { workspace = true }
+qordia-permissions = { workspace = true }
+qordia-windows = { workspace = true }
+thiserror = { workspace = true }
+url = { workspace = true }
+
+[dev-dependencies]
+qordia-core = { workspace = true, features = ["fakes"] }
+qordia-windows = { workspace = true, features = ["fakes"] }
+
 [lints]
 workspace = true

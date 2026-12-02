@@ -2783,6 +2783,14 @@ dependencies = [
 [[package]]
 name = "qordia-runtime"
 version = "0.0.0"
+dependencies = [
+ "qordia-core",
+ "qordia-manifest",
+ "qordia-permissions",
+ "qordia-windows",
+ "thiserror 2.0.21",
+ "url",
+]
 
 [[package]]
 name = "qordia-shell"

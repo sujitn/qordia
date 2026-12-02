@@ -15,6 +15,7 @@ publish = false
 qordia-core = { path = "crates/qordia-core" }
 qordia-manifest = { path = "crates/qordia-manifest" }
 qordia-permissions = { path = "crates/qordia-permissions" }
+qordia-runtime = { path = "crates/qordia-runtime" }
 qordia-types = { path = "crates/qordia-types" }
 qordia-windows = { path = "crates/qordia-windows" }
 
