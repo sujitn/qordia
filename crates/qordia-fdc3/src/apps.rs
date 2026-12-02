@@ -71,8 +71,8 @@ impl Agent {
     fn describe(&self, app: &AppIdentifier) -> Result<AppMetadata, ResolveError> {
         let Some(instance) = &app.instance_id else {
             let found = self.directory.find(&app.app_id);
-            let (_, metadata) = found.ok_or(ResolveError::TargetAppUnavailable)?;
-            return Ok(metadata.clone());
+            let listing = found.ok_or(ResolveError::TargetAppUnavailable)?;
+            return Ok(listing.metadata.clone());
         };
         let instance = InstanceId::parse(instance).ok();
         let connection = instance.and_then(|id| self.connections.get(&id));
@@ -93,7 +93,7 @@ impl Agent {
         payload: OpenRequestPayload,
     ) -> Result<(), OpenError> {
         let found = self.directory.find(&payload.app.app_id);
-        let app = found.ok_or(OpenError::AppNotFound)?.0.clone();
+        let app = found.ok_or(OpenError::AppNotFound)?.id.clone();
         let context = payload.context.map(channel::check).transpose();
         let context = context.map_err(|_| OpenError::MalformedContext)?;
         let origin = self.identify(from).ok_or(OpenError::ErrorOnLaunch)?;

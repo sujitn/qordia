@@ -4,6 +4,7 @@
 mod apps;
 mod channels;
 mod connections;
+mod intents;
 mod private;
 mod routing;
 mod support;

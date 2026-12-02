@@ -15,8 +15,7 @@ fn join(desk: &mut Desk, instance: &InstanceId, channel: &str) -> Vec<Sent> {
 
 fn listen(desk: &mut Desk, instance: &InstanceId, channel: &Value, context_type: &Value) -> Value {
     let payload = json!({ "channelId": channel, "contextType": context_type });
-    let added = desk.ask(instance, "addContextListenerRequest", &payload);
-    added["payload"].clone()
+    desk.answer(instance, "addContextListenerRequest", &payload)
 }
 
 fn broadcast(desk: &mut Desk, from: &InstanceId, channel: &str, context: &Value) -> Vec<String> {
@@ -295,4 +294,8 @@ fn the_instance_listener_cap_counts_every_kind() {
     let payload = json!({ "privateChannelId": id, "listenerType": null });
     let refused = desk.error(&blotter, "privateChannelAddEventListenerRequest", &payload);
     assert_eq!(refused, "CreationFailed");
+    // FDC3 has no error for an intent listener over the cap; this is the nearest.
+    let intent = json!({ "intent": "ViewChart" });
+    let refused = desk.error(&blotter, "addIntentListenerRequest", &intent);
+    assert_eq!(refused, "IntentDeliveryFailed");
 }

@@ -1,4 +1,5 @@
-//! A desk of two apps, blotter and chart, on the agent, with fake ids and a fixed clock.
+//! A desk of three apps, blotter, heatmap and chart, on the agent, with fake ids and a fixed
+//! clock.
 
 use core::time::Duration;
 
@@ -31,8 +32,16 @@ impl Desk {
     pub(crate) fn new() -> Self {
         let text = r#"{"platform": {"id": "d", "name": "D"}, "apps": [
             {"appId": "blotter", "title": "Blotter", "type": "web", "details": {"url": "blotter/index.html"},
-             "version": "2.1.0", "tooltip": "Trades", "icons": [{"src": "https://acme.example/b.png"}]},
-            {"appId": "chart", "title": "Chart", "type": "web", "details": {"url": "chart/index.html"}}
+             "version": "2.1.0", "tooltip": "Trades", "icons": [{"src": "https://acme.example/b.png"}],
+             "interop": {"intents": {"listensFor": {
+                "ViewOrders": {"contexts": ["fdc3.instrument"], "resultType": "fdc3.order"}}}}},
+            {"appId": "heatmap", "title": "Heatmap", "type": "web", "details": {"url": "heatmap/index.html"},
+             "interop": {"intents": {"listensFor": {
+                "ViewChart": {"displayName": "Chart it", "contexts": ["fdc3.instrument", "fdc3.portfolio"]}}}}},
+            {"appId": "chart", "title": "Chart", "type": "web", "details": {"url": "chart/index.html"},
+             "interop": {"intents": {"listensFor": {
+                "ViewChart": {"displayName": "View Chart", "contexts": ["fdc3.instrument"]},
+                "ViewAnalysis": {"contexts": ["fdc3.instrument"], "resultType": "channel<fdc3.timeseries>"}}}}}
         ]}"#;
         let location = Url::parse("file:///desk/qordia.json").unwrap();
         let manifest = qordia_manifest::parse(text.as_bytes(), &location).unwrap();
@@ -109,6 +118,11 @@ impl Desk {
             .unwrap_or_else(|all| panic!("expected one message, got {all:?}"));
         assert_eq!(to, from.as_str());
         message
+    }
+
+    /// Sends a request and returns the payload it is answered with.
+    pub(crate) fn answer(&mut self, from: &InstanceId, kind: &str, payload: &Value) -> Value {
+        self.ask(from, kind, payload)["payload"].clone()
     }
 
     /// Sends a request and returns the error it is answered with, or null.

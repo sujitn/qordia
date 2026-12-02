@@ -119,10 +119,7 @@ impl Agent {
     ) -> AddContextListenerResponsePayload {
         let (channel, context_type) = (payload.channel_id, payload.context_type);
         match self.listen(turn, from, channel, context_type) {
-            Ok(uuid) => AddContextListenerSuccessResponsePayload {
-                listener_uuid: ListenerUuid(uuid),
-            }
-            .into(),
+            Ok(listener_uuid) => AddContextListenerSuccessResponsePayload { listener_uuid }.into(),
             Err(error) => AddContextListenerErrorResponsePayload { error }.into(),
         }
     }
@@ -133,7 +130,7 @@ impl Agent {
         from: &InstanceId,
         channel: Option<String>,
         context_type: Option<String>,
-    ) -> Result<String, ChannelError> {
+    ) -> Result<ListenerUuid, ChannelError> {
         if let Some(id) = &channel {
             self.channels.usable(id, from)?;
             let on_channel: usize = self.connections.values().map(|c| c.on_channel(id)).sum();
@@ -141,14 +138,11 @@ impl Agent {
                 .check(on_channel + 1)
                 .map_err(|_| ChannelError::CreationFailed)?;
         }
-        let connection = self.connections.get_mut(from);
-        let connection = connection.ok_or(ChannelError::CreationFailed)?;
-        let uuid = turn.uuid();
         let listener = Listener::Context {
             channel: channel.clone(),
             context_type: context_type.clone(),
         };
-        connection.add(uuid.clone(), listener)?;
+        let uuid = self.add_listener(turn, from, listener)?;
         if let Some(id) = channel {
             let event = PrivateEvent::AddContextListener(context_type);
             self.notify_private(turn, from, &id, &event);
@@ -162,9 +156,7 @@ impl Agent {
         from: &InstanceId,
         uuid: &ListenerUuid,
     ) -> AgentResponsePayload {
-        let is_context = |l: &Listener| matches!(l, Listener::Context { .. });
-        let connection = self.connections.get_mut(from);
-        let removed = connection.and_then(|c| c.remove(&uuid.0, is_context));
+        let removed = self.unsubscribe(from, uuid, |l| matches!(l, Listener::Context { .. }));
         if let Some(Listener::Context {
             channel: Some(id),
             context_type,

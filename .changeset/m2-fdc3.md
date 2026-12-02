@@ -14,7 +14,8 @@ Agent Communication Protocol over any transport.
 `@qordia/testing` runs apps against the real Qordia desktop agent, compiled to WebAssembly, with
 no shell: `createDesk(manifest)` takes a desk manifest, and `desk.connect(appId)` returns that
 app's connected `DesktopAgent`. The agent answers `getInfo`, event listeners, every channel
-call (user, app and private channels) and the app calls (`open`, `findInstances`,
-`getAppMetadata`); intents follow. `createDesk(manifest, { onLaunch })` hands the test each
+call (user, app and private channels), the app calls (`open`, `findInstances`,
+`getAppMetadata`), intent listeners, `findIntent` and `findIntentsByContext`; raising intents
+follows. `createDesk(manifest, { onLaunch })` hands the test each
 app instance the agent starts, already connected, so it can add the listeners the real app
 would.

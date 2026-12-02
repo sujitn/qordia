@@ -100,6 +100,20 @@ needed) for `@qordia/testing`. Its boundary passes JSON strings, so its tests al
 - Unsubscribing a listener the instance does not hold succeeds and changes nothing, since FDC3
   defines no error for it.
 
+### Finding intents
+
+`findIntent` lists the manifest's apps that declare the intent for the context type and result
+type asked for, in manifest order, then the connected instances listening for it now whose app
+declares it for them, or does not declare that intent at all (an app may listen at run time)
+when no result type is asked for, since nothing says what such a handler returns.
+`findIntentsByContext` lists each intent the manifest's apps declare for the context type, in
+manifest order, each with its apps as `findIntent` gives them. An app's own intents come in
+name order, as the manifest keeps them by name. A wanted result type matches the same type, and
+`channel` matches every `channel<T>`. The intent's `displayName` is the first matching app's.
+An intent listener needs a name of 1 to `Limit::IdLength` bytes, or gets `InvalidArguments`.
+One over `Limit::ListenersPerInstance` gets `IntentDeliveryFailed`, the nearest error FDC3
+defines.
+
 ### Intents resolve in the app
 
 When more than one handler matches, the agent answers with the `appIntent` options, as DACP

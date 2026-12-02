@@ -129,8 +129,7 @@ impl Agent {
         payload: &PrivateChannelAddEventListenerRequestPayload,
     ) -> PrivateChannelAddEventListenerResponsePayload {
         match self.watch(turn, from, payload) {
-            Ok(uuid) => {
-                let listener_uuid = ListenerUuid(uuid);
+            Ok(listener_uuid) => {
                 PrivateChannelAddEventListenerSuccessResponsePayload { listener_uuid }.into()
             }
             Err(error) => PrivateChannelAddEventListenerErrorResponsePayload { error }.into(),
@@ -142,20 +141,17 @@ impl Agent {
         turn: &mut Turn<'_>,
         from: &InstanceId,
         payload: &PrivateChannelAddEventListenerRequestPayload,
-    ) -> Result<String, ChannelError> {
+    ) -> Result<ListenerUuid, ChannelError> {
         let channel = self.channels.usable(&payload.private_channel_id, from)?;
         if !matches!(channel.kind, Kind::Private(_)) {
             return Err(ChannelError::NoChannelFound);
         }
-        let connection = self.connections.get_mut(from);
-        let connection = connection.ok_or(ChannelError::CreationFailed)?;
-        let uuid = turn.uuid();
         let wants = payload.listener_type;
         let listener = Listener::Private {
             channel: payload.private_channel_id.clone(),
             event: wants,
         };
-        connection.add(uuid.clone(), listener)?;
+        let uuid = self.add_listener(turn, from, listener)?;
         if wants.is_none_or(|event| event == PrivateChannelEventType::AddContextListener) {
             self.replay_context_listeners(turn, from, &payload.private_channel_id);
         }
@@ -181,9 +177,7 @@ impl Agent {
         from: &InstanceId,
         uuid: &ListenerUuid,
     ) -> AgentResponsePayload {
-        if let Some(connection) = self.connections.get_mut(from) {
-            connection.remove(&uuid.0, |l| matches!(l, Listener::Private { .. }));
-        }
+        self.unsubscribe(from, uuid, |l| matches!(l, Listener::Private { .. }));
         empty()
     }
 

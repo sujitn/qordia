@@ -7,12 +7,13 @@ use std::sync::Arc;
 use qordia_core::{AppId, Classify, CoreError, ErrorCode, IdGen, InstanceId, Limit, Timestamp};
 use qordia_types::fdc3::{
     AgentEvent, AgentResponse, AgentResponseMeta, AppIdentifier, AppRequest, AppRequestMeta,
+    ChannelError, ListenerUuid,
 };
 use serde::Serialize;
 
 use crate::apps;
 use crate::channels::Channels;
-use crate::connection::Connection;
+use crate::connection::{Connection, Listener};
 use crate::directory::{self, Directory};
 use crate::waiting::Waiting;
 use crate::wire::{self, Turn};
@@ -273,6 +274,7 @@ impl Agent {
         let request = self.apps_request(turn, from, request)?;
         let request = self.context_request(turn, from, request).map_break(Some)?;
         let request = self.user_request(turn, from, request).map_break(Some)?;
+        let request = self.intent_request(turn, from, request).map_break(Some)?;
         self.private_request(turn, from, request).map_break(Some)
     }
 
@@ -284,6 +286,34 @@ impl Agent {
         request: &AppRequestMeta,
     ) -> AgentResponseMeta {
         turn.reply_meta(request, self.identify(from))
+    }
+
+    /// Adds `listener` to `from`, and gives its new UUID.
+    ///
+    /// # Errors
+    ///
+    /// `CreationFailed` when `from` holds [`Limit::ListenersPerInstance`] listeners.
+    pub(crate) fn add_listener(
+        &mut self,
+        turn: &Turn<'_>,
+        from: &InstanceId,
+        listener: Listener,
+    ) -> Result<ListenerUuid, ChannelError> {
+        let connection = self.connections.get_mut(from);
+        let connection = connection.ok_or(ChannelError::CreationFailed)?;
+        let uuid = turn.uuid();
+        connection.add(uuid.clone(), listener)?;
+        Ok(ListenerUuid(uuid))
+    }
+
+    /// Removes `from`'s listener `uuid` when `kind` accepts it, and gives it back.
+    pub(crate) fn unsubscribe(
+        &mut self,
+        from: &InstanceId,
+        uuid: &ListenerUuid,
+        kind: fn(&Listener) -> bool,
+    ) -> Option<Listener> {
+        self.connections.get_mut(from)?.remove(&uuid.0, kind)
     }
 
     /// The connected instance `instance` as other apps see it.

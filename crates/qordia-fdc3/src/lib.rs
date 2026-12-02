@@ -13,6 +13,7 @@ mod channels;
 mod connection;
 mod contexts;
 mod directory;
+mod intents;
 mod private;
 mod user;
 mod waiting;

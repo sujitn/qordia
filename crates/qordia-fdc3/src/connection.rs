@@ -21,6 +21,8 @@ pub(crate) enum Listener {
     },
     /// The instance's user channel changing.
     ChannelChanged,
+    /// An intent raised at the instance.
+    Intent { intent: String },
 }
 
 #[derive(Debug)]
@@ -70,7 +72,7 @@ impl Connection {
         let on = |_: &String, listener: &mut Listener| match listener {
             Listener::Context { channel, .. } => channel.as_deref() == Some(id),
             Listener::Private { channel, .. } => channel == id,
-            Listener::ChannelChanged => false,
+            Listener::ChannelChanged | Listener::Intent { .. } => false,
         };
         let dropped = self
             .listeners
@@ -78,7 +80,7 @@ impl Connection {
             .map(|(_, listener)| listener);
         let context_type = |listener| match listener {
             Listener::Context { context_type, .. } => Some(context_type),
-            Listener::Private { .. } | Listener::ChannelChanged => None,
+            Listener::Private { .. } | Listener::ChannelChanged | Listener::Intent { .. } => None,
         };
         dropped.filter_map(context_type).collect()
     }
@@ -95,9 +97,10 @@ impl Connection {
                     channel: Some(channel),
                     context_type,
                 } if channel == id => Some(context_type.as_deref()),
-                Listener::Context { .. } | Listener::Private { .. } | Listener::ChannelChanged => {
-                    None
-                }
+                Listener::Context { .. }
+                | Listener::Private { .. }
+                | Listener::ChannelChanged
+                | Listener::Intent { .. } => None,
             })
     }
 
@@ -117,7 +120,7 @@ impl Connection {
                 on.as_deref().or(user_channel) == Some(channel)
                     && wants.as_deref().is_none_or(|wanted| wanted == context_type)
             }
-            Listener::Private { .. } | Listener::ChannelChanged => false,
+            Listener::Private { .. } | Listener::ChannelChanged | Listener::Intent { .. } => false,
         })
     }
 
@@ -130,8 +133,17 @@ impl Connection {
                 channel: None,
                 context_type: wants,
             } => wants.as_deref().is_none_or(|wanted| wanted == context_type),
-            Listener::Context { .. } | Listener::Private { .. } | Listener::ChannelChanged => false,
+            Listener::Context { .. }
+            | Listener::Private { .. }
+            | Listener::ChannelChanged
+            | Listener::Intent { .. } => false,
         })
+    }
+
+    /// Whether it listens for `intent`.
+    pub(crate) fn listens_for_intent(&self, intent: &str) -> bool {
+        let wanted = |listener: &Listener| matches!(listener, Listener::Intent { intent: on } if on == intent);
+        self.listeners.values().any(wanted)
     }
 
     /// Whether it listens for `event` on the private channel `channel`.
@@ -141,7 +153,7 @@ impl Connection {
                 channel: on,
                 event: wants,
             } => on == channel && wants.is_none_or(|wanted| wanted == event),
-            Listener::Context { .. } | Listener::ChannelChanged => false,
+            Listener::Context { .. } | Listener::ChannelChanged | Listener::Intent { .. } => false,
         })
     }
 }

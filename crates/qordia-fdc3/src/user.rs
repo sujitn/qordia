@@ -113,16 +113,8 @@ impl Agent {
         turn: &Turn<'_>,
         from: &InstanceId,
     ) -> AddEventListenerResponsePayload {
-        let uuid = turn.uuid();
-        let added = match self.connections.get_mut(from) {
-            Some(connection) => connection.add(uuid.clone(), Listener::ChannelChanged),
-            None => Err(ChannelError::CreationFailed),
-        };
-        match added {
-            Ok(()) => AddEventListenerSuccessResponsePayload {
-                listener_uuid: ListenerUuid(uuid),
-            }
-            .into(),
+        match self.add_listener(turn, from, Listener::ChannelChanged) {
+            Ok(listener_uuid) => AddEventListenerSuccessResponsePayload { listener_uuid }.into(),
             Err(error) => AddEventListenerErrorResponsePayload {
                 error: error.into(),
             }
@@ -135,9 +127,7 @@ impl Agent {
         from: &InstanceId,
         uuid: &ListenerUuid,
     ) -> AgentResponsePayload {
-        if let Some(connection) = self.connections.get_mut(from) {
-            connection.remove(&uuid.0, |l| matches!(l, Listener::ChannelChanged));
-        }
+        self.unsubscribe(from, uuid, |l| matches!(l, Listener::ChannelChanged));
         empty()
     }
 }
