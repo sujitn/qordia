@@ -20,15 +20,38 @@ use url::Url;
 const CHART: &str = "https://charts.acme.example";
 const NEWS: &str = "https://news.acme.example";
 
-/// `chart` may list and launch apps; `news` lists no permissions.
+const DEV: &str = "http://localhost:5173";
+const IPV6: &str = "http://[::1]:3000";
+
+/// `chart`, `dev` and `ipv6` may list and launch apps; `news` lists no permissions.
 fn manifest() -> qordia_manifest::Manifest {
+    let app = |id: &str, url: &str, permissions: &str| {
+        format!(
+            r#"{{"appId": "{id}", "title": "{id}", "type": "web", "details": {{"url": "{url}/"}}, "permissions": [{permissions}]}}"#
+        )
+    };
+    let launch = r#""apps.launch""#;
+    let apps = [
+        app("chart", CHART, launch),
+        app("news", NEWS, ""),
+        app("dev", DEV, launch),
+        app("ipv6", IPV6, launch),
+    ];
     let text = format!(
-        r#"{{"platform": {{"id": "acl", "name": "ACL"}}, "apps": [
-            {{"appId": "chart", "title": "Chart", "type": "web", "details": {{"url": "{CHART}/app"}}, "permissions": ["apps.launch"]}},
-            {{"appId": "news", "title": "News", "type": "web", "details": {{"url": "{NEWS}/"}}}}]}}"#
+        r#"{{"platform": {{"id": "acl", "name": "ACL"}}, "apps": [{}]}}"#,
+        apps.join(",")
     );
     let location = Url::parse("file:///desk/qordia.json").unwrap();
     qordia_manifest::parse(text.as_bytes(), &location).unwrap()
+}
+
+/// The shell's own pages, as Tauri serves them on this platform.
+fn local_page() -> &'static str {
+    if cfg!(windows) {
+        "http://tauri.localhost/index.html"
+    } else {
+        "tauri://localhost/index.html"
+    }
 }
 
 fn desk() -> App<MockRuntime> {
@@ -88,15 +111,20 @@ fn an_app_runs_the_commands_its_permissions_grant() {
     let chart = label("chart");
     let listed = invoke(&desk, &chart, CHART, LIST, json!({})).unwrap();
     assert_eq!(listed[0]["appId"], "chart");
-    assert_eq!(listed[1]["title"], "News");
+    assert_eq!(listed[1]["title"], "news");
     let launched = invoke(&desk, &chart, CHART, LAUNCH, json!({ "appId": "news" }));
     assert!(launched.unwrap().is_string());
+    // Origins with a port, including an IPv6 loopback, match exactly.
+    assert!(invoke(&desk, &label("dev"), &format!("{DEV}/x"), LIST, json!({})).is_ok());
+    assert!(invoke(&desk, &label("ipv6"), &format!("{IPV6}/x"), LIST, json!({})).is_ok());
+    // The built-in launcher, on its own local page.
+    assert!(invoke(&desk, LAUNCHER, local_page(), LIST, json!({})).is_ok());
 }
 
 #[test]
 fn every_other_call_is_denied() {
     let desk = desk();
-    let (chart, news) = (label("chart"), label("news"));
+    let (chart, news, dev) = (label("chart"), label("news"), label("dev"));
     let cases = [
         ("an app without the permission", news.as_str(), NEWS, LIST),
         ("an app without the permission", &news, NEWS, LAUNCH),
@@ -118,6 +146,24 @@ fn every_other_call_is_denied() {
             "the launcher's label on a remote page",
             LAUNCHER,
             CHART,
+            LIST,
+        ),
+        (
+            "another port on the same host",
+            &dev,
+            "http://localhost:5174/",
+            LIST,
+        ),
+        (
+            "the same host with no port",
+            &dev,
+            "http://localhost/",
+            LIST,
+        ),
+        (
+            "an app's window on a local page",
+            &chart,
+            local_page(),
             LIST,
         ),
     ];

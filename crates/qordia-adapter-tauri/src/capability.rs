@@ -2,6 +2,7 @@
 //! opens. Built field by field, because `CapabilityBuilder` panics on a bad identifier.
 
 use std::collections::BTreeSet;
+use std::str::FromStr;
 
 use qordia_permissions::{Access, Command, Origin};
 use tauri::ipc::RuntimeCapability;
@@ -9,6 +10,7 @@ use tauri::utils::acl::Identifier;
 use tauri::utils::acl::capability::{
     Capability, CapabilityFile, CapabilityRemote, PermissionEntry,
 };
+use tauri::utils::url::UrlPattern;
 use tauri::{Manager, Runtime};
 
 use crate::launcher::LAUNCHER;
@@ -61,7 +63,7 @@ fn capability(
     let (local, remote) = match origin {
         Origin::Local => (true, None),
         Origin::Remote(origin) => {
-            let urls = vec![format!("{origin}/*")];
+            let urls = vec![origin_pattern(identifier, origin)?];
             (false, Some(CapabilityRemote { urls }))
         }
     };
@@ -79,6 +81,38 @@ fn capability(
         permissions,
         platforms: None,
     }))
+}
+
+/// The URL pattern Tauri matches an app's pages with: its origin, any path. `URLPattern` syntax
+/// in the host (the colons of an IPv6 address) is escaped, and the pattern is parsed here
+/// with Tauri's own parser, which would otherwise panic on a pattern it cannot read.
+fn origin_pattern(identifier: &str, origin: &url::Origin) -> Result<String, AdapterError> {
+    let refuse = |reason: String| AdapterError::Grant {
+        key: identifier.to_owned(),
+        reason,
+    };
+    let url::Origin::Tuple(scheme, host, port) = origin else {
+        return Err(refuse("an opaque origin has no URL pattern".to_owned()));
+    };
+    let mut pattern = format!("{scheme}://");
+    for c in host.to_string().chars() {
+        if ":*?+(){}\\".contains(c) {
+            pattern.push('\\');
+        }
+        pattern.push(c);
+    }
+    let default_port = match scheme.as_str() {
+        "https" => 443,
+        "http" => 80,
+        _ => 0,
+    };
+    if *port != default_port {
+        pattern.push(':');
+        pattern.push_str(&port.to_string());
+    }
+    pattern.push_str("/*");
+    UrlPattern::from_str(&pattern).map_err(|error| refuse(format!("`{pattern}`: {error}")))?;
+    Ok(pattern)
 }
 
 /// `qordia:allow-<command>`, as the plugin's build script generates it.
@@ -100,7 +134,11 @@ mod tests {
     #[test]
     fn remote_apps_are_bound_to_their_origin_and_windows() {
         let key = AppKey::of(&AppId::parse("chart").unwrap()).unwrap();
-        let origin = Origin::Remote("https://charts.acme.example".to_owned());
+        let origin = Origin::Remote(
+            url::Url::parse("https://charts.acme.example/app")
+                .unwrap()
+                .origin(),
+        );
         let commands = BTreeSet::from(Command::ALL);
         let Granted(granted) =
             capability("app-chart", window_pattern(&key), &origin, &commands).unwrap();
@@ -116,6 +154,41 @@ mod tests {
             .map(|p| p.identifier().get().to_owned())
             .collect();
         assert_eq!(names, ["qordia:allow-list-apps", "qordia:allow-launch-app"]);
+    }
+
+    #[test]
+    fn origin_patterns_match_their_own_origin_only() {
+        let cases = [
+            (
+                "https://charts.acme.example/",
+                "https://charts.acme.example/*",
+                "https://charts.acme.example:8443/",
+            ),
+            (
+                "http://localhost:5173/",
+                "http://localhost:5173/*",
+                "http://localhost:5174/",
+            ),
+            (
+                "http://[::1]:3000/",
+                r"http://[\:\:1]:3000/*",
+                "http://[::2]:3000/",
+            ),
+        ];
+        for (page, expected, neighbour) in cases {
+            let page = url::Url::parse(page).unwrap();
+            let pattern = origin_pattern("app-x", &page.origin()).unwrap();
+            assert_eq!(pattern, expected);
+            let parsed = UrlPattern::from_str(&pattern).unwrap();
+            assert!(
+                parsed.test(&page.join("deep/page?x=1").unwrap()),
+                "{pattern}"
+            );
+            assert!(
+                !parsed.test(&url::Url::parse(neighbour).unwrap()),
+                "{pattern} vs {neighbour}"
+            );
+        }
     }
 
     #[test]

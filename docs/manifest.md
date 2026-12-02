@@ -38,7 +38,7 @@ A URL must be https, or http on `localhost`, `127.0.0.1` or `[::1]` for local de
 
 | Field | Required | What it is |
 |---|---|---|
-| `platform.id` | yes | The desk's id: lowercase letters, digits and hyphens, up to 63 characters. Each desk keeps its own data and storage under it. |
+| `platform.id` | yes | The desk's id: lowercase letters, digits and hyphens, starting and ending with a letter or digit. Each desk keeps its own data and storage under it. For a manifest loaded from a URL, the desk is named after this id and the manifest's origin, and the two together are at most 100 characters. |
 | `platform.name` | yes | Display name for the tray, the launcher and prompts. |
 | `platform.icon` | no | PNG icon for the tray and windows: a path relative to the manifest, or an https URL. |
 | `platform.startWorkspace` | no | The workspace to open at start-up. Without it, the launcher opens. |

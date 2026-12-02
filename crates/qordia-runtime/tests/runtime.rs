@@ -229,10 +229,8 @@ fn access_follows_each_apps_permissions() {
         (access[0].origin.clone(), access[0].commands.len()),
         (Origin::Local, 0)
     );
-    assert_eq!(
-        access[1].origin,
-        Origin::Remote("https://charts.example".to_owned())
-    );
+    let origin = Url::parse("https://charts.example").unwrap().origin();
+    assert_eq!(access[1].origin, Origin::Remote(origin));
     assert!(access[1].commands.contains(&Command::LaunchApp));
     assert_eq!(desk.runtime.manifest().platform().name, "Test Desk");
 }

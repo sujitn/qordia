@@ -58,8 +58,9 @@ pub fn launcher_commands() -> BTreeSet<Command> {
 pub enum Origin {
     /// The app's own bundle origin, which the runtime serves.
     Local,
-    /// Pages on this network origin only, such as `https://charts.acme.example`.
-    Remote(String),
+    /// Pages on this network origin only: scheme, host and port, such as
+    /// `https://charts.acme.example`.
+    Remote(url::Origin),
 }
 
 /// What one app may do over IPC: these commands, from its windows, on its origin.
@@ -79,7 +80,7 @@ pub struct Access {
 pub fn decide(app: &App) -> Access {
     let origin = match &app.source {
         AppSource::Bundle { .. } => Origin::Local,
-        AppSource::Remote(url) => Origin::Remote(url.origin().ascii_serialization()),
+        AppSource::Remote(url) => Origin::Remote(url.origin()),
     };
     let commands = app
         .permissions
@@ -122,14 +123,14 @@ mod tests {
             "https://charts.acme.example:8443/app/?x=1",
             r#""apps.launch""#,
         ));
-        let origin = "https://charts.acme.example:8443".to_owned();
+        let origin = Url::parse("https://charts.acme.example:8443")
+            .unwrap()
+            .origin();
         assert_eq!(access.origin, Origin::Remote(origin));
         assert_eq!(access.commands, BTreeSet::from(Command::ALL));
         let default_port = decide(&app("https://charts.acme.example/", ""));
-        assert_eq!(
-            default_port.origin,
-            Origin::Remote("https://charts.acme.example".to_owned())
-        );
+        let origin = Url::parse("https://charts.acme.example").unwrap().origin();
+        assert_eq!(default_port.origin, Origin::Remote(origin));
     }
 
     #[test]
