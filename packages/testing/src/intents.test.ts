@@ -24,4 +24,33 @@ describe('intents', () => {
     expect(byContext.map((appIntent) => appIntent.intent.name)).toEqual(['ViewChart']);
     await expect(blotter.findIntent('ViewNews')).rejects.toThrow('NoAppsFound');
   });
+
+  it('raises an intent at the one app that handles it, and returns its result', async () => {
+    const desk = await createDesk(manifest, {
+      onLaunch: async (_appId, fdc3) => {
+        await fdc3.addIntentListener('ViewChart', (context) =>
+          Promise.resolve({ ...context, name: 'Apple' }),
+        );
+      },
+    });
+    const blotter = await desk.connect('blotter');
+
+    const resolution = await blotter.raiseIntent('ViewChart', instrument('AAPL'));
+
+    expect(resolution.source.appId).toBe('chart');
+    expect(await resolution.getResult()).toEqual({ ...instrument('AAPL'), name: 'Apple' });
+  });
+
+  it('asks the resolver when several instances handle an intent', async () => {
+    const desk = await createDesk(manifest);
+    const blotter = await desk.connect('blotter');
+    for (const chart of [await desk.connect('chart'), await desk.connect('chart')]) {
+      await chart.addIntentListener('ViewChart', () => undefined);
+    }
+
+    // The test desk's resolver cancels every choice.
+    await expect(blotter.raiseIntent('ViewChart', instrument('AAPL'))).rejects.toThrow(
+      'UserCancelledResolution',
+    );
+  });
 });

@@ -123,6 +123,41 @@ keeps no resolver state, and the time a user spends choosing never counts agains
 timeout. The resolver shows only apps from the manifest, with their manifest titles, whatever
 options the app passes.
 
+Where a raised intent goes is decided apart from acting on it, so the rules are tested as a
+property: a raise at no app goes where `findIntent` says it can, and a raise at an app never
+reaches another.
+
+- At no app: the options are those `findIntent` gives for the intent and context. None gives
+  `NoAppsFound`. When all are one app's, the intent goes to its one running instance, or to a
+  new one when none runs; otherwise the app gets the options. `raiseIntentForContext` does the
+  same over every intent the manifest declares for the context, in manifest order, and offers
+  `appIntents` when more than one intent has options. As with `findIntentsByContext`, an intent
+  only listened for at run time declares no context types, so it is not offered.
+- At `{appId}`: an app the manifest lacks gives `TargetAppUnavailable`. One that declares the
+  intent for the context gets a new instance, as the reference agent does; otherwise
+  `NoAppsFound`. For `raiseIntentForContext` it is the first intent the app declares for the
+  context.
+- At `{appId, instanceId}`: after the app check, an instance not connected as that app gives
+  `TargetInstanceUnavailable`. It gets the intent when it listens for it, and otherwise once it
+  does, when its app declares the intent for the context; otherwise `NoAppsFound`.
+- A malformed context gives `MalformedContext` before any of these.
+
+The handler gets an `intentEvent`, then the raiser its `intentResolution`. A raise waiting on a
+handler shares `Limit::PendingDeliveries`, the 30 s wait and its launch rules with `open`, and
+fails with `IntentDeliveryFailed`. The handler then owes the raiser a result, kept by the
+event's UUID, which the agent picks, since apps pick request UUIDs. Only that handler can give
+it; anyone else's is acknowledged and dropped. A private channel in the result admits the raiser
+when the handler is a member. The result fails with `NoResultReturned` when the handler's page
+goes (a close or a reload) or after 10 min; FDC3 sets no limit, and conformance needs more than
+a minute. Nothing is owed to a raiser that has gone.
+
+When the app that asked for an `open` or a raise goes (a close or a reload) before it is
+answered, what it asked for still happens: the opened app gets its context, and the handler its
+intent. Nothing answers the app, so a page that reloads never gets answers meant for the one
+before it, and no result is owed. At most `Limit::PendingResults` results
+are owed at once; a raise past that fails with `IntentDeliveryFailed`. The agent sends no
+heartbeats, and ignores acknowledgements.
+
 ### Identity and lifecycle
 
 - An instance's identity is the label of the calling window (`app:<key>:<instance>`), looked up

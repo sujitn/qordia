@@ -20,6 +20,23 @@ pub(crate) fn instrument(ticker: &str) -> Value {
     json!({ "type": INSTRUMENT, "id": { "ticker": ticker } })
 }
 
+/// The apps an `AppIntent` lists: each app id, with `/` and the instance id for an instance.
+pub(crate) fn apps(app_intent: &Value) -> Vec<String> {
+    let app = |app: &Value| {
+        let id = app["appId"].as_str().unwrap();
+        match app["instanceId"].as_str() {
+            Some(instance) => format!("{id}/{instance}"),
+            None => id.to_owned(),
+        }
+    };
+    app_intent["apps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(app)
+        .collect()
+}
+
 /// A message the agent sent: the instance it went to, and the message as JSON.
 pub(crate) type Sent = (String, Value);
 
@@ -88,10 +105,42 @@ impl Desk {
         from: &InstanceId,
         payload: &Value,
     ) -> (Vec<Sent>, Option<Launch>) {
-        let json = request("openRequest", payload).to_string();
+        self.post_launching(from, "openRequest", payload)
+    }
+
+    /// Sends a request, and returns what the agent sent and the instance it launched.
+    pub(crate) fn post_launching(
+        &mut self,
+        from: &InstanceId,
+        kind: &str,
+        payload: &Value,
+    ) -> (Vec<Sent>, Option<Launch>) {
+        let json = request(kind, payload).to_string();
         let outbox = self.send(from, &json).unwrap();
         assert!(outbox.launches().len() <= 1);
         (sent(&outbox), outbox.launches().first().cloned())
+    }
+
+    /// Raises `intent`, or with `None` raises for the context, with `context` at `target` (none
+    /// when null). Returns what the agent sent and the instance it launched.
+    pub(crate) fn raise(
+        &mut self,
+        from: &InstanceId,
+        intent: Option<&str>,
+        context: &Value,
+        target: &Value,
+    ) -> (Vec<Sent>, Option<Launch>) {
+        let mut payload = json!({ "context": context });
+        if !target.is_null() {
+            payload["app"] = target.clone();
+        }
+        let kind = if let Some(intent) = intent {
+            payload["intent"] = json!(intent);
+            "raiseIntentRequest"
+        } else {
+            "raiseIntentForContextRequest"
+        };
+        self.post_launching(from, kind, &payload)
     }
 
     /// Closes `instance`, returning what the agent sent the others.

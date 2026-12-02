@@ -4,26 +4,9 @@ use proptest::prelude::*;
 use qordia_core::{InstanceId, Limit};
 use serde_json::{Value, json};
 
-use crate::support::{Desk, INSTRUMENT, instrument};
+use crate::support::{Desk, INSTRUMENT, apps, instrument};
 
 const PORTFOLIO: &str = "fdc3.portfolio";
-
-/// The apps an `AppIntent` lists: each app id, with `/` and the instance id for an instance.
-fn apps(app_intent: &Value) -> Vec<String> {
-    let app = |app: &Value| {
-        let id = app["appId"].as_str().unwrap();
-        match app["instanceId"].as_str() {
-            Some(instance) => format!("{id}/{instance}"),
-            None => id.to_owned(),
-        }
-    };
-    app_intent["apps"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(app)
-        .collect()
-}
 
 /// The apps `findIntent` lists for `payload`.
 fn find(desk: &mut Desk, from: &InstanceId, payload: &Value) -> Vec<String> {

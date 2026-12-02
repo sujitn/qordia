@@ -104,7 +104,9 @@ impl Agent {
         payload: FindIntentsByContextRequestPayload,
     ) -> FindIntentsByContextResponsePayload {
         let found = context_type(payload.context).and_then(|context_type| {
-            let app_intents = self.intents_for(&context_type, payload.result_type.as_deref());
+            let result_type = payload.result_type.as_deref();
+            let intents = self.declared_for(&context_type, result_type);
+            let app_intents = self.app_intents(&intents, &context_type, result_type);
             let found = !app_intents.is_empty();
             found
                 .then_some(app_intents)
@@ -119,22 +121,35 @@ impl Agent {
         }
     }
 
-    fn intents_for(&self, context_type: &str, result_type: Option<&str>) -> Vec<AppIntent> {
+    /// The apps that handle each of `intents` for `context_type` and `result_type`, for each
+    /// intent any app handles, in order.
+    pub(crate) fn app_intents(
+        &self,
+        intents: &[&str],
+        context_type: &str,
+        result_type: Option<&str>,
+    ) -> Vec<AppIntent> {
+        let wanted = |intent| Wanted::for_context(intent, context_type, result_type);
+        let found = intents
+            .iter()
+            .filter_map(|intent| self.app_intent(wanted(intent)));
+        found.collect()
+    }
+
+    /// The intents the manifest's apps declare for `context_type` with `result_type` (any
+    /// result when `None`), once each, in manifest order.
+    pub(crate) fn declared_for(&self, context_type: &str, result_type: Option<&str>) -> Vec<&str> {
         let mut seen = BTreeSet::new();
         let apps = self.directory.apps().iter();
         let declared = apps.flat_map(|app| app.intents.keys().map(move |intent| (app, intent)));
-        let mut app_intents = Vec::new();
+        let mut intents = Vec::new();
         for (listing, intent) in declared {
-            let wanted = Wanted {
-                intent,
-                context_type: Some(context_type),
-                result_type,
-            };
+            let wanted = Wanted::for_context(intent, context_type, result_type);
             if listing.handler(wanted).is_some() && seen.insert(intent) {
-                app_intents.extend(self.app_intent(wanted));
+                intents.push(intent.as_str());
             }
         }
-        app_intents
+        intents
     }
 
     /// The apps that handle `wanted`: those of the manifest that declare it, in its order,

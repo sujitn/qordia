@@ -68,7 +68,20 @@ pub(crate) struct Wanted<'a> {
     pub(crate) result_type: Option<&'a str>,
 }
 
-impl Wanted<'_> {
+impl<'a> Wanted<'a> {
+    /// `intent` for a context of `context_type`, giving `result_type` when there is one.
+    pub(crate) fn for_context(
+        intent: &'a str,
+        context_type: &'a str,
+        result_type: Option<&'a str>,
+    ) -> Self {
+        Self {
+            intent,
+            context_type: Some(context_type),
+            result_type,
+        }
+    }
+
     /// Whether `handler`, declared for the intent, takes the context type and gives the result
     /// type wanted.
     fn matches(self, handler: &IntentHandler) -> bool {

@@ -15,7 +15,9 @@ Agent Communication Protocol over any transport.
 no shell: `createDesk(manifest)` takes a desk manifest, and `desk.connect(appId)` returns that
 app's connected `DesktopAgent`. The agent answers `getInfo`, event listeners, every channel
 call (user, app and private channels), the app calls (`open`, `findInstances`,
-`getAppMetadata`), intent listeners, `findIntent` and `findIntentsByContext`; raising intents
-follows. `createDesk(manifest, { onLaunch })` hands the test each
+`getAppMetadata`) and every intent call (`addIntentListener`, `findIntent`,
+`findIntentsByContext`, `raiseIntent`, `raiseIntentForContext` and their results). The test
+desk's resolver cancels every choice, so a raise that needs one rejects with
+`UserCancelledResolution`. `createDesk(manifest, { onLaunch })` hands the test each
 app instance the agent starts, already connected, so it can add the listeners the real app
 would.

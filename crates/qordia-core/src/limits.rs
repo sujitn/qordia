@@ -66,11 +66,13 @@ pub enum Limit {
     /// Most answers the agent owes at once while an app starts or begins to listen, such as
     /// for `open`.
     PendingDeliveries,
+    /// Most intent results the agent waits on at once, for apps that raised intents.
+    PendingResults,
 }
 
 impl Limit {
     /// Every limit, so tests can hit each one.
-    pub const ALL: [Self; 28] = [
+    pub const ALL: [Self; 29] = [
         Self::ContextPayloadBytes,
         Self::ListenersPerChannel,
         Self::WindowsPerApp,
@@ -99,6 +101,7 @@ impl Limit {
         Self::IntentsPerApp,
         Self::ContextTypesPerIntent,
         Self::PendingDeliveries,
+        Self::PendingResults,
     ];
 
     /// The largest allowed value.
@@ -115,7 +118,8 @@ impl Limit {
             | Self::ListenersPerInstance
             | Self::IdLength
             | Self::Apps
-            | Self::Windows => 256,
+            | Self::Windows
+            | Self::PendingResults => 256,
             Self::Modules
             | Self::Workspaces
             | Self::AppChannels
@@ -165,6 +169,7 @@ impl Limit {
             Self::IntentsPerApp => "intents_per_app",
             Self::ContextTypesPerIntent => "context_types_per_intent",
             Self::PendingDeliveries => "pending_deliveries",
+            Self::PendingResults => "pending_results",
         }
     }
 

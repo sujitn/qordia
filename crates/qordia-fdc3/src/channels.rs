@@ -129,6 +129,14 @@ impl Channels {
         member.map(|(id, _)| id.clone()).collect()
     }
 
+    /// Makes `instance` a member of the private channel `id`, as an intent result that hands
+    /// the channel over does.
+    pub(crate) fn admit(&mut self, id: &str, instance: InstanceId) {
+        if let Some(Kind::Private(members)) = self.channels.get_mut(id).map(|c| &mut c.kind) {
+            members.insert(instance);
+        }
+    }
+
     /// Takes `instance` out of the private channel `id`, and removes the channel once it has
     /// no members left.
     pub(crate) fn leave(&mut self, id: &str, instance: &InstanceId) {

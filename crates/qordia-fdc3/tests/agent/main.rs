@@ -6,5 +6,7 @@ mod channels;
 mod connections;
 mod intents;
 mod private;
+mod raise;
+mod resolving;
 mod routing;
 mod support;

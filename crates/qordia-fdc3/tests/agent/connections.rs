@@ -174,3 +174,12 @@ fn an_outbox_is_delivered_in_order() {
     assert_eq!(sent[0].0, "b1");
     assert_eq!(sent[0].1["type"], "getInfoResponse");
 }
+
+#[test]
+fn heartbeat_acknowledgements_need_nothing() {
+    let mut desk = Desk::new();
+    let blotter = desk.connect("b1", "blotter");
+    let heartbeat = json!({ "heartbeatEventUuid": "h1" });
+    let sent = desk.post(&blotter, "heartbeatAcknowledgementRequest", &heartbeat);
+    assert_eq!(sent, []);
+}

@@ -3,7 +3,7 @@
 
 use std::ops::ControlFlow::{self, Break, Continue};
 
-use qordia_core::{InstanceId, Limit};
+use qordia_core::InstanceId;
 use qordia_types::fdc3::{
     AgentResponse, AppIdentifier, AppMetadata, AppRequest, AppRequestMeta,
     FindInstancesResponsePayload, FindInstancesSuccessResponsePayload,
@@ -15,7 +15,7 @@ use qordia_types::fdc3::{
 
 use crate::agent::Agent;
 use crate::channel;
-use crate::waiting::Waiting;
+use crate::waiting::{Asker, Awaits};
 use crate::wire::Turn;
 
 impl Agent {
@@ -74,13 +74,8 @@ impl Agent {
             let listing = found.ok_or(ResolveError::TargetAppUnavailable)?;
             return Ok(listing.metadata.clone());
         };
-        let instance = InstanceId::parse(instance).ok();
-        let connection = instance.and_then(|id| self.connections.get(&id));
-        let metadata = connection.map(|c| &c.metadata);
-        let metadata = metadata.filter(|m| m.app_id == app.app_id);
-        metadata
-            .cloned()
-            .ok_or(ResolveError::TargetInstanceUnavailable)
+        let (_, connection) = self.instance_of(instance, &app.app_id)?;
+        Ok(connection.metadata.clone())
     }
 
     /// `open`: launches a new instance of the app. It is answered once the instance connects
@@ -97,19 +92,17 @@ impl Agent {
         let context = payload.context.map(channel::check).transpose();
         let context = context.map_err(|_| OpenError::MalformedContext)?;
         let origin = self.identify(from).ok_or(OpenError::ErrorOnLaunch)?;
-        let pending = Limit::PendingDeliveries.check(self.waiting.len() + 1);
-        let room = pending.and(Limit::Windows.check(self.instances_held() + 1));
-        room.map_err(|_| OpenError::ErrorOnLaunch)?;
+        if !self.room_to_wait(true) {
+            return Err(OpenError::ErrorOnLaunch);
+        }
         let instance = turn.launch(app.clone());
-        self.waiting.push(Waiting {
-            started: turn.now(),
+        let asker = Asker {
             from: from.clone(),
             request: request.clone(),
             origin,
-            instance,
-            app,
-            context,
-        });
+            gone: false,
+        };
+        self.wait(turn, asker, instance, app, Awaits::Open(context));
         Ok(())
     }
 }

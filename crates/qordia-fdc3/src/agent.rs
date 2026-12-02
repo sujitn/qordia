@@ -15,6 +15,7 @@ use crate::apps;
 use crate::channels::Channels;
 use crate::connection::{Connection, Listener};
 use crate::directory::{self, Directory};
+use crate::results::Owed;
 use crate::waiting::Waiting;
 use crate::wire::{self, Turn};
 
@@ -164,8 +165,10 @@ pub struct Agent {
     pub(crate) directory: Directory,
     pub(crate) connections: BTreeMap<InstanceId, Connection>,
     pub(crate) channels: Channels,
-    /// Opens waiting for the instances they launched, in the order they were asked for.
+    /// Answers waiting on instances, in the order they were asked for.
     pub(crate) waiting: Vec<Waiting>,
+    /// Intent results owed, by the event UUID of the intent they answer.
+    pub(crate) results: BTreeMap<String, Owed>,
 }
 
 impl Agent {
@@ -177,6 +180,7 @@ impl Agent {
             connections: BTreeMap::new(),
             channels: Channels::new(),
             waiting: Vec::new(),
+            results: BTreeMap::new(),
         }
     }
 
@@ -202,6 +206,7 @@ impl Agent {
             Input::Tick => {}
         }
         self.settle(&mut turn);
+        self.settle_results(&mut turn);
         Ok(turn.into_outbox())
     }
 
@@ -233,6 +238,8 @@ impl Agent {
             self.leave_private(turn, instance, &id);
         }
         self.connections.remove(instance);
+        self.forget_results(turn, instance);
+        self.forget_asks(instance);
     }
 
     fn receive(
@@ -249,6 +256,8 @@ impl Agent {
                 meta: self.reply(turn, from, &meta),
                 payload: apps::info(&caller.metadata),
             }),
+            // The agent sends no heartbeats, so an acknowledgement needs nothing.
+            AppRequest::HeartbeatAcknowledgementRequest { .. } => None,
             request => match self.answer(turn, from, request) {
                 ControlFlow::Break(response) => response,
                 // Until the agent handles every request.
@@ -272,6 +281,7 @@ impl Agent {
         request: AppRequest,
     ) -> ControlFlow<Option<AgentResponse>, AppRequest> {
         let request = self.apps_request(turn, from, request)?;
+        let request = self.raise_request(turn, from, request)?;
         let request = self.context_request(turn, from, request).map_break(Some)?;
         let request = self.user_request(turn, from, request).map_break(Some)?;
         let request = self.intent_request(turn, from, request).map_break(Some)?;
@@ -286,6 +296,21 @@ impl Agent {
         request: &AppRequestMeta,
     ) -> AgentResponseMeta {
         turn.reply_meta(request, self.identify(from))
+    }
+
+    /// Sends `to` the response to its `request`, made from the response's metadata, unless `to`
+    /// is gone, as it can be by the time a later turn answers.
+    pub(crate) fn answer_later(
+        &self,
+        turn: &mut Turn<'_>,
+        to: &InstanceId,
+        request: &AppRequestMeta,
+        response: impl FnOnce(AgentResponseMeta) -> AgentResponse,
+    ) {
+        if self.connections.contains_key(to) {
+            let meta = self.reply(turn, to, request);
+            turn.send_response(to, response(meta));
+        }
     }
 
     /// Adds `listener` to `from`, and gives its new UUID.
