@@ -11,9 +11,13 @@ manifest, storage, HTTP).
 - A schema may not `$ref` another schema yet: each one is generated on its own, so a shared
   definition would be emitted twice. Codegen gains shared definitions with the first schema
   that needs one (the IPC schemas in M2).
+- Avoid `pattern`, `default`, `minimum`/`maximum` and `uniqueItems`. typify turns `pattern` and
+  `default` into code with a global lazy regex or an `unwrap`, and does not enforce number ranges
+  or uniqueness. Check those rules in the crate that owns the concept, with a fix in the message.
 - Version in the file name (`error.v1.json`). A breaking change is a new file, plus a migration
   where data is stored.
 
 | Schema | Generates | Since |
 |---|---|---|
 | `error.v1.json` | `PlatformError`, `ErrorCode`: the one public error model | M0 |
+| `platform-manifest.v1.json` | `PlatformManifest`: a desk's branding, apps (FDC3 AppD v2 records plus `window`, `permissions`, `auth`), workspaces, modules, sign-in and state service | M1 |
