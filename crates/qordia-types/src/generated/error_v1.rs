@@ -83,57 +83,8 @@ pub struct PlatformError {
     ///Optional structured context, such as the JSON path of an invalid field.
     #[serde(default, skip_serializing_if = "::serde_json::Map::is_empty")]
     pub details: ::serde_json::Map<::std::string::String, ::serde_json::Value>,
-    ///Human-readable explanation. Never contains secrets or tokens.
-    pub message: PlatformErrorMessage,
-}
-///Human-readable explanation. Never contains secrets or tokens.
-#[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-#[serde(transparent)]
-pub struct PlatformErrorMessage(::std::string::String);
-impl ::std::ops::Deref for PlatformErrorMessage {
-    type Target = ::std::string::String;
-    fn deref(&self) -> &::std::string::String {
-        &self.0
-    }
-}
-impl ::std::convert::From<PlatformErrorMessage> for ::std::string::String {
-    fn from(value: PlatformErrorMessage) -> Self {
-        value.0
-    }
-}
-impl ::std::str::FromStr for PlatformErrorMessage {
-    type Err = self::error::ConversionError;
-    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
-        ::std::convert::TryFrom::try_from(value)
-    }
-}
-impl ::std::convert::TryFrom<&str> for PlatformErrorMessage {
-    type Error = self::error::ConversionError;
-    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
-        if value.chars().count() > 1024usize {
-            return Err("longer than 1024 characters".into());
-        }
-        Ok(Self(value.to_string()))
-    }
-}
-impl ::std::convert::TryFrom<::std::string::String> for PlatformErrorMessage {
-    type Error = self::error::ConversionError;
-    fn try_from(
-        value: ::std::string::String,
-    ) -> ::std::result::Result<Self, self::error::ConversionError> {
-        ::std::convert::TryFrom::try_from(value.as_str())
-    }
-}
-impl<'de> ::serde::Deserialize<'de> for PlatformErrorMessage {
-    fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
-    where
-        D: ::serde::Deserializer<'de>,
-    {
-        ::std::convert::TryFrom::try_from(::std::string::String::deserialize(deserializer)?)
-            .map_err(|e: self::error::ConversionError| {
-                <D::Error as ::serde::de::Error>::custom(e.to_string())
-            })
-    }
+    ///Human-readable explanation, at most 1024 characters (longer ones are cut). Never contains secrets or tokens.
+    pub message: ::std::string::String,
 }
 /// Error types.
 pub mod error {

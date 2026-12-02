@@ -38,11 +38,17 @@ pub enum Limit {
     Redirects,
     /// Longest desk id (`platform.id`, plus the origin of a manifest from the network).
     DeskIdLength,
+    /// Largest file a static app bundle serves, in bytes (32 MiB).
+    BundleFileBytes,
+    /// Largest desk icon, in bytes (1 MiB).
+    IconBytes,
+    /// Longest error message that crosses a boundary, in characters.
+    ErrorMessageChars,
 }
 
 impl Limit {
     /// Every limit, so tests can hit each one.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 18] = [
         Self::ContextPayloadBytes,
         Self::ListenersPerChannel,
         Self::WindowsPerApp,
@@ -58,17 +64,21 @@ impl Limit {
         Self::ManifestIssues,
         Self::Redirects,
         Self::DeskIdLength,
+        Self::BundleFileBytes,
+        Self::IconBytes,
+        Self::ErrorMessageChars,
     ];
 
     /// The largest allowed value.
     #[must_use]
     pub const fn max(self) -> usize {
         match self {
-            Self::ContextPayloadBytes | Self::ManifestBytes => 1024 * 1024,
+            Self::ContextPayloadBytes | Self::ManifestBytes | Self::IconBytes => 1024 * 1024,
+            Self::BundleFileBytes => 32 * 1024 * 1024,
             Self::ListenersPerChannel | Self::IdLength | Self::Apps | Self::Windows => 256,
             Self::WindowsPerApp => 32,
             Self::Modules | Self::Workspaces => 64,
-            Self::QueueDepth | Self::BundlePathBytes => 1024,
+            Self::QueueDepth | Self::BundlePathBytes | Self::ErrorMessageChars => 1024,
             Self::AppKeyLength => 59,
             Self::ManifestIssues => 20,
             Self::Redirects => 5,
@@ -95,6 +105,9 @@ impl Limit {
             Self::ManifestIssues => "manifest_issues",
             Self::Redirects => "redirects",
             Self::DeskIdLength => "desk_id_length",
+            Self::BundleFileBytes => "bundle_file_bytes",
+            Self::IconBytes => "icon_bytes",
+            Self::ErrorMessageChars => "error_message_chars",
         }
     }
 

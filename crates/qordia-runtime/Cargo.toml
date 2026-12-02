@@ -12,7 +12,9 @@ publish.workspace = true
 qordia-core = { workspace = true }
 qordia-manifest = { workspace = true }
 qordia-permissions = { workspace = true }
+qordia-types = { workspace = true }
 qordia-windows = { workspace = true }
+serde_json = { workspace = true }
 thiserror = { workspace = true }
 url = { workspace = true }
 

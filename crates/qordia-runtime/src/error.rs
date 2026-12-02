@@ -1,6 +1,9 @@
 //! The runtime's one error type.
 
-use qordia_core::{AppId, Classify, ErrorCode};
+use core::fmt::Display;
+
+use qordia_core::{AppId, Classify, ErrorCode, Limit};
+use qordia_types::PlatformError;
 use qordia_windows::{HostError, WindowError};
 
 /// Why a runtime command failed.
@@ -25,5 +28,66 @@ impl Classify for RuntimeError {
             Self::Window(error) => error.code(),
             Self::Host(_) => ErrorCode::Unavailable,
         }
+    }
+}
+
+/// The public form of any classified error: its code, and its message cut to
+/// [`Limit::ErrorMessageChars`] characters. Every error that crosses a boundary goes
+/// through here.
+pub fn to_platform_error(error: &(impl Classify + Display)) -> PlatformError {
+    let max = Limit::ErrorMessageChars.max();
+    PlatformError {
+        code: error.code(),
+        message: error.to_string().chars().take(max).collect(),
+        details: serde_json::Map::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An error whose message is `len` characters long.
+    struct Long(usize);
+
+    impl Display for Long {
+        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            f.write_str(&"é".repeat(self.0))
+        }
+    }
+
+    impl Classify for Long {
+        fn code(&self) -> ErrorCode {
+            ErrorCode::Internal
+        }
+    }
+
+    #[test]
+    fn errors_keep_their_code_and_message() {
+        let error = RuntimeError::UnknownApp(AppId::parse("chart").unwrap());
+        let public = to_platform_error(&error);
+        assert_eq!(public.code, ErrorCode::NotFound);
+        assert_eq!(public.message, "the manifest has no app `chart`");
+    }
+
+    #[test]
+    fn the_schema_documents_the_same_limit() {
+        let schema = include_str!("../../../schemas/error.v1.json");
+        let documented = format!("at most {} characters", Limit::ErrorMessageChars.max());
+        assert!(
+            schema.contains(&documented),
+            "schemas/error.v1.json must say {documented:?}"
+        );
+    }
+
+    #[test]
+    fn messages_are_cut_at_the_character_limit() {
+        let max = Limit::ErrorMessageChars.max();
+        assert_eq!(to_platform_error(&Long(max)).message.chars().count(), max);
+        let cut = to_platform_error(&Long(max + 1));
+        assert_eq!(
+            (cut.code, cut.message.chars().count()),
+            (ErrorCode::Internal, max)
+        );
     }
 }

@@ -46,6 +46,13 @@ pub const fn commands(permission: Permission) -> &'static [Command] {
     }
 }
 
+/// The commands the built-in launcher page gets: it lists the desk's apps and launches them,
+/// as `apps.launch` allows. Until M6 the launcher is part of the runtime, not an app.
+#[must_use]
+pub fn launcher_commands() -> BTreeSet<Command> {
+    commands(Permission::AppsLaunch).iter().copied().collect()
+}
+
 /// Where an app's commands may be called from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Origin {
@@ -123,6 +130,12 @@ mod tests {
             default_port.origin,
             Origin::Remote("https://charts.acme.example".to_owned())
         );
+    }
+
+    #[test]
+    fn the_launcher_lists_and_launches_apps() {
+        let expected = BTreeSet::from([Command::ListApps, Command::LaunchApp]);
+        assert_eq!(launcher_commands(), expected);
     }
 
     #[test]

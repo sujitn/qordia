@@ -13,7 +13,7 @@ use qordia_core::{AppId, Limit};
 use qordia_permissions::{Command, Origin};
 use qordia_runtime::{
     Event, EventSink, Fetch, FetchError, Fetched, LoadError, ManifestSource, Ports, Runtime,
-    RuntimeError, load_manifest,
+    RuntimeError, load_bytes, load_manifest,
 };
 use qordia_windows::fakes::{FakeWindowHost, Request};
 use qordia_windows::{Content, HostError, HostEvent, Size, WindowError};
@@ -279,6 +279,22 @@ fn a_fetched_manifest_resolves_against_its_final_url() {
     let error = now(load_manifest(&source, &binary)).unwrap_err();
     assert!(
         error.to_string().contains("the manifest is not UTF-8 text"),
+        "{error}"
+    );
+}
+
+#[test]
+fn bytes_past_the_cap_are_refused() {
+    let url = Url::from_file_path(fixture_path("qordia.json")).unwrap();
+    let size = std::fs::metadata(fixture_path("qordia.json"))
+        .unwrap()
+        .len();
+    let size = usize::try_from(size).unwrap();
+    let at_cap = now(load_bytes(&url, size, &no_fetch())).unwrap();
+    assert_eq!(at_cap.body.len(), size);
+    let error = now(load_bytes(&url, size - 1, &no_fetch())).unwrap_err();
+    assert!(
+        matches!(error, LoadError::TooLarge { max, .. } if max == size - 1),
         "{error}"
     );
 }

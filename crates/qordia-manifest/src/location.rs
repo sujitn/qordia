@@ -65,6 +65,11 @@ impl Base {
         }
     }
 
+    /// Where the manifest was loaded from.
+    pub(crate) const fn url(&self) -> &Url {
+        &self.url
+    }
+
     /// A stable name for the desk: its `platform.id`, plus the origin for a manifest from
     /// the network, so a manifest from another site cannot take over a desk's data.
     ///

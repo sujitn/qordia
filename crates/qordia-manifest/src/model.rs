@@ -20,6 +20,7 @@ pub type WorkspaceId = Id<WorkspaceKind>;
 /// workspace names only apps in the manifest.
 #[derive(Debug)]
 pub struct Manifest {
+    pub(crate) location: Url,
     pub(crate) desk_id: String,
     pub(crate) platform: Platform,
     pub(crate) apps: Vec<App>,
@@ -28,6 +29,12 @@ pub struct Manifest {
 }
 
 impl Manifest {
+    /// Where the manifest was loaded from, after any redirects.
+    #[must_use]
+    pub fn location(&self) -> &Url {
+        &self.location
+    }
+
     /// A stable name for this desk: `platform.id`, plus the host when the manifest came from
     /// the network. The runtime keys each desk's data and single-instance lock on it.
     #[must_use]

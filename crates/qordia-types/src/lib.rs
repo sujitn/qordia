@@ -6,5 +6,5 @@
 
 pub mod generated;
 
-pub use generated::error_v1::{ErrorCode, PlatformError, PlatformErrorMessage};
+pub use generated::error_v1::{ErrorCode, PlatformError};
 pub use generated::platform_manifest_v1 as manifest_v1;

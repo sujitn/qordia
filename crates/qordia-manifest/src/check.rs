@@ -38,6 +38,7 @@ pub(crate) fn check(
     );
     let desk_id = desk_id(base, &platform.id, &mut issues);
     issues.finish(Manifest {
+        location: base.url().clone(),
         desk_id,
         platform,
         apps,

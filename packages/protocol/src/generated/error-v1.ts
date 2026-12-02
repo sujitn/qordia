@@ -19,7 +19,7 @@ export type ErrorCode =
 export interface PlatformError {
   code: ErrorCode;
   /**
-   * Human-readable explanation. Never contains secrets or tokens.
+   * Human-readable explanation, at most 1024 characters (longer ones are cut). Never contains secrets or tokens.
    */
   message: string;
   /**
