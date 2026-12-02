@@ -50,10 +50,14 @@ build script needs it at compile time.
 
 `@qordia/sdk-fdc3` builds `DesktopAgentProxy` from `@finos/fdc3-agent-proxy` over a Qordia
 `Messaging`, whose transport is `@qordia/protocol`. The client half is FINOS's code; Qordia
-writes the transport. The preload sets `window.fdc3` at once, joins the agent once the page's DOM has
-loaded, then fires `fdc3Ready`. The agent answers `fdc3.open` when the opened app joins, so by
-then the app has run its scripts; joining any earlier let an opener message the new app before
-it had added its listeners (see docs/conformance.md).
+writes the transport. The preload sets `window.fdc3` at once, joins the agent at the page's
+`DOMContentLoaded`, then fires `fdc3Ready`. The agent answers `fdc3.open` when the opened app
+joins. By then the page's blocking, deferred and module scripts have run, and the calls they
+made wait right behind the join, so their listeners are in place before the opener can message
+the app. Joining any earlier let an opener message the new app before it had added its
+listeners (see docs/conformance.md). An app that adds listeners later, from an async script
+or code it loads afterwards, can still miss a message sent the moment it opens, as in any
+desktop agent.
 
 The preload is one script. `cargo xtask codegen` builds it and commits it under the Tauri
 adapter's `src/generated/`, and the adapter embeds it, so building the runtime needs no Node.

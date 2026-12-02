@@ -49,7 +49,7 @@ The first full run failed four tests. A mock app opened with `fdc3.open` missed 
 sent just after its opener heard it had opened, because it had not yet added its listeners.
 Its window stayed open, and three later `findIntent` tests counted it. The preload had joined
 the desktop agent before the app's scripts ran; it now joins once the page's DOM has loaded, as
-ADR 0003 explains. Every run since has passed.
+ADR 0003 explains. The three full runs since, on one machine, have all passed.
 
 One finding is left for the resolver module in M6: when two windows of the same app handle an
 intent, the resolver lists both under the same name, so the user cannot tell them apart.
