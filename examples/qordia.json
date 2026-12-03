@@ -19,8 +19,9 @@
       "appId": "chart",
       "title": "Chart",
       "type": "web",
-      "description": "A price chart, from a static bundle with no web server.",
-      "details": { "url": "chart/index.html" },
+      "description": "A price chart in React, on the Qordia SDK.",
+      "details": { "url": "chart/dist/index.html" },
+      "permissions": ["apps.launch"],
       "window": { "width": 640, "height": 420 },
       "interop": {
         "intents": {

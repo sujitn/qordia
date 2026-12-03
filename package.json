@@ -10,7 +10,7 @@
   },
   "scripts": {
     "build": "pnpm -r --if-present run build",
-    "dev": "pnpm --filter @qordia/shell run dev",
+    "dev": "pnpm --filter @qordia/example-chart run build && pnpm --filter @qordia/shell run dev",
     "lint": "tsc -p tsconfig.json && pnpm -r --if-present run typecheck && eslint . && prettier --check .",
     "format": "prettier --write .",
     "test": "vitest run --coverage",

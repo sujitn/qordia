@@ -315,15 +315,15 @@ Do milestone M2. First list every FDC3 2.2 API method and how each maps to an IP
 Tasks:
 - `windows`: open, close, move, resize, focus, list and onEvent.
 - `events`: subscribe to platform events.
-- `app`: getManifest, plus `onSaveState` and `getSavedState`, used by workspaces in M5.
+- `app`: getManifest. `onSaveState` and `getSavedState` come with workspaces in M5.
 - `@qordia/react`: `useFdc3Context(type)`, `useIntentListener(intent, handler)`, `useUserChannel()` and `useWindow()`. Hooks contain no logic beyond subscribing and unsubscribing.
 - Map errors onto the one public error model from `qordia-types`.
 - Generate API reference docs with TypeDoc.
 
 Acceptance:
-- [ ] The example apps use only the public SDK.
-- [ ] 90% or more of the SDK has unit test coverage against `@qordia/testing`.
-- [ ] jscpd reports no duplication between packages.
+- [x] The example apps use only the public SDK.
+- [x] 90% or more of the SDK has unit test coverage against `@qordia/testing`.
+- [x] jscpd reports no duplication between packages.
 
 Prompt:
 ```
