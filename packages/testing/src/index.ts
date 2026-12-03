@@ -36,7 +36,7 @@ export interface DeskOptions {
   chooseIntent?: ChooseIntent;
 }
 
-/** What the agent did with one input. */
+/** What the runtime did with one call. */
 interface Done {
   messages: { to: string; message: AgentMessage }[];
   launches: { instanceId: string; appId: string }[];
@@ -73,7 +73,7 @@ export async function createDesk(
     const send = (json: string): void => {
       deliver(agentCall(() => desk.receive(instanceId, json, now())));
     };
-    const connected = agentCall(() => desk.connect(instanceId, appId, now()));
+    const connected = agentCall(() => desk.connect(instanceId, now()));
     const messaging = new QordiaMessaging({ appId, instanceId }, send);
     instances.set(instanceId, messaging);
     deliver(connected);
@@ -88,7 +88,10 @@ export async function createDesk(
   }
 
   return {
-    connect: (appId) => start(crypto.randomUUID(), appId),
+    connect: async (appId) => {
+      const instanceId = agentCall(() => desk.open(appId));
+      return start(instanceId, appId);
+    },
   };
 }
 

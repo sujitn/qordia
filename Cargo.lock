@@ -3203,6 +3203,8 @@ dependencies = [
  "qordia-core",
  "qordia-fdc3",
  "qordia-manifest",
+ "qordia-runtime",
+ "qordia-windows",
  "serde",
  "serde_json",
  "url",

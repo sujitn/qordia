@@ -1,12 +1,18 @@
-//! The FDC3 agent compiled to WebAssembly for `@qordia/testing`: the agent the runtime runs, so
-//! app tests exercise the one implementation. Only strings and numbers cross the boundary, so
-//! the same code runs in native tests.
+//! The Qordia runtime compiled to WebAssembly for `@qordia/testing`: the one the shell runs, with
+//! its windows in memory, so app tests exercise the one implementation. Only strings and numbers
+//! cross the boundary, so the same code runs in native tests.
 #![forbid(unsafe_code)]
 
-use qordia_core::fakes::SequentialIdGen;
+use std::sync::Arc;
+
+use qordia_core::fakes::{FakeClock, SequentialIdGen};
 use qordia_core::{AppId, InstanceId, Timestamp};
-use qordia_fdc3::{Agent, AgentMessage, Directory, Input, Outbox};
+use qordia_fdc3::fakes::RecordingTransport;
+use qordia_runtime::{Event, EventSink, Ports, Runtime, RuntimeError};
+use qordia_windows::HostEvent;
+use qordia_windows::fakes::{FakeWindowHost, Request};
 use serde::Serialize;
+use serde_json::Value;
 use url::Url;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -14,33 +20,42 @@ use wasm_bindgen::prelude::wasm_bindgen;
 /// resolve against it as they would for a desk served over https.
 const LOCATION: &str = "https://desk.example/qordia.json";
 
-/// A test desk: the agent for the apps of one platform manifest.
+/// A test desk: the runtime for the apps of one platform manifest.
 #[wasm_bindgen]
 pub struct Desk {
-    agent: Agent,
-    ids: SequentialIdGen,
+    runtime: Runtime,
+    host: Arc<FakeWindowHost>,
+    sent: Arc<RecordingTransport>,
+    clock: Arc<FakeClock>,
 }
 
-/// What the agent did, as JSON for the test kit.
+/// What the runtime did with one call, as JSON for the test kit.
 #[derive(Serialize)]
-struct Done<'a> {
-    /// Each message, with the instance it goes to, in order.
-    messages: Vec<Delivery<'a>>,
+struct Done {
+    /// Each desktop agent message, with the instance it goes to, in order.
+    messages: Vec<Delivery>,
     /// The app instances to start.
-    launches: Vec<Started<'a>>,
+    launches: Vec<Started>,
 }
 
 #[derive(Serialize)]
-struct Delivery<'a> {
-    to: &'a str,
-    message: &'a AgentMessage,
+struct Delivery {
+    to: String,
+    message: Value,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Started<'a> {
-    instance_id: &'a str,
-    app_id: &'a str,
+struct Started {
+    instance_id: String,
+    app_id: String,
+}
+
+/// Apps hear of events through the desktop agent only, until the platform SDK.
+struct NoEvents;
+
+impl EventSink for NoEvents {
+    fn publish(&self, _event: &Event) {}
 }
 
 #[wasm_bindgen]
@@ -55,81 +70,110 @@ impl Desk {
         let location = Url::parse(LOCATION).map_err(|e| e.to_string())?;
         let manifest =
             qordia_manifest::parse(manifest.as_bytes(), &location).map_err(|e| e.to_string())?;
+        let host = Arc::new(FakeWindowHost::new());
+        let sent = Arc::new(RecordingTransport::new());
+        let clock = Arc::new(FakeClock::new(Timestamp::EPOCH));
+        let ports = Ports {
+            host: host.clone(),
+            ids: Arc::new(SequentialIdGen::new()),
+            events: Arc::new(NoEvents),
+            transport: sent.clone(),
+            clock: clock.clone(),
+        };
         Ok(Self {
-            agent: Agent::new(Directory::new(&manifest)),
-            ids: SequentialIdGen::new(),
+            runtime: Runtime::new(manifest, ports),
+            host,
+            sent,
+            clock,
         })
     }
 
-    /// Connects the instance `instance_id` of the app `app_id`, at `now` (milliseconds since
-    /// the Unix epoch), as its window would. Returns what the agent did, as JSON:
+    /// Opens a window of the app `app_id`, as the desk's user would, and returns its instance
+    /// id.
+    ///
+    /// # Errors
+    ///
+    /// When the manifest has no such app, or the desk has as many windows as it can hold.
+    pub fn open(&self, app_id: &str) -> Result<String, String> {
+        let app = AppId::parse(app_id).map_err(|e| e.to_string())?;
+        let instance = self.runtime.launch_app(&app).map_err(|e| e.to_string())?;
+        self.settle()?;
+        Ok(instance.to_string())
+    }
+
+    /// The page in the window of `instance_id` joins the desktop agent, at `now` (milliseconds
+    /// since the Unix epoch). Returns what the runtime did, as JSON:
     /// `{ "messages": [{ "to", "message" }], "launches": [{ "instanceId", "appId" }] }`.
     ///
     /// # Errors
     ///
-    /// When the manifest has no such app, or the desk has as many instances as it can hold.
-    pub fn connect(&mut self, instance_id: &str, app_id: &str, now: u64) -> Result<String, String> {
-        let instance = InstanceId::parse(instance_id).map_err(|e| e.to_string())?;
-        let app = AppId::parse(app_id).map_err(|e| e.to_string())?;
-        self.handle(now, Input::Connected { instance, app })
+    /// When no such window is open.
+    pub fn connect(&self, instance_id: &str, now: u64) -> Result<String, String> {
+        self.act(instance_id, now, |instance| {
+            self.runtime.fdc3_connect(instance, || {})
+        })
     }
 
-    /// Takes `message`, the JSON an instance sent, at `now`. Returns what the agent did, as
-    /// [`Desk::connect`] does.
+    /// Takes `message`, the FDC3 JSON an instance sent, at `now`. Returns what the runtime did,
+    /// as [`Desk::connect`] does.
     ///
     /// # Errors
     ///
     /// When the instance is not connected, or the message is not an FDC3 request.
-    pub fn receive(
-        &mut self,
-        instance_id: &str,
-        message: &str,
-        now: u64,
-    ) -> Result<String, String> {
-        let from = InstanceId::parse(instance_id).map_err(|e| e.to_string())?;
-        self.handle(
-            now,
-            Input::Message {
-                from: &from,
-                json: message,
-            },
-        )
+    pub fn receive(&self, instance_id: &str, message: &str, now: u64) -> Result<String, String> {
+        self.act(instance_id, now, |instance| {
+            self.runtime.fdc3_post(instance, message)
+        })
     }
 }
 
 impl Desk {
-    fn handle(&mut self, now: u64, input: Input<'_>) -> Result<String, String> {
-        let now = Timestamp::from_millis(now);
-        let outbox = self
-            .agent
-            .handle(now, &self.ids, input)
-            .map_err(|e| e.to_string())?;
-        serde_json::to_string(&done(&outbox)).map_err(|e| e.to_string())
+    /// Runs one call from the page of `instance_id` at `now`, and reports all it led to.
+    fn act(
+        &self,
+        instance_id: &str,
+        now: u64,
+        call: impl FnOnce(&InstanceId) -> Result<(), RuntimeError>,
+    ) -> Result<String, String> {
+        self.clock.set(Timestamp::from_millis(now));
+        let instance = InstanceId::parse(instance_id).map_err(|e| e.to_string())?;
+        call(&instance).map_err(|e| e.to_string())?;
+        let done = self.settle()?;
+        serde_json::to_string(&done).map_err(|e| e.to_string())
     }
-}
 
-fn done(outbox: &Outbox) -> Done<'_> {
-    let messages = outbox.messages().iter();
-    let launches = outbox.launches().iter();
-    Done {
-        messages: messages
-            .map(|(to, message)| Delivery {
-                to: to.as_str(),
-                message,
-            })
-            .collect(),
-        launches: launches
-            .map(|launch| Started {
-                instance_id: launch.instance.as_str(),
-                app_id: launch.app.as_str(),
-            })
-            .collect(),
+    /// Opens and closes the windows the runtime asked for, all at once, and returns what it did.
+    /// A report of a window asks for no more of them, so one pass is enough.
+    fn settle(&self) -> Result<Done, String> {
+        let mut launches = Vec::new();
+        for request in self.host.take() {
+            let report = match request {
+                Request::Open(spec) => {
+                    launches.push(Started {
+                        instance_id: spec.instance.to_string(),
+                        app_id: spec.app.to_string(),
+                    });
+                    HostEvent::Opened(spec.instance)
+                }
+                Request::Close(instance) => HostEvent::Closed(instance),
+            };
+            self.runtime
+                .on_host_event(&report)
+                .map_err(|e| e.to_string())?;
+        }
+        let messages = self.sent.take().into_iter();
+        Ok(Done {
+            messages: messages
+                .map(|(to, message)| Delivery { to, message })
+                .collect(),
+            launches,
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use serde_json::{Value, json};
+    use serde_json::json;
 
     use super::*;
 
@@ -143,15 +187,22 @@ mod tests {
         json!({ "type": kind, "meta": meta, "payload": payload }).to_string()
     }
 
+    /// A desk with one blotter open and connected, and its instance id.
+    fn connected() -> (Desk, String) {
+        let desk = Desk::new(MANIFEST).unwrap();
+        let blotter = desk.open("blotter").unwrap();
+        let done = desk.connect(&blotter, 0).unwrap();
+        assert_eq!(done, r#"{"messages":[],"launches":[]}"#);
+        (desk, blotter)
+    }
+
     #[test]
     fn a_connected_instance_is_answered() {
-        let mut desk = Desk::new(MANIFEST).unwrap();
-        let connected = desk.connect("b1", "blotter", 0).unwrap();
-        assert_eq!(connected, r#"{"messages":[],"launches":[]}"#);
-        let out = desk.receive("b1", &request("getInfoRequest", &json!({})), 0);
+        let (desk, blotter) = connected();
+        let out = desk.receive(&blotter, &request("getInfoRequest", &json!({})), 0);
         let out: Value = serde_json::from_str(&out.unwrap()).unwrap();
         let info = &out["messages"][0];
-        assert_eq!(info["to"], "b1");
+        assert_eq!(info["to"], blotter);
         assert_eq!(info["message"]["type"], "getInfoResponse");
         let icon = &info["message"]["payload"]["implementationMetadata"]["appMetadata"]["icons"];
         assert_eq!(icon[0]["src"], "https://desk.example/icons/blotter.png");
@@ -161,15 +212,13 @@ mod tests {
 
     #[test]
     fn launches_are_reported_with_their_instance_ids() {
-        let mut desk = Desk::new(MANIFEST).unwrap();
-        desk.connect("b1", "blotter", 0).unwrap();
+        let (desk, blotter) = connected();
         let open = request("openRequest", &json!({ "app": { "appId": "blotter" } }));
-        let out: Value = serde_json::from_str(&desk.receive("b1", &open, 0).unwrap()).unwrap();
+        let out: Value = serde_json::from_str(&desk.receive(&blotter, &open, 0).unwrap()).unwrap();
         let launch = &out["launches"][0];
         assert_eq!(launch["appId"], "blotter");
-        let instance = launch["instanceId"].as_str().unwrap();
-        let started = desk.connect(instance, "blotter", 0).unwrap();
-        let started: Value = serde_json::from_str(&started).unwrap();
+        let started = desk.connect(launch["instanceId"].as_str().unwrap(), 0);
+        let started: Value = serde_json::from_str(&started.unwrap()).unwrap();
         assert_eq!(started["messages"][0]["message"]["type"], "openResponse");
     }
 
@@ -177,15 +226,14 @@ mod tests {
     fn mistakes_are_reported_as_text() {
         let problems = Desk::new(r#"{"apps": []}"#).err().unwrap();
         assert!(problems.contains("platform"), "{problems}");
-        let mut desk = Desk::new(MANIFEST).unwrap();
+        let (desk, blotter) = connected();
         assert_eq!(
-            desk.connect("c1", "chart", 0).unwrap_err(),
+            desk.open("chart").unwrap_err(),
             "the manifest has no app `chart`"
         );
-        assert!(desk.connect("c1", "", 0).is_err());
-        assert!(desk.connect("", "blotter", 0).is_err());
-        desk.connect("b1", "blotter", 0).unwrap();
-        let malformed = desk.receive("b1", "{}", 0).unwrap_err();
+        assert!(desk.open("").is_err());
+        assert!(desk.connect("", 0).is_err());
+        let malformed = desk.receive(&blotter, "{}", 0).unwrap_err();
         assert!(malformed.starts_with("malformed message"), "{malformed}");
         assert!(desk.receive("", "{}", 0).is_err());
     }

@@ -93,7 +93,8 @@ tasks come from a `MessageChannel`, which hidden windows do not throttle as they
 which fake timers in an app's tests leave alone.
 
 `qordia-adapter-wasm` compiles the same crate to WASM with `wasm-bindgen` (no unsafe code
-needed) for `@qordia/testing`. Its boundary passes JSON strings, so its tests also run natively.
+needed) for `@qordia/testing`, inside the whole runtime since M3 (ADR 0004). Its boundary passes
+JSON strings, so its tests also run natively.
 
 ### Channels
 

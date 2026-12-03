@@ -1,7 +1,6 @@
 //! A recording fake of the `Transport` port, for tests in any crate.
 //!
-//! Enable with `qordia-fdc3 = { workspace = true, features = ["fakes"] }` under
-//! `[dev-dependencies]`.
+//! Enable with `qordia-fdc3 = { workspace = true, features = ["fakes"] }`.
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 

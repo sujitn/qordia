@@ -1,7 +1,6 @@
 //! A recording fake of the `WindowHost` port, for tests in any crate.
 //!
-//! Enable with `qordia-windows = { workspace = true, features = ["fakes"] }` under
-//! `[dev-dependencies]`.
+//! Enable with `qordia-windows = { workspace = true, features = ["fakes"] }`.
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -42,6 +41,11 @@ impl FakeWindowHost {
     #[must_use]
     pub fn requests(&self) -> Vec<Request> {
         lock(&self.requests).clone()
+    }
+
+    /// The requests received since the last call, oldest first.
+    pub fn take(&self) -> Vec<Request> {
+        std::mem::take(&mut *lock(&self.requests))
     }
 
     fn record(&self, request: Request) -> Result<(), HostError> {
@@ -100,6 +104,7 @@ mod tests {
         let refusal = HostError::Failed("closing down".to_owned());
         host.refuse_with(refusal.clone());
         assert_eq!(host.close(&instance), Err(refusal));
-        assert_eq!(host.requests().len(), 2);
+        assert_eq!(host.take().len(), 2);
+        assert_eq!(host.requests(), []);
     }
 }

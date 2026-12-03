@@ -17,7 +17,7 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 
 [features]
-# A recording fake of the Transport port. Other crates enable it as a dev-dependency.
+# A recording fake of the Transport port.
 fakes = []
 
 [dev-dependencies]
