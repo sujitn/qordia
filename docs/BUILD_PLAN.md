@@ -347,7 +347,7 @@ Tasks:
 - Write threat-model notes in docs/security/auth.md.
 
 Acceptance:
-- [ ] Sign-in works against the mock provider and against one real tenant (Entra ID or Okta dev).
+- [x] Sign-in works against the mock provider and against one real tenant (Entra ID or Okta dev).
 - [x] An app asking for an undeclared scope gets a typed `PermissionDenied` error.
 - [x] No refresh token appears in any webview storage, IPC payload or log (add a test).
 - [x] Sign-out closes or locks every app window.
