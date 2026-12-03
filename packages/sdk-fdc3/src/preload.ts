@@ -1,10 +1,10 @@
 /**
  * The script the runtime injects into every app window, before the app's own scripts. The
- * runtime defines `QORDIA_IDENTITY`, the window's app instance, in a function scope around it,
- * so it leaves no global behind.
+ * runtime defines `QORDIA_IDENTITY`, the window's app instance, in a function scope around it.
  */
 import type { AppIdentifier } from '@finos/fdc3-standard';
-import { channel, invoke } from '@qordia/protocol';
+import { createConnection, installConnection } from '@qordia/protocol';
+import { tauri } from '@qordia/protocol/tauri';
 
 import { install } from './install';
 
@@ -17,4 +17,5 @@ const loaded = new Promise((resolve) => {
     resolve(undefined);
   }
 });
-install(window, QORDIA_IDENTITY, { invoke, channel }, loaded);
+installConnection(createConnection(tauri));
+install(window, QORDIA_IDENTITY, tauri, loaded);

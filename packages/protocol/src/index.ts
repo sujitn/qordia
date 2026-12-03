@@ -5,4 +5,11 @@
  * @packageDocumentation
  */
 export type * from './generated/index';
-export { channel, invoke } from './ipc';
+export {
+  type Connection,
+  type Ipc,
+  connection,
+  createConnection,
+  installConnection,
+} from './connection';
+export { QordiaError } from './error';

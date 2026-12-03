@@ -118,7 +118,8 @@ fn build<R: Runtime>(
 /// The preload for the window of `spec`. It runs before the page's own scripts, on every page
 /// the window loads, but installs `window.fdc3` only on the app's own origin: not on a sign-in
 /// page or a site the app links to. It finds the window's app instance as `QORDIA_IDENTITY` in
-/// the function around it, so it leaves no global behind but `window.fdc3`.
+/// the function around it, so it leaves no globals behind but `window.fdc3` and the page's
+/// connection, `window.__QORDIA__`.
 fn preload(spec: &WindowSpec) -> String {
     let origin = serde_json::Value::String(origin(spec));
     let identity = serde_json::json!({

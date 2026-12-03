@@ -1,8 +1,9 @@
 import type { DesktopAgent } from '@finos/fdc3-standard';
+import type { Ipc } from '@qordia/protocol';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { answer } from './agent.fixture';
-import { type Ipc, type Target, askUser, install } from './install';
+import { type Target, askUser, install } from './install';
 
 const implementationMetadata = { fdc3Version: '2.2', provider: 'Qordia' };
 
@@ -122,6 +123,18 @@ describe('install', () => {
       );
     });
     expect(target.ready).toBe(false);
+  });
+
+  it('reports a window that cannot close', async () => {
+    const report = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { runtime, target } = installed();
+    vi.spyOn(runtime.ipc, 'invoke').mockRejectedValue(new Error('gone'));
+
+    target.close();
+
+    await vi.waitFor(() => {
+      expect(report).toHaveBeenCalledWith('Qordia: the window could not close', expect.any(Error));
+    });
   });
 
   it('closes the window through the runtime', () => {

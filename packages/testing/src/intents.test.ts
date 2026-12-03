@@ -7,8 +7,8 @@ import { instrument, manifest } from './manifest.fixture';
 describe('intents', () => {
   it('finds the apps that handle an intent, then the instances listening for it', async () => {
     const desk = await createDesk(manifest);
-    const blotter = await desk.connect('blotter');
-    const chart = await desk.connect('chart');
+    const { fdc3: blotter } = await desk.connect('blotter');
+    const { fdc3: chart } = await desk.connect('chart');
 
     const declared = await blotter.findIntent('ViewChart', instrument('AAPL'));
     expect(declared.intent).toEqual({ name: 'ViewChart', displayName: 'View Chart' });
@@ -28,13 +28,13 @@ describe('intents', () => {
 
   it('raises an intent at the one app that handles it, and returns its result', async () => {
     const desk = await createDesk(manifest, {
-      onLaunch: async (_appId, fdc3) => {
+      onLaunch: async (_appId, { fdc3 }) => {
         await fdc3.addIntentListener('ViewChart', (context) =>
           Promise.resolve({ ...context, name: 'Apple' }),
         );
       },
     });
-    const blotter = await desk.connect('blotter');
+    const { fdc3: blotter } = await desk.connect('blotter');
 
     const resolution = await blotter.raiseIntent('ViewChart', instrument('AAPL'));
 
@@ -46,8 +46,8 @@ describe('intents', () => {
 describe('the resolver', () => {
   it('is asked when several instances handle an intent', async () => {
     const desk = await createDesk(manifest);
-    const blotter = await desk.connect('blotter');
-    for (const chart of [await desk.connect('chart'), await desk.connect('chart')]) {
+    const { fdc3: blotter } = await desk.connect('blotter');
+    for (const { fdc3: chart } of [await desk.connect('chart'), await desk.connect('chart')]) {
       await chart.addIntentListener('ViewChart', () => undefined);
     }
 
@@ -68,7 +68,7 @@ describe('the resolver', () => {
       return appMetadata.instanceId;
     };
     const desk = await createDesk(manifest, {
-      onLaunch: async (_appId, fdc3) => {
+      onLaunch: async (_appId, { fdc3 }) => {
         await listen(fdc3);
       },
       chooseIntent: ([options]) => {
@@ -76,9 +76,9 @@ describe('the resolver', () => {
         return Promise.resolve(appId && { intent: options.intent.name, appId });
       },
     });
-    const blotter = await desk.connect('blotter');
-    await listen(await desk.connect('chart'));
-    const second = await listen(await desk.connect('chart'));
+    const { fdc3: blotter } = await desk.connect('blotter');
+    await listen((await desk.connect('chart')).fdc3);
+    const second = await listen((await desk.connect('chart')).fdc3);
 
     pick = (apps) => apps.find((app) => app.instanceId === second);
     const atRunning = await blotter.raiseIntent('ViewChart', instrument('AAPL'));

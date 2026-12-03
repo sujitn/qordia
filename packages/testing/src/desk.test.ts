@@ -7,7 +7,7 @@ import { manifest } from './manifest.fixture';
 describe('createDesk', () => {
   it('connects an app to the real agent through the FINOS proxy', async () => {
     const desk = await createDesk(manifest);
-    const fdc3 = await desk.connect('blotter');
+    const { fdc3 } = await desk.connect('blotter');
     const info = await fdc3.getInfo();
     expect(info.provider).toBe('Qordia');
     expect(info.fdc3Version).toBe('2.2');

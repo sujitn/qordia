@@ -7,7 +7,7 @@ use std::thread;
 
 use qordia_core::Limit;
 use qordia_permissions::Command;
-use qordia_runtime::{Caller, to_platform_error};
+use qordia_runtime::{Caller, RuntimeError, to_platform_error};
 use qordia_types::PlatformError;
 use serde_json::Value;
 use tauri::ipc::{Invoke, InvokeBody, InvokeError, InvokeResolver};
@@ -48,7 +48,7 @@ fn run<R: Runtime>(app: &AppHandle<R>, call: Call<R>) {
         resolver,
     } = call;
     let Some(desk) = desk(app) else {
-        return resolver.reject("the desk is still starting");
+        return resolver.invoke_error(to_platform_error(&RuntimeError::Starting).into());
     };
     let reply = |answer: Result<_, PlatformError>| {
         resolver.respond(answer.map_err(InvokeError::from));

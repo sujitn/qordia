@@ -36,6 +36,9 @@ pub enum RuntimeError {
     /// The arguments of a call do not fit its command.
     #[error("{0}")]
     BadCall(String),
+    /// The runtime is still starting.
+    #[error("the desk is still starting")]
+    Starting,
     /// The window a call waited for closed before it opened.
     #[error("the window closed before it opened")]
     NeverOpened,
@@ -50,7 +53,7 @@ impl Classify for RuntimeError {
             Self::UnknownApp(_) => ErrorCode::NotFound,
             Self::Core(error) => error.code(),
             Self::Window(error) => error.code(),
-            Self::Host(_) | Self::NeverOpened => ErrorCode::Unavailable,
+            Self::Host(_) | Self::Starting | Self::NeverOpened => ErrorCode::Unavailable,
             Self::Agent(rejection) => rejection.code(),
             Self::Denied(denied) => denied.code(),
             Self::NotAnApp(_) => ErrorCode::PermissionDenied,

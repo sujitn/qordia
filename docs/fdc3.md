@@ -35,24 +35,28 @@ button raises `ViewChart`, which the chart and the price ladder both handle.
 
 ## Testing apps without the runtime
 
-`@qordia/testing` runs apps against the real desktop agent, compiled to WebAssembly, in Vitest,
-Jest or a browser test runner. Nothing needs the runtime or Rust.
+`@qordia/testing` runs apps against the real runtime, compiled to WebAssembly, in Vitest, Jest or a
+browser test runner. Nothing needs the desktop shell or Rust.
 
 ```ts
 import { createDesk } from '@qordia/testing';
 
 const desk = await createDesk(manifest, {
-  onLaunch: (appId, fdc3) => fdc3.addIntentListener('ViewChart', showChart),
+  onLaunch: async (appId, { fdc3 }) => {
+    await fdc3.addIntentListener('ViewChart', showChart);
+  },
   chooseIntent: ([options]) => Promise.resolve({ intent: 'ViewChart', appId: options.apps[0] }),
 });
-const blotter = await desk.connect('blotter');
-await blotter.raiseIntent('ViewChart', { type: 'fdc3.instrument', id: { ticker: 'AAPL' } });
+const { fdc3 } = await desk.connect('blotter');
+await fdc3.raiseIntent('ViewChart', { type: 'fdc3.instrument', id: { ticker: 'AAPL' } });
 ```
 
 - `createDesk(manifest, options)` takes the desk manifest (`qordia.json`).
-- `desk.connect(appId)` starts an instance of that app and returns its `DesktopAgent`, already
-  connected.
-- `onLaunch(appId, fdc3)` is called for each instance the agent starts itself, such as for
+- `desk.connect(appId)` opens a window of that app and returns what its page gets: `fdc3`,
+  already connected, and the [platform API](platform.md) (`windows`, `events` and `app`).
+- `install()` on it makes the test's page that app's page, so components under test find
+  `window.fdc3` and `@qordia/platform`.
+- `onLaunch(appId, app)` is called for each instance the agent starts itself, such as for
   `fdc3.open` or a raised intent, so the test can add the listeners the real app would.
 - `chooseIntent(appIntents, context)` picks the app or instance when the agent leaves the
   choice to the user, as the runtime's resolver window does. It returns the
@@ -73,13 +77,9 @@ can reach the desktop agent.
 
 ## The runtime's IPC
 
-`@qordia/protocol` is the only package that talks to the runtime's IPC.
-
-- `invoke(command, args)` calls a runtime command from an app window. It rejects with the
-  `PlatformError` the command fails with, including when the app's manifest does not grant
-  the command.
-- `channel(onMessage)` makes a channel to pass to a command. Each message the runtime sends
-  down it reaches `onMessage`, in the order sent.
+`@qordia/protocol` is the only package that talks to the runtime's IPC. The runtime's preload
+gives each app page its `connection`, so apps bundle no Tauri code (see ADR 0004). Use
+[`@qordia/platform`](platform.md) over it.
 
 `@tauri-apps/api` is pinned to the minor version of the `tauri` crate the runtime is built
 with. Upgrade the two together.

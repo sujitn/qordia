@@ -16,6 +16,7 @@ export default defineConfig(
       'packages/testing/wasm/**',
       'target/**',
       'coverage/**',
+      'docs/api/**',
       'apps/shell/src-tauri/**',
     ],
   },

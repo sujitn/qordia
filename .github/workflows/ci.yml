@@ -67,6 +67,9 @@ jobs:
       - name: Test (TypeScript)
         run: pnpm test
 
+      - name: API reference
+        run: pnpm reference
+
       # Installers (MSI, NSIS, DMG) arrive with distribution in M9.
       - name: Build the shell
         run: pnpm --filter @qordia/shell tauri build --debug --no-bundle

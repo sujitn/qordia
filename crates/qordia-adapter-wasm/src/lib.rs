@@ -10,7 +10,7 @@ use qordia_core::fakes::{FakeClock, SequentialIdGen};
 use qordia_core::{AppId, InstanceId, Timestamp, lock};
 use qordia_fdc3::fakes::RecordingTransport;
 use qordia_permissions::Command;
-use qordia_runtime::{Answer, Caller, EventSink, Ports, Runtime, RuntimeError};
+use qordia_runtime::{Answer, Caller, EventSink, Ports, Runtime};
 use qordia_types::PlatformError;
 use qordia_types::windows_v1::WindowEvent;
 use qordia_windows::fakes::{FakeWindowHost, Request};
@@ -135,21 +135,11 @@ impl Desk {
     ///
     /// When no such window is open.
     pub fn connect(&self, instance_id: &str, now: u64) -> Result<String, String> {
-        self.act(instance_id, now, |instance| {
-            self.runtime.fdc3_connect(instance, || {})
-        })
-    }
-
-    /// Takes `message`, the FDC3 JSON an instance sent, at `now`. Returns what the runtime did,
-    /// as JSON.
-    ///
-    /// # Errors
-    ///
-    /// When the instance is not connected, or the message is not an FDC3 request.
-    pub fn receive(&self, instance_id: &str, message: &str, now: u64) -> Result<String, String> {
-        self.act(instance_id, now, |instance| {
-            self.runtime.fdc3_post(instance, message)
-        })
+        self.clock.set(Timestamp::from_millis(now));
+        let instance = InstanceId::parse(instance_id).map_err(|e| e.to_string())?;
+        let joined = self.runtime.fdc3_connect(&instance, || {});
+        joined.map_err(|e| e.to_string())?;
+        self.done(None)
     }
 
     /// Runs `command` with `args`, as JSON, for the page in the window of `instance_id`, at
@@ -184,19 +174,6 @@ impl Desk {
 type Slot = Mutex<Option<Result<Answer, PlatformError>>>;
 
 impl Desk {
-    /// Runs one input from the page of `instance_id` at `now`, and reports all it led to.
-    fn act(
-        &self,
-        instance_id: &str,
-        now: u64,
-        input: impl FnOnce(&InstanceId) -> Result<(), RuntimeError>,
-    ) -> Result<String, String> {
-        self.clock.set(Timestamp::from_millis(now));
-        let instance = InstanceId::parse(instance_id).map_err(|e| e.to_string())?;
-        input(&instance).map_err(|e| e.to_string())?;
-        self.done(None)
-    }
-
     /// What the runtime did, as JSON, with any answer.
     fn done(&self, answer: Option<&Slot>) -> Result<String, String> {
         let launches = self.settle()?;
@@ -292,6 +269,12 @@ mod tests {
         serde_json::from_str(&json.unwrap()).unwrap()
     }
 
+    /// Posts `message` as the page of `instance`.
+    fn post(desk: &Desk, instance: &str, message: &str) -> Value {
+        let args = json!({ "message": message }).to_string();
+        done(desk.call(instance, "fdc3_post", &args, 0))
+    }
+
     /// A desk with one blotter open and connected, and its instance id.
     fn connected() -> (Desk, String) {
         let desk = Desk::new(MANIFEST).unwrap();
@@ -306,21 +289,22 @@ mod tests {
     #[test]
     fn a_connected_instance_is_answered() {
         let (desk, blotter) = connected();
-        let out = done(desk.receive(&blotter, &request("getInfoRequest", &json!({})), 0));
+        let request = request("getInfoRequest", &json!({}));
+        let out = post(&desk, &blotter, &request);
         let info = &out["messages"][0];
         assert_eq!(info["to"], blotter);
         assert_eq!(info["message"]["type"], "getInfoResponse");
         let icon = &info["message"]["payload"]["implementationMetadata"]["appMetadata"]["icons"];
         assert_eq!(icon[0]["src"], "https://desk.example/icons/blotter.png");
-        let stranger = desk.receive("stranger", &request("getInfoRequest", &json!({})), 0);
-        assert!(stranger.is_err());
+        let stranger = post(&desk, "stranger", &request);
+        assert_eq!(stranger["answer"]["Err"]["code"], "not_found");
     }
 
     #[test]
     fn launches_are_reported_with_their_instance_ids() {
         let (desk, blotter) = connected();
         let open = request("openRequest", &json!({ "app": { "appId": "blotter" } }));
-        let out = done(desk.receive(&blotter, &open, 0));
+        let out = post(&desk, &blotter, &open);
         let launch = &out["launches"][0];
         assert_eq!(launch["appId"], "blotter");
         let started = done(desk.connect(launch["instanceId"].as_str().unwrap(), 0));
@@ -374,9 +358,9 @@ mod tests {
         );
         assert!(desk.open("").is_err());
         assert!(desk.connect("", 0).is_err());
-        let malformed = desk.receive(&blotter, "{}", 0).unwrap_err();
+        let malformed = &post(&desk, &blotter, "{}")["answer"]["Err"]["message"];
+        let malformed = malformed.as_str().unwrap();
         assert!(malformed.starts_with("malformed message"), "{malformed}");
-        assert!(desk.receive("", "{}", 0).is_err());
         assert!(desk.call(&blotter, "format_disk", "{}", 0).is_err());
         assert!(desk.call(&blotter, "list_windows", "{", 0).is_err());
         assert!(desk.call("", "list_windows", "{}", 0).is_err());
