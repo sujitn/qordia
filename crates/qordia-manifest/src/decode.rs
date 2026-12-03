@@ -29,13 +29,14 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<PlatformManifest, Issue> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut json = serde_json::Deserializer::from_str(text);
     let record: PlatformManifest = serde_path_to_error::deserialize(&mut json)
-        .map_err(|error| from_serde(error.path().to_string(), error.inner()))?;
-    json.end()
-        .map_err(|error| from_serde(ROOT.to_owned(), &error))?;
+        .map_err(|error| from_serde(&error.path().to_string(), error.inner()))?;
+    json.end().map_err(|error| from_serde(ROOT, &error))?;
     Ok(record)
 }
 
-fn from_serde(path: String, error: &serde_json::Error) -> Issue {
+fn from_serde(path: &str, error: &serde_json::Error) -> Issue {
+    // A field named "" has an empty path.
+    let path = if path.is_empty() { ROOT } else { path };
     let problem = error.to_string();
     let fix = match error.classify() {
         Category::Syntax => format!(
@@ -123,6 +124,8 @@ mod tests {
                 "add the missing field (see schemas/platform-manifest.v1.json)"
             )
         );
+
+        assert_eq!(issue(r#"{"": 1}"#).path, ".", "a field with no name");
 
         let found = issue(r#"{"platform": {"id": 5, "name": "D"}, "apps": []}"#);
         assert_eq!(found.path, "platform.id");
