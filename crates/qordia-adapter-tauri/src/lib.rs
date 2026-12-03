@@ -1,5 +1,5 @@
-//! The Tauri adapter: opens app windows (`WindowHost`), carries the desktop agent's messages to
-//! their pages (`Transport`), puts each app's IPC access in force as a Tauri capability,
+//! The Tauri adapter: opens app windows (`WindowHost`), carries the desktop agent's messages and
+//! window events to their pages (`Transport` and `EventSink`), puts each app's IPC access in force as a Tauri capability,
 //! serves static app bundles, carries the `qordia` IPC plugin, and provides the desktop around
 //! a desk (tray, icon, link prompt).
 //!
@@ -8,29 +8,31 @@
 #![forbid(unsafe_code)]
 
 mod bundle;
+mod calls;
 mod capability;
 mod desk;
 mod host;
 mod launcher;
+mod pages;
 mod plugin;
+mod reports;
 mod resolver;
 mod system;
-mod transport;
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use qordia_core::{AppId, AppKey, InstanceId};
-use tauri::{AppHandle, Manager, Runtime};
+use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
 
 pub use bundle::serve_bundles;
 pub use capability::grant;
 pub use desk::{confirm_link, icon, keep_running_in_tray, report_failure, tray};
 pub use host::TauriWindowHost;
 pub use launcher::{LAUNCHER, show_launcher};
+pub use pages::{Pages, manage_pages};
 pub use plugin::plugin;
-pub use system::{LogEvents, OsRandomIds, SystemClock};
-pub use transport::{TauriTransport, manage_transport};
+pub use system::{OsRandomIds, SystemClock};
 
 /// The window label of an app instance: `app:<key>:<instance>`. Keys never contain `:`,
 /// so the label names exactly one app.
@@ -48,6 +50,13 @@ fn window_pattern(key: &AppKey) -> String {
 fn instance_of(label: &str) -> Option<InstanceId> {
     let (_key, instance) = label.strip_prefix("app:")?.split_once(':')?;
     InstanceId::parse(instance).ok()
+}
+
+/// The window of an app instance.
+fn window_of<R: Runtime>(app: &AppHandle<R>, instance: &InstanceId) -> Option<WebviewWindow<R>> {
+    let desk = desk(app)?;
+    let key = &desk.app_of(instance).ok()?.key;
+    app.get_webview_window(&window_label(key, instance))
 }
 
 /// The runtime the app manages, once start-up has put it there.

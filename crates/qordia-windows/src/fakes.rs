@@ -2,10 +2,11 @@
 //!
 //! Enable with `qordia-windows = { workspace = true, features = ["fakes"] }`.
 
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::Mutex;
 
-use qordia_core::InstanceId;
+use qordia_core::{InstanceId, lock};
 
+use crate::geometry::{Position, Size};
 use crate::host::{HostError, WindowHost, WindowSpec};
 
 /// A request the fake host received.
@@ -15,6 +16,12 @@ pub enum Request {
     Open(WindowSpec),
     /// `WindowHost::close`.
     Close(InstanceId),
+    /// `WindowHost::move_to`.
+    Move(InstanceId, Position),
+    /// `WindowHost::resize`.
+    Resize(InstanceId, Size),
+    /// `WindowHost::focus`.
+    Focus(InstanceId),
 }
 
 /// Records every request. Reports nothing by itself: tests feed `HostEvent`s to the code
@@ -57,11 +64,6 @@ impl FakeWindowHost {
     }
 }
 
-/// A test that panicked while holding a lock leaves the data usable.
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
 impl WindowHost for FakeWindowHost {
     fn open(&self, spec: WindowSpec) -> Result<(), HostError> {
         self.record(Request::Open(spec))
@@ -70,12 +72,24 @@ impl WindowHost for FakeWindowHost {
     fn close(&self, instance: &InstanceId) -> Result<(), HostError> {
         self.record(Request::Close(instance.clone()))
     }
+
+    fn move_to(&self, instance: &InstanceId, position: Position) -> Result<(), HostError> {
+        self.record(Request::Move(instance.clone(), position))
+    }
+
+    fn resize(&self, instance: &InstanceId, size: Size) -> Result<(), HostError> {
+        self.record(Request::Resize(instance.clone(), size))
+    }
+
+    fn focus(&self, instance: &InstanceId) -> Result<(), HostError> {
+        self.record(Request::Focus(instance.clone()))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Content, Size};
+    use crate::Content;
     use qordia_core::fakes::SequentialIdGen;
     use qordia_core::{AppId, AppKey};
 
@@ -92,6 +106,7 @@ mod tests {
             content: Content::Bundle {
                 path: "/index.html".to_owned(),
             },
+            position: None,
             size: Size::DEFAULT,
             resizable: true,
         };

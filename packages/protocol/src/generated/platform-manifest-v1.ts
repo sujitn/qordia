@@ -7,7 +7,7 @@ export type AppType = 'web';
 /**
  * A platform feature an app may use.
  */
-export type Permission = 'apps.launch';
+export type Permission = 'apps.launch' | 'windows.manage';
 
 /**
  * A Qordia desk: its branding, apps, workspaces, modules, sign-in and state service. The runtime reads it at start-up, so the same runtime binary runs any desk. Relative paths and URLs in it resolve against the manifest's own location.

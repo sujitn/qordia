@@ -1,0 +1,158 @@
+//! Calls from pages: one decoder and one set of rules, whichever adapter carries the call.
+
+use qordia_core::{AppId, InstanceId};
+use qordia_manifest::App;
+use qordia_permissions::{Command, check_command, check_window};
+use qordia_types::windows_v1 as wire;
+use qordia_types::{PlatformError, manifest_v1};
+use qordia_windows::{Position, Size};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use super::Runtime;
+use super::windows::Placement;
+use crate::error::{RuntimeError, to_platform_error};
+
+/// The page that makes a call. The adapter knows which window it is in; nothing in the call says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Caller {
+    /// The page of an app instance.
+    App(InstanceId),
+    /// The built-in launcher, until it becomes a module in M6.
+    Launcher,
+}
+
+/// What a call answers with, as JSON.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+pub enum Answer {
+    /// `null`: the runtime has passed it on. What comes of it arrives as a message or an event.
+    Passed,
+    /// `list_apps`.
+    Apps(Vec<AppSummary>),
+    /// `get_manifest`.
+    Manifest(Box<manifest_v1::App>),
+    /// `launch_app` and `current_window`.
+    Window(wire::WindowInfo),
+    /// `list_windows`.
+    Windows(Vec<wire::WindowInfo>),
+}
+
+/// One of the desk's apps.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppSummary {
+    /// Its id in the manifest.
+    pub app_id: String,
+    /// Its title.
+    pub title: String,
+}
+
+/// Takes the answer to a call.
+pub type Reply = Box<dyn FnOnce(Result<Answer, PlatformError>) + Send>;
+
+/// The arguments of every call. Each command needs some of them.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Args {
+    app_id: Option<String>,
+    instance_id: Option<String>,
+    position: Option<wire::Position>,
+    size: Option<wire::Size>,
+    message: Option<String>,
+}
+
+/// What is left of a call once it has run.
+enum Next {
+    Answer(Answer),
+    /// Answer with this instance's window, once it is open.
+    Describe(InstanceId),
+}
+
+impl Runtime {
+    /// Runs `command` with `args` for `caller`, and gives `reply` the answer: at once, or when
+    /// the window it describes has opened.
+    pub fn call(&self, caller: &Caller, command: Command, args: &Value, reply: Reply) {
+        match self.run(caller, command, args) {
+            Ok(Next::Answer(answer)) => reply(Ok(answer)),
+            Ok(Next::Describe(instance)) => self.describe(instance, reply),
+            Err(error) => reply(Err(to_platform_error(&error))),
+        }
+    }
+
+    fn run(&self, caller: &Caller, command: Command, args: &Value) -> Result<Next, RuntimeError> {
+        let me = match caller {
+            Caller::App(me) => Some((me, self.app_of(me)?)),
+            Caller::Launcher => None,
+        };
+        if let Some((_, app)) = me {
+            check_command(app, command)?;
+        }
+        let args = Args::deserialize(args).map_err(|e| RuntimeError::BadCall(e.to_string()))?;
+        match (command, me) {
+            (Command::ListApps, _) => {
+                let apps = self.manifest.apps().iter().map(|app| AppSummary {
+                    app_id: app.id.to_string(),
+                    title: app.title.clone(),
+                });
+                Ok(Next::Answer(Answer::Apps(apps.collect())))
+            }
+            (Command::LaunchApp, _) => {
+                let app = AppId::parse(&need(args.app_id, "appId")?)?;
+                let placement = Placement {
+                    position: args.position.map(Position::try_from).transpose()?,
+                    size: args.size.map(Size::try_from).transpose()?,
+                };
+                Ok(Next::Describe(self.launch(&app, placement)?))
+            }
+            (Command::CurrentWindow, Some((me, _))) => Ok(Next::Describe(me.clone())),
+            (_, Some((me, app))) => self.run_for(me, app, command, args).map(Next::Answer),
+            (_, None) => Err(RuntimeError::NotAnApp(command)),
+        }
+    }
+
+    /// The calls only the page of an app makes: `me`, an instance of `app`.
+    fn run_for(
+        &self,
+        me: &InstanceId,
+        app: &App,
+        command: Command,
+        args: Args,
+    ) -> Result<Answer, RuntimeError> {
+        let host = &self.ports.host;
+        match command {
+            Command::GetManifest => return Ok(Answer::Manifest(Box::new(app.record.clone()))),
+            Command::ListWindows => return Ok(Answer::Windows(self.windows_for(app)?)),
+            Command::Fdc3Post => self.fdc3_post(me, &need(args.message, "message")?)?,
+            Command::CloseWindow if args.instance_id.is_none() => host.close(me)?,
+            Command::CloseWindow => host.close(&self.target(app, args.instance_id)?)?,
+            Command::FocusWindow => host.focus(&self.target(app, args.instance_id)?)?,
+            Command::MoveWindow => {
+                let position = need(args.position, "position")?.try_into()?;
+                host.move_to(&self.target(app, args.instance_id)?, position)?;
+            }
+            Command::ResizeWindow => {
+                let size = need(args.size, "size")?.try_into()?;
+                host.resize(&self.target(app, args.instance_id)?, size)?;
+            }
+            other => {
+                let why = format!("`{}` is not a call", other.name());
+                return Err(RuntimeError::BadCall(why));
+            }
+        }
+        Ok(Answer::Passed)
+    }
+
+    /// The instance `id` names, whose window `app` must be allowed to control. No page learns an
+    /// id before the native window exists, so the host has it even if it is yet to say so.
+    fn target(&self, app: &App, id: Option<String>) -> Result<InstanceId, RuntimeError> {
+        let id = need(id, "instanceId")?;
+        let target = InstanceId::parse(&id)?;
+        check_window(app, &self.app_of(&target)?.id)?;
+        Ok(target)
+    }
+}
+
+fn need<T>(value: Option<T>, field: &str) -> Result<T, RuntimeError> {
+    value.ok_or_else(|| RuntimeError::BadCall(format!("missing field `{field}`")))
+}

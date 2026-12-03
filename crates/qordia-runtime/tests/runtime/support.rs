@@ -9,13 +9,16 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 
 use qordia_core::fakes::{FakeClock, SequentialIdGen};
-use qordia_core::{AppId, InstanceId, Timestamp};
+use qordia_core::{AppId, InstanceId, Timestamp, lock};
 use qordia_fdc3::fakes::RecordingTransport;
+use qordia_permissions::Command;
 use qordia_runtime::{
-    Event, EventSink, Fetch, FetchError, Fetched, ManifestSource, Ports, Runtime, load_manifest,
+    Caller, EventSink, Fetch, FetchError, Fetched, ManifestSource, Ports, Runtime, load_manifest,
 };
-use qordia_windows::HostEvent;
+use qordia_types::windows_v1::WindowEvent;
+use qordia_types::{ErrorCode, PlatformError};
 use qordia_windows::fakes::FakeWindowHost;
+use qordia_windows::{HostEvent, Position, Size, WindowState};
 use serde_json::{Value, json};
 use url::Url;
 
@@ -54,12 +57,48 @@ pub(crate) fn no_fetch() -> CannedFetch {
     CannedFetch(Err(FetchError::Failed("not used".to_owned())))
 }
 
+/// Records every event with the instances that may hear of it.
 #[derive(Default)]
-pub(crate) struct Recorder(pub(crate) Mutex<Vec<Event>>);
+pub(crate) struct Recorder(Mutex<Vec<(WindowEvent, Vec<InstanceId>)>>);
+
+impl Recorder {
+    /// The events since the last look.
+    pub(crate) fn take(&self) -> Vec<(WindowEvent, Vec<InstanceId>)> {
+        std::mem::take(&mut *lock(&self.0))
+    }
+}
 
 impl EventSink for Recorder {
-    fn publish(&self, event: &Event) {
-        self.0.lock().unwrap().push(event.clone());
+    fn publish(&self, event: &WindowEvent, audience: &[InstanceId]) {
+        lock(&self.0).push((event.clone(), audience.to_vec()));
+    }
+}
+
+/// Where the fake host opens every window.
+pub(crate) const STATE: WindowState = WindowState {
+    position: Position { x: 100, y: 80 },
+    size: Size::DEFAULT,
+    focused: true,
+};
+
+/// The answer to a call, once there is one.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Answered(Arc<Mutex<Option<Result<Value, PlatformError>>>>);
+
+impl Answered {
+    pub(crate) fn is_waiting(&self) -> bool {
+        self.0.lock().unwrap().is_none()
+    }
+
+    pub(crate) fn ok(&self) -> Value {
+        let answer = self.0.lock().unwrap().clone();
+        answer.expect("an answer").expect("no error")
+    }
+
+    pub(crate) fn error(&self) -> (ErrorCode, String) {
+        let answer = self.0.lock().unwrap().clone();
+        let error = answer.expect("an answer").expect_err("an error");
+        (error.code, error.message)
     }
 }
 
@@ -75,8 +114,41 @@ pub(crate) struct Desk {
 impl Desk {
     /// Reports the window of `instance` open, as the host would.
     pub(crate) fn opened(&self, instance: &InstanceId) {
-        let opened = HostEvent::Opened(instance.clone());
+        let instance = instance.clone();
+        let opened = HostEvent::Opened {
+            instance,
+            state: STATE,
+        };
         self.runtime.on_host_event(&opened).unwrap();
+    }
+
+    /// The types of the events since the last look, such as `app.launched`.
+    pub(crate) fn event_types(&self) -> Vec<String> {
+        let events = self.events.take();
+        events.iter().map(|(e, _)| e.type_.to_string()).collect()
+    }
+
+    /// An instance of `app` whose window is open.
+    pub(crate) fn open(&self, app_id: &str) -> InstanceId {
+        let instance = self.runtime.launch_app(&app(app_id)).unwrap();
+        self.opened(&instance);
+        instance
+    }
+
+    /// Calls `command` from the page of `from`.
+    pub(crate) fn call(&self, from: &InstanceId, command: Command, args: &Value) -> Answered {
+        self.call_as(&Caller::App(from.clone()), command, args)
+    }
+
+    pub(crate) fn call_as(&self, caller: &Caller, command: Command, args: &Value) -> Answered {
+        let answered = Answered::default();
+        let slot = answered.clone();
+        let reply = Box::new(move |answer: Result<_, _>| {
+            let answer = answer.map(|answer| serde_json::to_value(answer).unwrap());
+            *slot.0.lock().unwrap() = Some(answer);
+        });
+        self.runtime.call(caller, command, args, reply);
+        answered
     }
 
     /// Reports the window of `instance` open, and its page joins the agent.

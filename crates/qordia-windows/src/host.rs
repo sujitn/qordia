@@ -3,17 +3,18 @@
 use qordia_core::{AppId, AppKey, InstanceId};
 use url::Url;
 
-use crate::geometry::Size;
+use crate::geometry::{Position, Size};
 
-/// The `WindowHost` port: creates and closes native windows. `qordia-adapter-tauri`
+/// The `WindowHost` port: creates, places and closes native windows. `qordia-adapter-tauri`
 /// implements it, and `fakes::FakeWindowHost` records requests for tests.
 ///
-/// Both methods only make requests. On Windows a webview cannot be built inside an event
+/// Every method only makes a request. On Windows a webview cannot be built inside an event
 /// handler without deadlocking, so the host acts later and reports what happened as a
 /// [`HostEvent`], which the runtime passes to [`crate::WindowRegistry::apply`].
 pub trait WindowHost: Send + Sync {
-    /// Requests a window for `spec`. When this returns `Ok`, the host reports exactly one
-    /// [`HostEvent::Opened`] or [`HostEvent::OpenFailed`] for `spec.instance` later.
+    /// Requests a window for `spec`. When this returns `Ok`, the host later reports
+    /// [`HostEvent::Opened`] or [`HostEvent::OpenFailed`] for `spec.instance`, or only
+    /// [`HostEvent::Closed`] when it closes first.
     ///
     /// # Errors
     ///
@@ -27,13 +28,42 @@ pub trait WindowHost: Send + Sync {
     ///
     /// [`HostError`] when the host has no such window or cannot take the request.
     fn close(&self, instance: &InstanceId) -> Result<(), HostError>;
+
+    /// Requests that the window of `instance` move its top left corner to `position`. The host
+    /// reports [`HostEvent::Moved`] once it has.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::close`].
+    fn move_to(&self, instance: &InstanceId, position: Position) -> Result<(), HostError>;
+
+    /// Requests that the content of the window of `instance` become `size`. The host reports
+    /// [`HostEvent::Resized`] once it has.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::close`].
+    fn resize(&self, instance: &InstanceId, size: Size) -> Result<(), HostError>;
+
+    /// Requests that the window of `instance` come to the front with the keyboard. The host
+    /// reports [`HostEvent::Focused`] once it has.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::close`].
+    fn focus(&self, instance: &InstanceId) -> Result<(), HostError>;
 }
 
 /// What the host reports about a window it was asked for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HostEvent {
     /// The window exists and its page is loading.
-    Opened(InstanceId),
+    Opened {
+        /// Its instance.
+        instance: InstanceId,
+        /// Where it opened.
+        state: WindowState,
+    },
     /// The window could not be created.
     OpenFailed {
         /// The instance that will not open.
@@ -41,8 +71,55 @@ pub enum HostEvent {
         /// Why.
         reason: HostError,
     },
+    /// The window moved.
+    Moved {
+        /// Its instance.
+        instance: InstanceId,
+        /// Where its top left corner is now.
+        position: Position,
+    },
+    /// The window changed size.
+    Resized {
+        /// Its instance.
+        instance: InstanceId,
+        /// The size of its content now.
+        size: Size,
+    },
+    /// The window gained or lost the keyboard.
+    Focused {
+        /// Its instance.
+        instance: InstanceId,
+        /// Whether it has the keyboard now.
+        focused: bool,
+    },
     /// The window is gone: closed by the user, by the app, or on request.
     Closed(InstanceId),
+}
+
+impl HostEvent {
+    /// The instance the report is about.
+    #[must_use]
+    pub const fn instance(&self) -> &InstanceId {
+        match self {
+            Self::Opened { instance, .. }
+            | Self::OpenFailed { instance, .. }
+            | Self::Moved { instance, .. }
+            | Self::Resized { instance, .. }
+            | Self::Focused { instance, .. }
+            | Self::Closed(instance) => instance,
+        }
+    }
+}
+
+/// Where an open window is, and whether it has the keyboard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowState {
+    /// Its top left corner.
+    pub position: Position,
+    /// The size of its content.
+    pub size: Size,
+    /// Whether it has the keyboard.
+    pub focused: bool,
 }
 
 /// Everything the host needs to open one app window.
@@ -58,6 +135,8 @@ pub struct WindowSpec {
     pub title: String,
     /// What the window shows.
     pub content: Content,
+    /// Where its top left corner goes, or `None` to leave it to the window system.
+    pub position: Option<Position>,
     /// Initial size.
     pub size: Size,
     /// Whether the user can resize the window.

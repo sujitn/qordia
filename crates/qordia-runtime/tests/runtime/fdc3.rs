@@ -7,7 +7,10 @@ use core::time::Duration;
 use qordia_core::fakes::SequentialIdGen;
 use qordia_core::{InstanceId, Limit};
 use qordia_fdc3::Rejection;
-use qordia_runtime::{Event, RuntimeError};
+use qordia_permissions::Command;
+use qordia_runtime::RuntimeError;
+use qordia_types::ErrorCode;
+use qordia_types::windows_v1::WindowEventType;
 use qordia_windows::fakes::Request;
 use qordia_windows::{HostError, HostEvent, WindowError};
 use serde_json::{Value, json};
@@ -83,11 +86,9 @@ fn an_open_launches_under_the_agents_id_and_is_answered_once_the_app_joins() {
         *opened,
         json!({ "appId": "chart", "instanceId": chart.to_string() })
     );
-    let launched = Event::AppLaunched {
-        app: app("chart"),
-        instance: chart,
-    };
-    assert!(desk.events.0.lock().unwrap().contains(&launched));
+    let (launched, _) = desk.events.take().pop().unwrap();
+    assert_eq!(launched.type_, WindowEventType::AppLaunched);
+    assert_eq!(launched.window.instance_id, chart.to_string());
 }
 
 #[test]
@@ -140,10 +141,10 @@ fn time_passing_times_an_open_out() {
     let chart = open_chart(&desk, &blotter);
     desk.opened(&chart);
     desk.clock.advance(Duration::from_millis(29_999));
-    desk.runtime.fdc3_tick();
+    desk.runtime.tick();
     assert_eq!(desk.sent.take(), NOTHING);
     desk.clock.advance(Duration::from_millis(1));
-    desk.runtime.fdc3_tick();
+    desk.runtime.tick();
     let (to, answer) = desk.one_sent();
     assert_eq!(to, blotter.to_string());
     assert_eq!(answer["payload"], json!({ "error": "AppTimeout" }));
@@ -154,7 +155,8 @@ fn a_page_closes_its_own_window_even_before_the_host_reports_it_open() {
     let desk = desk();
     let chart = desk.runtime.launch_app(&app("chart")).unwrap();
     desk.runtime.fdc3_connect(&chart, || {}).unwrap();
-    assert_eq!(desk.runtime.close_own_window(&chart), Ok(()));
+    let close = || desk.call(&chart, Command::CloseWindow, &json!({}));
+    assert_eq!(close().ok(), Value::Null);
     let requests = desk.host.requests();
     assert_eq!(requests.last(), Some(&Request::Close(chart.clone())));
 
@@ -162,10 +164,8 @@ fn a_page_closes_its_own_window_even_before_the_host_reports_it_open() {
     desk.runtime.on_host_event(&closed).unwrap();
     // The host's report of the window opening comes too late to count.
     desk.opened(&chart);
-    assert!(desk.events.0.lock().unwrap().is_empty());
-    let gone = WindowError::UnknownInstance(chart.clone());
-    let again = desk.runtime.close_own_window(&chart);
-    assert_eq!(again, Err(RuntimeError::Window(gone)));
+    assert_eq!(desk.events.take(), []);
+    assert_eq!(close().error().0, ErrorCode::NotFound);
     let unheard = desk.runtime.fdc3_post(&chart, "{}");
     let left = Rejection::NotConnected(chart);
     assert_eq!(unheard, Err(RuntimeError::Agent(left)));

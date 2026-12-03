@@ -1,0 +1,95 @@
+//! The IPC commands.
+
+/// An IPC command the platform exposes to apps: the one list of them. The Tauri adapter's
+/// build script generates an `allow-<command>` permission for each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Command {
+    /// List the desk's apps.
+    ListApps,
+    /// Launch an app.
+    LaunchApp,
+    /// Connect the window's FDC3 agent proxy to the desktop agent.
+    Fdc3Connect,
+    /// Send one FDC3 message to the desktop agent.
+    Fdc3Post,
+    /// Ask the user which app should handle a raised intent.
+    Fdc3ChooseIntent,
+    /// Close a window: the calling one, as `window.close()` does in a browser, or another.
+    CloseWindow,
+    /// Give the user's answer to the choice the resolver window shows.
+    AnswerChoice,
+    /// Read the calling app's entry in the desk's manifest.
+    GetManifest,
+    /// Describe the calling window.
+    CurrentWindow,
+    /// List the open windows the app may control.
+    ListWindows,
+    /// Move a window.
+    MoveWindow,
+    /// Resize a window.
+    ResizeWindow,
+    /// Bring a window to the front.
+    FocusWindow,
+    /// Hear what happens to the windows the app may control.
+    WatchEvents,
+}
+
+impl Command {
+    /// Every command.
+    pub const ALL: [Self; 14] = [
+        Self::ListApps,
+        Self::LaunchApp,
+        Self::Fdc3Connect,
+        Self::Fdc3Post,
+        Self::Fdc3ChooseIntent,
+        Self::CloseWindow,
+        Self::AnswerChoice,
+        Self::GetManifest,
+        Self::CurrentWindow,
+        Self::ListWindows,
+        Self::MoveWindow,
+        Self::ResizeWindow,
+        Self::FocusWindow,
+        Self::WatchEvents,
+    ];
+
+    /// The command's IPC name.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::ListApps => "list_apps",
+            Self::LaunchApp => "launch_app",
+            Self::Fdc3Connect => "fdc3_connect",
+            Self::Fdc3Post => "fdc3_post",
+            Self::Fdc3ChooseIntent => "fdc3_choose_intent",
+            Self::CloseWindow => "close_window",
+            Self::AnswerChoice => "answer_choice",
+            Self::GetManifest => "get_manifest",
+            Self::CurrentWindow => "current_window",
+            Self::ListWindows => "list_windows",
+            Self::MoveWindow => "move_window",
+            Self::ResizeWindow => "resize_window",
+            Self::FocusWindow => "focus_window",
+            Self::WatchEvents => "watch_events",
+        }
+    }
+
+    /// The command with this IPC name.
+    #[must_use]
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|command| command.name() == name)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_command_is_found_by_its_own_name() {
+        for command in Command::ALL {
+            assert_eq!(Command::named(command.name()), Some(command));
+        }
+        assert_eq!(Command::named("format_disk"), None);
+    }
+}

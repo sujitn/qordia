@@ -14,6 +14,7 @@ fakes = []
 
 [dependencies]
 qordia-core = { workspace = true }
+qordia-types = { workspace = true }
 thiserror = { workspace = true }
 url = { workspace = true }
 

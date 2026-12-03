@@ -405,6 +405,10 @@
         {
           "description": "List the desk's apps and launch them.",
           "const": "apps.launch"
+        },
+        {
+          "description": "See, control and hear from the windows of every app, not only its own.",
+          "const": "windows.manage"
         }
       ]
     },

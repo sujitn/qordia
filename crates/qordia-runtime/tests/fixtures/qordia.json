@@ -34,6 +34,13 @@
           }
         }
       }
+    },
+    {
+      "appId": "dock",
+      "title": "Dock",
+      "type": "web",
+      "details": { "url": "dock/index.html" },
+      "permissions": ["windows.manage"]
     }
   ],
   "workspaces": [

@@ -1,6 +1,7 @@
 //! The registry's lifecycle, caps and ids, with a property over any event sequence.
 
 use super::*;
+use crate::geometry::{Position, Size};
 use crate::host::HostError;
 use proptest::prelude::*;
 use qordia_core::CoreError;
@@ -10,10 +11,37 @@ fn app(name: &str) -> AppId {
     AppId::parse(name).unwrap()
 }
 
+const STATE: WindowState = WindowState {
+    position: Position { x: 40, y: 30 },
+    size: Size::DEFAULT,
+    focused: true,
+};
+
+fn opened(instance: &InstanceId) -> HostEvent {
+    HostEvent::Opened {
+        instance: instance.clone(),
+        state: STATE,
+    }
+}
+
 fn failed(instance: &InstanceId) -> HostEvent {
     HostEvent::OpenFailed {
         instance: instance.clone(),
         reason: HostError::Failed("test".to_owned()),
+    }
+}
+
+fn moved(instance: &InstanceId, x: i32) -> HostEvent {
+    HostEvent::Moved {
+        instance: instance.clone(),
+        position: Position { x, y: 0 },
+    }
+}
+
+fn focused(instance: &InstanceId, focused: bool) -> HostEvent {
+    HostEvent::Focused {
+        instance: instance.clone(),
+        focused,
     }
 }
 
@@ -25,38 +53,58 @@ fn a_window_opens_then_closes() {
         app("blotter"),
     );
     let instance = registry.reserve(&blotter, &ids).unwrap();
-    assert_eq!(
-        registry.closable(&instance),
-        Err(WindowError::StillOpening(instance.clone()))
-    );
-    let launched = registry
-        .apply(&HostEvent::Opened(instance.clone()))
-        .unwrap();
-    let expected = Change::Launched {
-        app: blotter.clone(),
+    let opening = WindowError::StillOpening(instance.clone());
+    assert_eq!(registry.window(&instance), Err(opening));
+    assert_eq!(registry.open_windows().count(), 0);
+    let window = Window {
         instance: instance.clone(),
+        app: blotter,
+        state: STATE,
     };
-    assert_eq!(launched, expected);
-    assert_eq!(registry.closable(&instance), Ok(()));
-    let closed = registry
-        .apply(&HostEvent::Closed(instance.clone()))
-        .unwrap();
-    assert_eq!(
-        closed,
-        Change::Closed {
-            app: blotter,
-            instance: instance.clone()
-        }
-    );
+    let launched = registry.apply(&opened(&instance)).unwrap();
+    let event = Change::Event(WindowEventType::AppLaunched, window.clone());
+    assert_eq!(launched, event);
+    assert_eq!(registry.window(&instance), Ok(window.clone()));
+    assert!(registry.open_windows().eq([window.clone()]));
+
+    let close = HostEvent::Closed(instance.clone());
+    let closed = registry.apply(&close).unwrap();
+    assert_eq!(closed, Change::Event(WindowEventType::AppClosed, window));
     assert!(registry.is_empty());
-    assert_eq!(
-        registry.apply(&HostEvent::Closed(instance.clone())),
-        Ok(Change::Ignored)
-    );
-    assert_eq!(
-        registry.closable(&instance),
-        Err(WindowError::UnknownInstance(instance))
-    );
+    assert_eq!(registry.apply(&close), Ok(Change::Ignored));
+    let unknown = WindowError::UnknownInstance(instance.clone());
+    assert_eq!(registry.window(&instance), Err(unknown));
+}
+
+#[test]
+fn an_open_window_keeps_what_the_host_last_reported() {
+    let (mut registry, ids) = (WindowRegistry::new(), SequentialIdGen::new());
+    let instance = registry.reserve(&app("chart"), &ids).unwrap();
+    // The report that the window opened says where it is, so what comes before is dropped.
+    assert_eq!(registry.apply(&moved(&instance, 9)), Ok(Change::Ignored));
+    registry.apply(&opened(&instance)).unwrap();
+    let resized = HostEvent::Resized {
+        instance: instance.clone(),
+        size: Size::MIN,
+    };
+    let reports = [
+        (moved(&instance, 5), WindowEventType::WindowMoved),
+        (resized, WindowEventType::WindowResized),
+        (focused(&instance, false), WindowEventType::WindowBlurred),
+        (focused(&instance, true), WindowEventType::WindowFocused),
+    ];
+    for (report, what) in reports {
+        let change = registry.apply(&report).unwrap();
+        let window = registry.window(&instance).unwrap();
+        assert_eq!(change, Change::Event(what, window));
+        assert_eq!(registry.apply(&report), Ok(Change::Ignored), "no change");
+    }
+    let expected = WindowState {
+        position: Position { x: 5, y: 0 },
+        size: Size::MIN,
+        focused: true,
+    };
+    assert_eq!(registry.window(&instance).unwrap().state, expected);
 }
 
 #[test]
@@ -66,27 +114,12 @@ fn an_opening_window_that_fails_closes_or_is_refused_frees_its_slot() {
     let second = registry.reserve(&chart, &ids).unwrap();
     let third = registry.reserve(&chart, &ids).unwrap();
     let change = registry.apply(&failed(&first)).unwrap();
-    assert_eq!(
-        change,
-        Change::Failed {
-            app: chart.clone(),
-            instance: first
-        }
-    );
+    assert_eq!(change, Change::Failed(first));
     let change = registry.apply(&HostEvent::Closed(second.clone())).unwrap();
-    assert_eq!(
-        change,
-        Change::Failed {
-            app: chart,
-            instance: second.clone()
-        }
-    );
+    assert_eq!(change, Change::Failed(second.clone()));
     assert_eq!(registry.release(&third), Ok(()));
     assert_eq!(registry.len(), 0);
-    assert_eq!(
-        registry.apply(&HostEvent::Opened(second)),
-        Ok(Change::Ignored)
-    );
+    assert_eq!(registry.apply(&opened(&second)), Ok(Change::Ignored));
     assert_eq!(
         registry.release(&third),
         Err(WindowError::UnknownInstance(third))
@@ -97,20 +130,13 @@ fn an_opening_window_that_fails_closes_or_is_refused_frees_its_slot() {
 fn an_open_window_cannot_open_fail_or_be_released() {
     let (mut registry, ids, news) = (WindowRegistry::new(), SequentialIdGen::new(), app("news"));
     let instance = registry.reserve(&news, &ids).unwrap();
-    registry
-        .apply(&HostEvent::Opened(instance.clone()))
-        .unwrap();
-    for event in [HostEvent::Opened(instance.clone()), failed(&instance)] {
-        assert_eq!(
-            registry.apply(&event),
-            Err(WindowError::IllegalTransition(instance.clone()))
-        );
+    registry.apply(&opened(&instance)).unwrap();
+    let illegal = WindowError::IllegalTransition(instance.clone());
+    for event in [opened(&instance), failed(&instance)] {
+        assert_eq!(registry.apply(&event), Err(illegal.clone()));
     }
-    assert_eq!(
-        registry.release(&instance),
-        Err(WindowError::IllegalTransition(instance.clone()))
-    );
-    assert_eq!(registry.state(&instance), Some(Lifecycle::Open));
+    assert_eq!(registry.release(&instance), Err(illegal));
+    assert_eq!(registry.window(&instance).unwrap().state, STATE);
 }
 
 #[test]
@@ -175,6 +201,7 @@ enum Op {
     Opened(u8),
     Failed(u8),
     Closed(u8),
+    Moved(u8),
 }
 
 fn op() -> impl Strategy<Value = Op> {
@@ -183,6 +210,7 @@ fn op() -> impl Strategy<Value = Op> {
         any::<u8>().prop_map(Op::Opened),
         any::<u8>().prop_map(Op::Failed),
         any::<u8>().prop_map(Op::Closed),
+        any::<u8>().prop_map(Op::Moved),
     ]
 }
 
@@ -203,9 +231,10 @@ proptest! {
                     if let Some(a) = apps.get(n) && let Ok(id) = registry.reserve(a, &ids) { issued.push(id); }
                     continue;
                 }
-                Op::Opened(n) => pick(&issued, n).map(HostEvent::Opened),
+                Op::Opened(n) => pick(&issued, n).map(|i| opened(&i)),
                 Op::Failed(n) => pick(&issued, n).map(|i| failed(&i)),
                 Op::Closed(n) => pick(&issued, n).map(HostEvent::Closed),
+                Op::Moved(n) => pick(&issued, n).map(|i| moved(&i, n.into())),
             };
             if let Some(event) = event {
                 let _ignored_or_illegal = registry.apply(&event);

@@ -143,7 +143,7 @@ mod tests {
                 .unwrap()
                 .origin(),
         );
-        let commands = BTreeSet::from(Command::ALL);
+        let commands = BTreeSet::from([Command::ListApps, Command::Fdc3ChooseIntent]);
         let Granted(granted) =
             capability("app-chart", window_pattern(&key), &origin, &commands).unwrap();
         assert!(!granted.local);
@@ -159,15 +159,7 @@ mod tests {
             .collect();
         assert_eq!(
             names,
-            [
-                "qordia:allow-list-apps",
-                "qordia:allow-launch-app",
-                "qordia:allow-fdc3-connect",
-                "qordia:allow-fdc3-post",
-                "qordia:allow-fdc3-choose-intent",
-                "qordia:allow-close-window",
-                "qordia:allow-answer-choice"
-            ]
+            ["qordia:allow-list-apps", "qordia:allow-fdc3-choose-intent"]
         );
     }
 

@@ -1,12 +1,9 @@
-//! OS-backed implementations of three ports: random instance ids, the clock, and events
-//! written to the log.
+//! OS-backed implementations of two ports: random instance ids and the clock.
 
 use core::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use qordia_core::{Clock, IdGen, Timestamp};
-
-use qordia_runtime::{Event, EventSink};
 
 /// Instance ids from the operating system's random source. Ids need only be unique, not
 /// secret, so if the source ever fails, a counter in the top half of the id space keeps
@@ -37,16 +34,6 @@ impl Clock for SystemClock {
         let since = SystemTime::now().duration_since(UNIX_EPOCH);
         let millis = since.unwrap_or_default().as_millis();
         Timestamp::from_millis(u64::try_from(millis).unwrap_or(u64::MAX))
-    }
-}
-
-/// Writes every event to the log. Apps receive events over IPC from M3.
-#[derive(Debug)]
-pub struct LogEvents;
-
-impl EventSink for LogEvents {
-    fn publish(&self, event: &Event) {
-        tracing::info!(name = event.name(), ?event, "platform event");
     }
 }
 

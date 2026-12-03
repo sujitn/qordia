@@ -1,6 +1,39 @@
-//! Window sizes. Positions and monitor clamping arrive with layouts in M5.
+//! Where windows are and how large, in logical pixels. Monitor clamping arrives with layouts
+//! in M5.
+
+use qordia_types::windows_v1 as wire;
 
 use crate::WindowError;
+
+/// Where the top left corner of a window is on the desktop, in logical pixels from the top left
+/// of the primary monitor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Position {
+    /// Pixels from the left. Negative on monitors to the left.
+    pub x: i32,
+    /// Pixels from the top. Negative on monitors above.
+    pub y: i32,
+}
+
+impl TryFrom<wire::Position> for Position {
+    type Error = WindowError;
+
+    fn try_from(wire::Position { x, y }: wire::Position) -> Result<Self, WindowError> {
+        match (i32::try_from(x), i32::try_from(y)) {
+            (Ok(x), Ok(y)) => Ok(Self { x, y }),
+            _ => Err(WindowError::PositionOutOfRange { x, y }),
+        }
+    }
+}
+
+impl From<Position> for wire::Position {
+    fn from(position: Position) -> Self {
+        Self {
+            x: position.x.into(),
+            y: position.y.into(),
+        }
+    }
+}
 
 /// A window size in logical pixels, between [`Size::MIN`] and [`Size::MAX`] on each axis.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -46,6 +79,16 @@ impl Size {
         Ok(Self { width, height })
     }
 
+    /// The size nearest to one the window system reports, which may round, or let a user go
+    /// past the bounds for what an app can ask for.
+    #[must_use]
+    pub fn nearest(width: u32, height: u32) -> Self {
+        Self {
+            width: width.clamp(Self::MIN.width, Self::MAX.width),
+            height: height.clamp(Self::MIN.height, Self::MAX.height),
+        }
+    }
+
     /// Width in logical pixels.
     #[must_use]
     pub const fn width(self) -> u32 {
@@ -56,6 +99,23 @@ impl Size {
     #[must_use]
     pub const fn height(self) -> u32 {
         self.height
+    }
+}
+
+impl TryFrom<wire::Size> for Size {
+    type Error = WindowError;
+
+    fn try_from(size: wire::Size) -> Result<Self, WindowError> {
+        Self::new(size.width, size.height)
+    }
+}
+
+impl From<Size> for wire::Size {
+    fn from(size: Size) -> Self {
+        Self {
+            width: size.width.into(),
+            height: size.height.into(),
+        }
     }
 }
 
@@ -93,7 +153,36 @@ mod tests {
         assert!(Size::new(200, 16_385).is_err());
     }
 
+    #[test]
+    fn positions_outside_every_desktop_are_refused() {
+        let at = |x, y| Position::try_from(wire::Position { x, y });
+        let left = Position { x: -1920, y: 40 };
+        assert_eq!(at(-1920, 40), Ok(left));
+        assert_eq!(
+            wire::Position::from(left),
+            wire::Position { x: -1920, y: 40 }
+        );
+        let edge = i64::from(i32::MAX);
+        assert!(at(edge, 0).is_ok());
+        let error = at(0, edge + 1).unwrap_err();
+        assert_eq!(error, WindowError::PositionOutOfRange { x: 0, y: edge + 1 });
+        assert_eq!(
+            error.to_string(),
+            "window position 0,2147483648 is too far from the desktop"
+        );
+    }
+
     proptest! {
+        #[test]
+        fn reported_sizes_come_within_bounds(width in any::<u32>(), height in any::<u32>()) {
+            let size = Size::nearest(width, height);
+            let wire::Size { width: w, height: h } = size.into();
+            prop_assert_eq!(Size::new(w, h), Ok(size));
+            if let Ok(exact) = Size::new(width.into(), height.into()) {
+                prop_assert_eq!(size, exact);
+            }
+        }
+
         #[test]
         fn accepted_sizes_are_within_bounds(width in any::<i64>(), height in any::<i64>()) {
             if let Ok(size) = Size::new(width, height) {

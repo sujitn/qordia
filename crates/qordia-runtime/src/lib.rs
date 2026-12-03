@@ -18,11 +18,11 @@ mod runtime;
 mod startup;
 
 pub use error::{RuntimeError, to_platform_error};
-pub use events::{Event, EventSink};
+pub use events::EventSink;
 #[cfg(not(target_arch = "wasm32"))]
 pub use load::{
     Fetch, FetchError, Fetched, LoadError, ReadError, load_bytes, load_manifest, read_file,
 };
-pub use runtime::{FDC3_TICK, IntentChoice, Ports, Runtime};
+pub use runtime::{Answer, AppSummary, Caller, IntentChoice, Ports, Reply, Runtime, TICK};
 #[cfg(not(target_arch = "wasm32"))]
 pub use startup::{ManifestSource, StartupError, manifest_source};

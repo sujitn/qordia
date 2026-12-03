@@ -1,4 +1,4 @@
-//! The window registry and window sizes, behind the `WindowHost` port.
+//! The window registry, and where windows are, behind the `WindowHost` port.
 //!
 //! Domain crate: pure Rust with no Tauri, no I/O and no async runtime. The registry is a
 //! state machine driven by what the host reports; [`WindowHost`] is how the runtime asks
@@ -14,9 +14,9 @@ pub mod fakes;
 
 use qordia_core::{Classify, CoreError, ErrorCode, InstanceId};
 
-pub use geometry::Size;
-pub use host::{Content, HostError, HostEvent, WindowHost, WindowSpec};
-pub use registry::{Change, WindowRegistry};
+pub use geometry::{Position, Size};
+pub use host::{Content, HostError, HostEvent, WindowHost, WindowSpec, WindowState};
+pub use registry::{Change, Window, WindowRegistry};
 
 /// Errors from the window registry and window geometry.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -30,8 +30,8 @@ pub enum WindowError {
     /// No window is opening or open for the instance.
     #[error("no window is open for instance {0}")]
     UnknownInstance(InstanceId),
-    /// The window is still opening, so it cannot be closed yet.
-    #[error("instance {0} is still opening; close it once it has opened")]
+    /// The window is still opening.
+    #[error("instance {0} is still opening")]
     StillOpening(InstanceId),
     /// The host reported that an open window opened again or failed to open.
     #[error("instance {0} is already open")]
@@ -47,6 +47,14 @@ pub enum WindowError {
         /// The requested height.
         height: i64,
     },
+    /// A window position no desktop has.
+    #[error("window position {x},{y} is too far from the desktop")]
+    PositionOutOfRange {
+        /// The requested left edge.
+        x: i64,
+        /// The requested top edge.
+        y: i64,
+    },
 }
 
 impl Classify for WindowError {
@@ -56,7 +64,9 @@ impl Classify for WindowError {
             Self::DuplicateInstance(_) | Self::IllegalTransition(_) => ErrorCode::Internal,
             Self::UnknownInstance(_) => ErrorCode::NotFound,
             Self::StillOpening(_) => ErrorCode::Conflict,
-            Self::SizeOutOfRange { .. } => ErrorCode::InvalidInput,
+            Self::SizeOutOfRange { .. } | Self::PositionOutOfRange { .. } => {
+                ErrorCode::InvalidInput
+            }
         }
     }
 }

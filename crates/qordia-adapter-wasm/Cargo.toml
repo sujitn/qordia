@@ -17,7 +17,9 @@ crate-type = ["cdylib", "rlib"]
 qordia-core = { workspace = true, features = ["fakes"] }
 qordia-fdc3 = { workspace = true, features = ["fakes"] }
 qordia-manifest = { workspace = true }
+qordia-permissions = { workspace = true }
 qordia-runtime = { workspace = true }
+qordia-types = { workspace = true }
 qordia-windows = { workspace = true, features = ["fakes"] }
 serde = { workspace = true }
 serde_json = { workspace = true }

@@ -296,11 +296,15 @@ pub enum Permission {
     ///List the desk's apps and launch them.
     #[serde(rename = "apps.launch")]
     AppsLaunch,
+    ///See, control and hear from the windows of every app, not only its own.
+    #[serde(rename = "windows.manage")]
+    WindowsManage,
 }
 impl ::std::fmt::Display for Permission {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::AppsLaunch => f.write_str("apps.launch"),
+            Self::WindowsManage => f.write_str("windows.manage"),
         }
     }
 }
@@ -309,6 +313,7 @@ impl ::std::str::FromStr for Permission {
     fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "apps.launch" => Ok(Self::AppsLaunch),
+            "windows.manage" => Ok(Self::WindowsManage),
             _ => Err("invalid value".into()),
         }
     }

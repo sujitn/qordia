@@ -72,6 +72,7 @@ fn app(i: usize, record: &record::App, base: &Base, issues: &mut Issues) -> Opti
         permissions: record.permissions.iter().copied().collect(),
         listing,
         intents,
+        record: record.clone(),
     })
 }
 

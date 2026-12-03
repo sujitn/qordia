@@ -2,9 +2,9 @@
 //!
 //! Enable with `qordia-fdc3 = { workspace = true, features = ["fakes"] }`.
 
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::Mutex;
 
-use qordia_core::InstanceId;
+use qordia_core::{InstanceId, lock};
 use serde_json::Value;
 
 use crate::agent::{AgentMessage, Transport};
@@ -34,9 +34,4 @@ impl Transport for RecordingTransport {
         let json = json.unwrap_or_else(|error| Value::String(error.to_string()));
         lock(&self.sent).push((instance.to_string(), json));
     }
-}
-
-/// A test that panicked while holding the lock leaves the record usable.
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }

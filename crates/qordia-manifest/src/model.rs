@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use qordia_core::{AppId, AppKey, Id, IdKind};
-use qordia_types::manifest_v1::{Icon, IntentHandler, Permission, Screenshot};
+use qordia_types::manifest_v1::{self, Icon, IntentHandler, Permission, Screenshot};
 use qordia_windows::Size;
 use url::Url;
 
@@ -107,6 +107,8 @@ pub struct App {
     /// The intents it handles (`interop.intents.listensFor`), by name. Each names at least one
     /// context type.
     pub intents: BTreeMap<String, IntentHandler>,
+    /// The entry as the manifest has it.
+    pub record: manifest_v1::App,
 }
 
 /// How an app describes itself to other FDC3 apps: the App Directory fields of its FDC3
