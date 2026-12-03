@@ -2,7 +2,7 @@
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use qordia_core::Timestamp;
+use qordia_core::{Limit, Timestamp};
 use qordia_manifest::Auth;
 use secrecy::{ExposeSecret, SecretString};
 use url::Url;
@@ -91,15 +91,19 @@ pub(crate) const fn wants_credentials(auth: &Auth) -> bool {
     auth.idle.is_some() || auth.longest.is_some()
 }
 
-/// The desk whose sign-in a `qordia://auth` link belongs to.
+/// The desk whose sign-in a `qordia://auth` link belongs to. Any web page can open such a link, so
+/// it must look like a desk id.
 #[must_use]
 pub fn desk_of(redirected: &Url) -> Option<String> {
     let state = field(redirected, "state")?;
-    state.rsplit_once('.').map(|(desk, _)| desk.to_owned())
+    let (desk, _) = state.rsplit_once('.')?;
+    let allowed = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '.');
+    let fits = !desk.is_empty() && Limit::DeskIdLength.check(desk.len()).is_ok();
+    (fits && desk.chars().all(allowed)).then(|| desk.to_owned())
 }
 
 /// The first query field called `name`.
-fn field(url: &Url, name: &str) -> Option<String> {
+pub(crate) fn field(url: &Url, name: &str) -> Option<String> {
     let mut fields = url.query_pairs();
     let found = fields.find(|(key, _)| key == name);
     found.map(|(_, value)| value.into_owned())

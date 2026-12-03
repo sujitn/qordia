@@ -78,14 +78,14 @@ impl Runtime {
     /// cannot open leaves the agent, which fails what waited on it.
     fn start_all(&self, launches: Vec<Launch>) {
         for launch in launches {
-            if self.start(&launch).is_err() {
+            if self.start_instance(&launch).is_err() {
                 self.fdc3_gone(&launch.instance);
             }
         }
     }
 
     /// Opens the window of an instance the agent launched, under the id the agent chose.
-    fn start(&self, launch: &Launch) -> Result<(), RuntimeError> {
+    fn start_instance(&self, launch: &Launch) -> Result<(), RuntimeError> {
         let app = self.app(&launch.app)?;
         let instance = launch.instance.clone();
         self.registry().reserve_as(&app.id, instance)?;

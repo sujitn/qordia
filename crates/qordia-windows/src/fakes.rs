@@ -22,6 +22,10 @@ pub enum Request {
     Resize(InstanceId, Size),
     /// `WindowHost::focus`.
     Focus(InstanceId),
+    /// `WindowHost::show_apps`.
+    ShowApps(bool),
+    /// `WindowHost::show_launcher`.
+    ShowLauncher(bool),
 }
 
 /// Records every request. Reports nothing by itself: tests feed `HostEvent`s to the code
@@ -83,6 +87,14 @@ impl WindowHost for FakeWindowHost {
 
     fn focus(&self, instance: &InstanceId) -> Result<(), HostError> {
         self.record(Request::Focus(instance.clone()))
+    }
+
+    fn show_apps(&self, shown: bool) {
+        lock(&self.requests).push(Request::ShowApps(shown));
+    }
+
+    fn show_launcher(&self, shown: bool) {
+        lock(&self.requests).push(Request::ShowLauncher(shown));
     }
 }
 

@@ -5,15 +5,15 @@ use core::time::Duration;
 use qordia_auth::fakes::FakeEntropy;
 use qordia_auth::{
     AuthError, BrowserError, ExposeSecret, IdpAnswer, IdpError, IdpRequest, Input, NoEntropy,
-    Secrets, desk_of,
+    RefreshToken, Secrets, desk_of,
 };
+use qordia_core::Limit;
 use qordia_types::session_v1::SessionState;
 use serde_json::json;
 use url::Url;
 
 use crate::support::{
-    NOW, authorization, claims, desk, desk_with, field, kept, redeemed, redirected, refreshed,
-    revoked,
+    NOW, authorization, desk, desk_with, field, kept, redeemed, redirected, refreshed, revoked,
 };
 
 #[test]
@@ -33,7 +33,7 @@ fn a_sign_in_goes_through_the_browser() {
     assert_eq!(code.expose_secret(), "c1");
     assert_eq!(verifier.expose_secret().len(), 43);
     assert_eq!(desk.broker.state(), SessionState::SignedOut);
-    desk.report(id, Ok(redeemed(claims(&page, NOW, &json!({})), "r1")));
+    desk.report(id, Ok(redeemed(desk.claims(&page, &json!({})), "r1")));
     assert_eq!(desk.broker.state(), SessionState::Active);
     let stored = kept(&desk.actions).remove(0).unwrap();
     assert!(stored.expose_secret().contains("r1"));
@@ -46,8 +46,11 @@ fn a_link_names_its_desk() {
     let state = field(&page, "state");
     let link = Url::parse(&format!("qordia://auth?code=x&state={state}")).unwrap();
     assert_eq!(desk_of(&link).as_deref(), Some("acme"));
-    let stray = Url::parse("qordia://auth?state=acme").unwrap();
-    assert_eq!(desk_of(&stray), None);
+    let long = "a".repeat(Limit::DeskIdLength.max() + 1);
+    for stray in ["acme", ".x", "../acme.x", "Acme.x", &format!("{long}.x")] {
+        let link = Url::parse(&format!("qordia://auth?state={stray}")).unwrap();
+        assert_eq!(desk_of(&link), None, "{stray}");
+    }
 }
 
 #[test]
@@ -62,7 +65,7 @@ fn only_the_redirect_of_this_sign_in_counts_and_once() {
     let id = desk.come_back(&page);
     desk.give(redirected(&state, "code=again"));
     assert!(desk.take().is_empty());
-    desk.report(id, Ok(redeemed(claims(&page, NOW, &json!({})), "r1")));
+    desk.report(id, Ok(redeemed(desk.claims(&page, &json!({})), "r1")));
     desk.take();
     desk.give(redirected(&state, "code=later"));
     assert!(desk.take().is_empty());
@@ -85,12 +88,27 @@ fn every_bad_id_token_is_refused_and_its_session_revoked() {
         let page = desk.at_the_provider();
         assert_eq!(field(&page, "prompt"), "login");
         let id = desk.come_back(&page);
-        desk.report(id, Ok(redeemed(claims(&page, NOW, &change), "r1")));
+        desk.report(id, Ok(redeemed(desk.claims(&page, &change), "r1")));
         assert_eq!(revoked(&desk.actions), ["r1"], "{what}");
         let problem = IdpError::Invalid(format!("the ID token has the wrong {what}"));
         assert_eq!(desk.replies(), [(0, Err(problem.into()))]);
         assert_eq!(desk.broker.state(), SessionState::SignedOut);
     }
+}
+
+#[test]
+fn a_session_with_an_unsigned_id_token_is_revoked() {
+    let mut desk = desk(&json!({}));
+    let page = desk.at_the_provider();
+    let id = desk.come_back(&page);
+    let forged = IdpError::Invalid("no such key".to_owned());
+    let answer = IdpAnswer::Redeemed {
+        claims: Err(forged.clone()),
+        refresh: Some(RefreshToken::new("r1".to_owned())),
+    };
+    desk.report(id, Ok(answer));
+    assert_eq!(revoked(&desk.actions), ["r1"]);
+    assert_eq!(desk.replies(), [(0, Err(forged.into()))]);
 }
 
 #[test]
@@ -100,8 +118,27 @@ fn a_good_id_token_may_name_several_audiences_and_a_recent_sign_in() {
     let id = desk.come_back(&page);
     let recent = NOW.as_millis() / 1000 - 60;
     let change = json!({ "aud": ["desk", "api"], "azp": "desk", "auth_time": recent });
-    desk.report(id, Ok(redeemed(claims(&page, NOW, &change), "r1")));
+    desk.report(id, Ok(redeemed(desk.claims(&page, &change), "r1")));
     assert_eq!(desk.replies(), [(0, Ok(None))]);
+}
+
+#[test]
+fn a_name_may_come_from_the_user_info_of_the_same_user() {
+    for (sub, expected) in [("alice", Some("Alice A")), ("bob", None)] {
+        let mut desk = desk_with(&json!({}), &["openid", "profile"]);
+        let page = desk.at_the_provider();
+        let id = desk.come_back(&page);
+        let mut claims = desk.claims(&page, &json!({ "name": null }));
+        assert!(claims.lack_name());
+        claims.complete(
+            json!({ "sub": sub, "name": "Alice A" })
+                .to_string()
+                .as_bytes(),
+        );
+        desk.report(id, Ok(redeemed(claims, "r1")));
+        let user = desk.broker.user(&desk.app).unwrap();
+        assert_eq!(user.name.as_deref(), expected);
+    }
 }
 
 #[test]
@@ -120,7 +157,7 @@ fn a_failed_sign_in_says_why_and_can_be_tried_again() {
 
     let page = desk.at_the_provider();
     let id = desk.come_back(&page);
-    let claims = Box::new(claims(&page, NOW, &json!({})));
+    let claims = Ok(Box::new(desk.claims(&page, &json!({}))));
     let refresh = None;
     desk.report(id, Ok(IdpAnswer::Redeemed { claims, refresh }));
     let none = IdpError::Invalid("it has no refresh token for the desk".to_owned());

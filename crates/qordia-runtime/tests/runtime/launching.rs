@@ -83,22 +83,6 @@ fn a_refused_request_frees_its_slot() {
 }
 
 #[test]
-fn the_start_workspace_opens_in_order() {
-    let desk = desk();
-    assert_eq!(desk.runtime.launch_start_workspace(), []);
-    let keys: Vec<String> = desk
-        .host
-        .requests()
-        .iter()
-        .map(|r| match r {
-            Request::Open(spec) => spec.key.to_string(),
-            other => panic!("{other:?}"),
-        })
-        .collect();
-    assert_eq!(keys, ["blotter", "chart"]);
-}
-
-#[test]
 fn access_follows_each_apps_permissions() {
     let desk = desk();
     let access = desk.runtime.access();

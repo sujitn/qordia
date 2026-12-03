@@ -52,6 +52,12 @@ pub trait WindowHost: Send + Sync {
     ///
     /// As [`Self::close`].
     fn focus(&self, instance: &InstanceId) -> Result<(), HostError>;
+
+    /// Shows or hides every app window, those that open from now on too.
+    fn show_apps(&self, shown: bool);
+
+    /// Shows the launcher, with the session as it is now, or closes it.
+    fn show_launcher(&self, shown: bool);
 }
 
 /// What the host reports about a window it was asked for.

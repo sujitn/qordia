@@ -38,6 +38,7 @@ fn no_endpoint_may_open_anything_but_a_web_page() {
         "authorization_endpoint",
         "token_endpoint",
         "jwks_uri",
+        "userinfo_endpoint",
         "revocation_endpoint",
     ];
     for endpoint in endpoints {
@@ -46,4 +47,16 @@ fn no_endpoint_may_open_anything_but_a_web_page() {
             assert!(matches!(refused, Err(IdpError::Invalid(_))), "{endpoint}");
         }
     }
+}
+
+#[test]
+fn a_refusal_says_whether_the_user_must_sign_in_again() {
+    let refusal = |answer: &str| IdpError::refusal(answer.as_bytes());
+    for error in ["invalid_grant", "interaction_required", "login_required"] {
+        let answer = format!(r#"{{"error":"{error}","error_description":"No"}}"#);
+        assert_eq!(refusal(&answer), Some(IdpError::Ended("No".to_owned())));
+    }
+    let scope = refusal(r#"{"error":"invalid_scope"}"#);
+    assert_eq!(scope, Some(IdpError::Refused("invalid_scope".to_owned())));
+    assert_eq!(refusal("<html>"), None);
 }

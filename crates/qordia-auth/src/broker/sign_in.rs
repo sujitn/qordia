@@ -64,7 +64,7 @@ impl<W> Broker<W> {
                 return Session::SigningIn(it);
             }
             Ok(IdpAnswer::Redeemed { claims, refresh }) => {
-                match self.who(&it.attempt, *claims, refresh, now) {
+                match self.who(&it.attempt, claims, refresh, now) {
                     Ok(live) => return self.signed_in(it, live),
                     Err(error) => error,
                 }
@@ -135,13 +135,13 @@ impl<W> Broker<W> {
     fn who(
         &mut self,
         attempt: &Attempt,
-        claims: Claims,
+        claims: Result<Box<Claims>, IdpError>,
         refresh: Option<RefreshToken>,
         now: Timestamp,
     ) -> Result<Live, IdpError> {
         let none = || IdpError::Invalid("it has no refresh token for the desk".to_owned());
         let refresh = refresh.ok_or_else(none)?;
-        match claims.user(&self.auth, attempt, now) {
+        match claims.and_then(|claims| claims.user(&self.auth, attempt, now)) {
             Ok(user) => Ok(Live {
                 user,
                 since: now,

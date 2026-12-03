@@ -13,6 +13,7 @@ publish = false
 # One place for every external version. Crates use `dep = { workspace = true }`.
 [workspace.dependencies]
 qordia-adapter-http = { path = "crates/qordia-adapter-http" }
+qordia-adapter-keyring = { path = "crates/qordia-adapter-keyring" }
 qordia-adapter-tauri = { path = "crates/qordia-adapter-tauri" }
 qordia-auth = { path = "crates/qordia-auth" }
 qordia-core = { path = "crates/qordia-core" }
@@ -23,8 +24,13 @@ qordia-runtime = { path = "crates/qordia-runtime" }
 qordia-types = { path = "crates/qordia-types" }
 qordia-windows = { path = "crates/qordia-windows" }
 
+apple-native-keyring-store = { version = "1", features = ["keychain"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 base64 = "0.23"
 getrandom = "0.4"
+jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
+keyring-core = "1.1"
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["CGEventSource", "CGEventTypes"] }
 percent-encoding = "2"
 prettyplease = "0.2"
 proptest = "1"
@@ -47,13 +53,16 @@ thiserror = "2"
 tokio = "1"
 toml = "1"
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "ansi"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter"] }
 typify = { version = "0.10", default-features = false }
 # typify's settings for generated code, to require derives on every type.
 typespace = { version = "0.1", default-features = false }
 url = { version = "2.5", features = ["serde"] }
 # Pinned: wasm-pack fetches the matching wasm-bindgen CLI, and the two must agree.
 wasm-bindgen = "=0.2.130"
+webbrowser = "1.2"
+windows-native-keyring-store = { version = "1.1", default-features = false }
+winsafe = { version = "0.0.29", features = ["user"] }
 
 # Lints from docs/ENGINEERING_STANDARDS.md, section 1. Every crate opts in with
 # `[lints] workspace = true`; `cargo xtask check hygiene` enforces that.

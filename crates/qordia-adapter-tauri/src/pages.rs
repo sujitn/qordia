@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use qordia_core::{InstanceId, lock};
 use qordia_fdc3::{AgentMessage, Transport};
-use qordia_runtime::EventSink;
-use qordia_types::windows_v1::{WindowEvent, WindowEventType};
+use qordia_runtime::{Event, EventSink};
+use qordia_types::windows_v1::WindowEventType;
 use serde::Serialize;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Manager, Runtime};
@@ -20,7 +20,7 @@ use crate::resolver::{self, Choosing};
 struct Page {
     /// Where the desktop agent's messages go, once the page has joined it.
     agent: Option<Channel>,
-    /// Where window events go, once the page watches them.
+    /// Where events go, once the page watches them.
     events: Option<Channel>,
 }
 
@@ -98,17 +98,19 @@ impl Transport for Pages {
 }
 
 impl EventSink for Pages {
-    fn publish(&self, event: &WindowEvent, audience: &[InstanceId]) {
-        let WindowEvent { type_, window } = event;
-        if matches!(
-            type_,
-            WindowEventType::AppLaunched | WindowEventType::AppClosed
-        ) {
-            tracing::info!(
-                app = window.app_id,
-                instance = window.instance_id,
-                "{type_}"
-            );
+    fn publish(&self, event: &Event, audience: &[InstanceId]) {
+        match event {
+            Event::Window(event) => {
+                let (type_, window) = (event.type_, &event.window);
+                if matches!(
+                    type_,
+                    WindowEventType::AppLaunched | WindowEventType::AppClosed
+                ) {
+                    let (app, instance) = (&window.app_id, &window.instance_id);
+                    tracing::info!(app, instance, "{type_}");
+                }
+            }
+            Event::Session(event) => tracing::info!(state = %event.state, "{}", event.type_),
         }
         let Some(json) = json(event) else { return };
         for instance in audience {

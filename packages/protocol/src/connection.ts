@@ -1,5 +1,8 @@
 import { QordiaError } from './error';
-import type { WindowEvent } from './generated/index';
+import type { SessionEvent, WindowEvent } from './generated/index';
+
+/** What the runtime tells pages. */
+export type DeskEvent = WindowEvent | SessionEvent;
 
 /** The IPC that carries a page's calls, such as Tauri's. Calls reject with a `QordiaError`. */
 export interface Ipc {
@@ -14,18 +17,18 @@ export interface Connection {
   /** Calls a command of the runtime. */
   invoke: Ipc['invoke'];
   /** Calls `handler` with every event the page may hear of, until it is unsubscribed. */
-  watch(handler: (event: WindowEvent) => void): Promise<{ unsubscribe(): Promise<void> }>;
+  watch(handler: (event: DeskEvent) => void): Promise<{ unsubscribe(): Promise<void> }>;
 }
 
 /** A connection over `ipc`. All its watchers share the one event channel the runtime gives a page. */
 export function createConnection(ipc: Ipc): Connection {
-  const watchers = new Set<{ handler: (event: WindowEvent) => void }>();
+  const watchers = new Set<{ handler: (event: DeskEvent) => void }>();
   let watching: Promise<void> | undefined;
 
   function receive(message: unknown): void {
     for (const { handler } of watchers) {
       try {
-        handler(message as WindowEvent);
+        handler(message as DeskEvent);
       } catch (error) {
         console.error('Qordia: an event handler failed', error);
       }

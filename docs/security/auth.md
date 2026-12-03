@@ -1,7 +1,5 @@
 # Sign-in and tokens
 
-> **Status: being built (M4).** `qordia-auth` exists; the runtime does not use it yet.
-
 A desk whose manifest has an `auth` section signs its user in through an OpenID Connect provider
 before any app opens. Apps then ask the runtime for access tokens. Only the runtime deals with the
 provider, so apps hold no client id and no refresh token.
@@ -23,8 +21,11 @@ reads it.
 
 1. The runtime reads the provider's discovery document and opens the user's own browser, as
    RFC 8252 asks. No Qordia window ever shows a password field.
-2. The provider sends the browser back with a code, to `auth.redirectUri`.
-3. The runtime redeems the code, checks the ID token, and puts the refresh token in the keyring.
+2. The provider sends the browser back with a code, to
+   [`auth.redirectUri`](../manifest.md#sign-in). For a loopback address, the runtime listens there,
+   on a free port unless it names one.
+3. The runtime redeems the code, checks the ID token, and puts the refresh token in the keyring. If
+   the ID token lacks the user's name, the provider's user-info endpoint may have it.
 
 It asks for `openid`, `offline_access` and the desk's `auth.scopes`. Every access token comes from the
 refresh token, asked for with the first two and exactly the scopes the app named.
@@ -33,22 +34,16 @@ A provider that gives no refresh token fails the sign-in. Some give one only to 
 or after `prompt=consent`. The desk never sends that, because Entra ID then refuses users who may not
 consent for themselves.
 
-| `auth.redirectUri` | When |
-|---|---|
-| `http://localhost/callback` (default) | The runtime listens on a free loopback port. Entra ID and Keycloak take any port there |
-| `http://localhost:47800/callback` | The provider matches the port exactly, as Okta and Auth0 are reported to |
-| `qordia://auth` | Loopback is blocked. Windows only until M9, when installing registers the scheme on macOS |
-
 A `qordia://auth` link starts a second runtime process with no manifest. `state` is
-`<desk id>.<random>`, split at its last dot, so that process knows which desk asked. It checks the
-desk id, hands the link to that desk through the single-instance plugin, and exits. If the desk is
+`<desk id>.<random>`, split at its last dot, so that process knows which desk asked. It checks that
+this looks like a desk id, hands the link to that desk through the single-instance plugin, and exits. If the desk is
 not running, it says so and exits.
 
 ### What the user sees
 
-One built-in window, until it becomes a module in M6: "Sign in" when the desk is signed out, and
-"Sign in" or "Sign out" when it is locked. While the browser is open, it has "Cancel". Cancelling, or
-ten minutes without an answer, goes back to where it was. The tray gets "Sign out".
+The launcher, which has "Sign in" when the desk is signed out, and "Sign in" or "Sign out" when it is
+locked. While the browser is open, it has "Cancel". Cancelling, or ten minutes without an answer, goes
+back to where it was. The tray gets "Sign out".
 
 ## The session
 
@@ -64,14 +59,17 @@ Each state is a type with only these moves, and a move uses the state up. So ref
 once, or from a locked desk, does not compile. Providers that rotate refresh tokens end the session
 when one is used twice, so this is also what keeps users signed in.
 
-- **Locked** hides every window but the sign-in window. Apps keep running but get no tokens, and
+- **Locked** hides every window but the launcher. Apps keep running but get no tokens, and
   nothing opens: not from the launcher, not for an app that calls `fdc3.open` or raises an intent.
   Only the same user can unlock it; someone else signs out first. Locking deletes and revokes the
   refresh token, so restarting the runtime does not get round it.
 - **Signed out** deletes and revokes the refresh token, tells every app, and closes every app window
-  a second later.
+  a second later. The next sign-in closes any that are left and opens the start workspace.
 - **An answer that comes too late**, after a lock or a sign-out, changes nothing, and a refresh
   token in it is revoked.
+- **Only a refusal of the session locks the desk.** When the provider refuses a token for some API,
+  perhaps because that one wants a second factor, the call fails, and the runtime at once asks for a
+  token without app scopes. The desk locks if that is refused too.
 - **Provider unreachable**: the session stays active and apps' calls fail with `unavailable`. A user
   with a stored session can start the desk during an outage.
 - **A refresh at least every 25 minutes** notices a disabled account, and keeps a provider with an
@@ -109,15 +107,17 @@ says how long the user was away.
 | Oversized or endless answers | `Limit`s for the provider's answers (256 KiB), scopes per app (64), kept tokens (64) and waiting calls (64) | each limit |
 | Tokens in logs | Every log line passes a filter that removes words longer than a UUID, and the values of `code` and `*token` fields | real log lines stay whole; tokens go |
 | Someone uses an unattended desk | `idleMinutes` | a fake idle time |
-| A leaver keeps working | A refused refresh locks the desk | the mock disables the user |
+| A leaver keeps working | A refused session locks the desk | the mock disables the user |
 
-**The refresh token test.** The mock provider lists every refresh token it issues. A test signs in,
-gets tokens, refreshes, locks and signs out, then looks for each of them in every IPC answer, event
-and log line, and in the cookies, `localStorage`, `sessionStorage` and IndexedDB of every app window.
+**The refresh token test.** `pnpm test:sign-in` runs the real runtime against the mock provider, which
+lists every refresh token it issues. It signs in, gets tokens, refreshes, locks and signs out. Then it
+looks for each refresh token in everything the runtime sent a page, in every log line down to `trace`,
+and in what the app windows stored.
 
 ## What this does not protect against
 
-- **Other programs of the same OS user.** They can read the keyring and the runtime's memory.
+- **Other programs of the same OS user.** They can read the keyring and the runtime's memory. The
+  keyring entry stays on this computer, so it does not roam with a Windows profile.
 - **A user who changes the clock** to outlast `maxMinutes`. The provider's own limits still hold.
 - **An app that keeps its access token** after a lock or sign-out. It works until it expires.
 - **Apps' own cookies.** Sign-out closes windows but leaves what web apps stored for themselves.

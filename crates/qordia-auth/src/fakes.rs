@@ -6,16 +6,69 @@ use core::time::Duration;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use qordia_core::lock;
+use qordia_core::{Timestamp, lock};
 use qordia_manifest::Auth;
-use secrecy::SecretString;
+use secrecy::{ExposeSecret, SecretString};
+use serde_json::{Value, json};
 use url::Url;
 
+use crate::attempt::field;
 use crate::ports::{
-    Browser, BrowserError, Entropy, ExchangeId, IdpClient, IdpRequest, NoEntropy, Presence,
-    SecretStore, StoreError,
+    Browser, BrowserError, Entropy, ExchangeId, IdpAnswer, IdpClient, IdpError, IdpRequest,
+    NoEntropy, Presence, Report, SecretStore, StoreError,
 };
-use crate::secret::RefreshToken;
+use crate::secret::{AccessToken, RefreshToken};
+
+/// What comes back at once from a provider and a browser where alice signs in and apps get every
+/// token they ask for: the answers to what `idp` and `browser` were asked since the last call.
+pub fn reports(auth: &Auth, idp: &FakeIdp, browser: &FakeBrowser, now: Timestamp) -> Vec<Report> {
+    let pages = browser.take().into_iter();
+    let redirects = pages.map(|page| Report::Redirected(signed_in_on(&page)));
+    let sent = idp.take().into_iter();
+    let answers = sent.map(|(id, request)| Report::Answered(id, Ok(answer(auth, request, now))));
+    redirects.chain(answers).collect()
+}
+
+/// Where `page` sends alice's browser back to. Its nonce serves as the code.
+fn signed_in_on(page: &Url) -> Url {
+    let field = |name| field(page, name).unwrap_or_default();
+    let redirect = page.join(&field("redirect_uri"));
+    let mut back = redirect.unwrap_or_else(|_| page.clone());
+    back.query_pairs_mut()
+        .append_pair("code", &field("nonce"))
+        .append_pair("state", &field("state"));
+    back
+}
+
+fn answer(auth: &Auth, request: IdpRequest, now: Timestamp) -> IdpAnswer {
+    match request {
+        // No browser opens the page, so any will do.
+        IdpRequest::Discover => IdpAnswer::Discovered(auth.redirect.clone()),
+        IdpRequest::Redeem { code, .. } => {
+            let claims = serde_json::from_value(id_token(auth, code.expose_secret(), now));
+            IdpAnswer::Redeemed {
+                claims: claims.map_err(|error| IdpError::Invalid(error.to_string())),
+                refresh: Some(RefreshToken::new("refresh-token".to_owned())),
+            }
+        }
+        IdpRequest::Refresh { scopes, .. } => IdpAnswer::Refreshed {
+            access: AccessToken::new(format!("access-token {scopes}")),
+            lasts: None,
+            refresh: None,
+        },
+    }
+}
+
+/// The claims of an ID token for alice at `now`, as JSON a test can change.
+#[must_use]
+pub fn id_token(auth: &Auth, nonce: &str, now: Timestamp) -> Value {
+    let seconds = now.as_millis() / 1000;
+    json!({
+        "iss": auth.issuer, "aud": auth.client_id, "nonce": nonce,
+        "iat": seconds, "exp": seconds + 3600,
+        "sub": "alice", "name": "Alice", "email": "alice@acme.example",
+    })
+}
 
 /// Records what the provider is asked. Tests report its answers.
 #[derive(Debug, Default)]

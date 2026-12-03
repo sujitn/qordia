@@ -11,6 +11,8 @@ use serde::Serialize;
 use tauri::async_runtime::{Receiver, Sender, channel};
 use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindowBuilder};
 
+use crate::host::opened;
+
 /// How every resolver window's label starts: `resolver-<n>`.
 pub(crate) const RESOLVER: &str = "resolver-";
 
@@ -127,14 +129,15 @@ pub(crate) fn show<R: Runtime>(app: &AppHandle<R>, label: String, choices: &[Int
                     .center()
                     .initialization_script(script)
                     .build()
+                    .and_then(|window| opened(&window))
                     .map_err(|error| error.to_string())
             });
         let Some(choosing) = app.try_state::<Choosing>() else {
             return;
         };
         match built {
-            Ok(_) if !choosing.waits(&label) => close(&app, &label),
-            Ok(_) => {}
+            Ok(()) if !choosing.waits(&label) => close(&app, &label),
+            Ok(()) => {}
             Err(error) => {
                 tracing::warn!(%error, "cannot open the intent resolver");
                 choosing.end(&label, None);

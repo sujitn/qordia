@@ -9,7 +9,7 @@ use qordia_types::session_v1::SessionState;
 use serde_json::json;
 use url::Url;
 
-use crate::support::{Desk, authorization, claims, desk, field, redeemed, redirected, refreshed};
+use crate::support::{Desk, authorization, desk, field, redeemed, redirected, refreshed};
 
 #[derive(Clone, Copy, Debug)]
 enum Step {
@@ -131,7 +131,7 @@ impl World {
             (_, IdpRequest::Redeem { .. }) => {
                 let page = self.page.clone().unwrap();
                 let token = self.issue();
-                Ok(redeemed(claims(&page, desk.now, &json!({})), &token))
+                Ok(redeemed(desk.claims(&page, &json!({})), &token))
             }
             (_, IdpRequest::Refresh { token, .. }) if !self.good.contains(token.expose()) => {
                 Err(IdpError::Ended("revoked".to_owned()))

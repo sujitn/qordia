@@ -35,7 +35,31 @@ enum Audience {
     Many(Vec<String>),
 }
 
+/// What the provider's user-info endpoint says.
+#[derive(Deserialize)]
+struct UserInfo {
+    sub: String,
+    name: Option<String>,
+    email: Option<String>,
+}
+
 impl Claims {
+    /// Whether the user's name is elsewhere: some providers keep it out of the ID token.
+    #[must_use]
+    pub const fn lack_name(&self) -> bool {
+        self.name.is_none()
+    }
+
+    /// Takes the user's name and email address from `user_info`, if that is about the same user.
+    pub fn complete(&mut self, user_info: &[u8]) {
+        if let Ok(info) = serde_json::from_slice::<UserInfo>(user_info)
+            && info.sub == self.sub
+        {
+            self.name = info.name;
+            self.email = self.email.take().or(info.email);
+        }
+    }
+
     /// The user, if every claim is right for `attempt` at `now`. The adapter has checked the
     /// signature.
     pub(crate) fn user(

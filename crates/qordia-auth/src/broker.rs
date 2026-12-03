@@ -212,12 +212,13 @@ impl<W> Broker<W> {
         }
     }
 
-    /// Asks the provider for the token someone waits for, or for none but a sign of life, when
-    /// it is time.
+    /// Asks the provider for a sign of life when it is time, or else for the token someone waits
+    /// for.
     fn go_on(&mut self, mut active: Active, now: Timestamp) -> Session {
-        let wanted = self.waiting.first().map(|(scopes, _)| scopes.clone());
         let due = now >= active.live.due;
-        let Some(scopes) = wanted.or_else(|| due.then(|| AppScopes(BTreeSet::new()))) else {
+        let due = due.then(|| AppScopes(BTreeSet::new()));
+        let wanted = || self.waiting.first().map(|(scopes, _)| scopes.clone());
+        let Some(scopes) = due.or_else(wanted) else {
             return Session::Active(active);
         };
         active.live.due = now.saturating_add(KEEP_ALIVE);
@@ -283,7 +284,14 @@ impl<W> Broker<W> {
                 return self.go_on(active, now);
             }
             Ok(_) => IdpError::Invalid(UNASKED.to_owned()),
-            Err(IdpError::Ended(_)) => return Session::Locked(self.end(active.lock(Why::Expired))),
+            Err(IdpError::Ended(_)) if scopes.0.is_empty() => {
+                return Session::Locked(self.end(active.lock(Why::Expired)));
+            }
+            // Perhaps one API wants more of the user, so ask about the session itself.
+            Err(error @ IdpError::Ended(_)) => {
+                active.live.due = now;
+                error
+            }
             Err(error) => error,
         };
         let down = matches!(error, IdpError::Unreachable(_));

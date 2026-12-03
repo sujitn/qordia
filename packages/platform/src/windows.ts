@@ -46,7 +46,7 @@ export function createWindows(connection: Connection): Windows {
     list: () => connection.invoke('list_windows'),
     onEvent: (instanceId, handler) =>
       connection.watch((event) => {
-        if (event.window.instanceId === instanceId) {
+        if ('window' in event && event.window.instanceId === instanceId) {
           handler(event);
         }
       }),

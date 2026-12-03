@@ -6,27 +6,35 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, RunEvent, Runtime};
 
+use qordia_manifest::Manifest;
+
+use crate::desk;
 use crate::launcher::show_launcher;
 
-/// Adds the desk's tray icon, with the desk's `name`, its `icon` (or the runtime's own), and
-/// the Show launcher and Quit items.
+/// Adds the tray icon of the desk `manifest` describes: its name, its `icon` (or the runtime's
+/// own), and the Show launcher and Quit items, with Sign out between them if users sign in.
 ///
 /// # Errors
 ///
 /// When the menu or the tray icon cannot be created.
 pub fn tray<R: Runtime, M: Manager<R>>(
     manager: &M,
-    name: &str,
+    manifest: &Manifest,
     icon: Option<Image<'static>>,
 ) -> tauri::Result<()> {
     let show = MenuItem::with_id(manager, "show", "Show launcher", true, None::<&str>)?;
     let quit = MenuItem::with_id(manager, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(manager, &[&show, &quit])?;
+    if manifest.auth().is_some() {
+        let sign_out = MenuItem::with_id(manager, "sign-out", "Sign out", true, None::<&str>)?;
+        menu.insert(&sign_out, 1)?;
+    }
     let mut tray = TrayIconBuilder::with_id("desk")
-        .tooltip(name)
+        .tooltip(&manifest.platform().name)
         .menu(&menu)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "show" => show_launcher(app),
+            "sign-out" => sign_out(app),
             "quit" => app.exit(0),
             _ => {}
         });
@@ -36,6 +44,13 @@ pub fn tray<R: Runtime, M: Manager<R>>(
     }
     tray.build(manager)?;
     Ok(())
+}
+
+/// Signs the user out, off the event loop, which the runtime may be waiting for.
+fn sign_out<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(desk) = desk(app) {
+        tauri::async_runtime::spawn_blocking(move || desk.sign_out());
+    }
 }
 
 /// The desk's icon from PNG or ICO bytes, or `None` to keep the runtime's own icon.

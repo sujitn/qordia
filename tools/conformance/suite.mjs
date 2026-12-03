@@ -12,6 +12,8 @@ import {
 import { createServer } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
 
+import { listen, run } from '../runtime/launch.mjs';
+
 /** FDC3 v2.2.3, whose `toolbox/fdc3-conformance` tests FDC3 2.2. */
 const FDC3_REPO = 'https://github.com/finos/FDC3';
 const FDC3_COMMIT = '0d71e7fb1b7a0f660c3efa7ba3ed20562673de40';
@@ -52,17 +54,6 @@ function head() {
   } catch {
     return '';
   }
-}
-
-/**
- * @param {string} command
- * @param {string[]} args
- * @param {string} cwd
- */
-export function run(command, args, cwd) {
-  // npm and pnpm are batch files on Windows, which only a shell runs. The arguments are fixed.
-  const shell = command !== 'git' && process.platform === 'win32';
-  execFileSync(command, args, { cwd, stdio: 'inherit', shell });
 }
 
 /** @typedef {{ applications: Record<string, unknown>[] }} Directory */
@@ -135,23 +126,4 @@ function within(root, url) {
     // A malformed escape.
     return undefined;
   }
-}
-
-/**
- * Starts `server` on a free port of 127.0.0.1, and returns the port.
- * @param {import('node:net').Server} server
- * @returns {Promise<number>}
- */
-export function listen(server) {
-  return new Promise((ready, fail) => {
-    server.once('error', fail);
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address();
-      if (typeof address === 'object' && address) {
-        ready(address.port);
-      } else {
-        fail(new Error('the server has no port'));
-      }
-    });
-  });
 }

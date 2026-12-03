@@ -11,7 +11,7 @@ use crate::secret::{AccessToken, RefreshToken};
 
 /// Names one request to the provider, so an answer that comes too late is known for one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ExchangeId(pub(crate) u64);
+pub struct ExchangeId(pub u64);
 
 /// The `IdpClient` port: talks to the sign-in provider of `auth`. Both methods return at once.
 pub trait IdpClient: Send + Sync {
@@ -54,7 +54,7 @@ pub enum IdpAnswer {
     /// To [`IdpRequest::Redeem`].
     Redeemed {
         /// The claims of the ID token, whose signature is good.
-        claims: Box<Claims>,
+        claims: Result<Box<Claims>, IdpError>,
         /// The refresh token, if it gave one.
         refresh: Option<RefreshToken>,
     },

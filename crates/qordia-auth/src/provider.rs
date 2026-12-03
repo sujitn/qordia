@@ -17,6 +17,8 @@ pub struct Provider {
     pub keys: Url,
     /// Where tokens are revoked, if it takes that.
     pub revocation: Option<Url>,
+    /// Where it says who a user is, if it does.
+    pub user_info: Option<Url>,
 }
 
 #[derive(Deserialize)]
@@ -26,6 +28,31 @@ struct Document {
     token_endpoint: Url,
     jwks_uri: Url,
     revocation_endpoint: Option<Url>,
+    userinfo_endpoint: Option<Url>,
+}
+
+/// The errors after which the user must sign in again (RFC 6749 and OIDC Core).
+const ENDED: [&str; 3] = ["invalid_grant", "interaction_required", "login_required"];
+
+#[derive(Deserialize)]
+struct Refusal {
+    error: String,
+    error_description: Option<String>,
+}
+
+impl IdpError {
+    /// Why the provider refused a request for tokens, if `answer` says.
+    #[must_use]
+    pub fn refusal(answer: &[u8]) -> Option<Self> {
+        let refusal: Refusal = serde_json::from_slice(answer).ok()?;
+        let ended = ENDED.contains(&refusal.error.as_str());
+        let why = refusal.error_description.unwrap_or(refusal.error);
+        Some(if ended {
+            Self::Ended(why)
+        } else {
+            Self::Refused(why)
+        })
+    }
 }
 
 impl Provider {
@@ -57,9 +84,11 @@ impl Provider {
             token: found.token_endpoint,
             keys: found.jwks_uri,
             revocation: found.revocation_endpoint,
+            user_info: found.userinfo_endpoint,
         };
         let endpoints = [&provider.authorization, &provider.token, &provider.keys];
-        for endpoint in endpoints.into_iter().chain(&provider.revocation) {
+        let more = provider.revocation.iter().chain(&provider.user_info);
+        for endpoint in endpoints.into_iter().chain(more) {
             check_network(endpoint).map_err(|refusal| invalid(refusal.to_string()))?;
         }
         Ok(provider)

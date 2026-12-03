@@ -2,7 +2,7 @@
 
 use core::time::Duration;
 
-use qordia_auth::fakes::FakeEntropy;
+use qordia_auth::fakes::{FakeEntropy, id_token};
 use qordia_auth::{
     AccessToken, Action, AuthError, Broker, Claims, ExchangeId, IdpAnswer, IdpError, IdpRequest,
     Input, RefreshToken, Report, SecretString, Secrets, check_scopes,
@@ -96,6 +96,12 @@ impl Desk {
         sent.remove(0)
     }
 
+    /// The claims of a good ID token for a sign-in on `page`, changed by `change`.
+    pub(crate) fn claims(&self, page: &Url, change: &Value) -> Claims {
+        let claims = id_token(self.broker.auth(), &field(page, "nonce"), self.now);
+        serde_json::from_value(changed(claims, change)).unwrap()
+    }
+
     /// The one request for an access token sent since the last look: its id, the refresh token
     /// and the scopes.
     pub(crate) fn sent_refresh(&mut self) -> (ExchangeId, String, String) {
@@ -139,7 +145,7 @@ impl Desk {
     pub(crate) fn sign_in(&mut self, sub: &str, refresh: &str) {
         let page = self.at_the_provider();
         let id = self.come_back(&page);
-        let claims = claims(&page, self.now, &json!({ "sub": sub }));
+        let claims = self.claims(&page, &json!({ "sub": sub }));
         self.report(id, Ok(redeemed(claims, refresh)));
     }
 }
@@ -167,19 +173,9 @@ pub(crate) fn field(url: &Url, name: &str) -> String {
     found.expect(name).1.into_owned()
 }
 
-/// The claims of a good ID token for a sign-in on `page` at `now`, changed by `change`.
-pub(crate) fn claims(page: &Url, now: Timestamp, change: &Value) -> Claims {
-    let seconds = now.as_millis() / 1000;
-    let claims = json!({
-        "iss": ISSUER, "sub": "alice", "aud": "desk", "name": "Alice", "email": "alice@acme.example",
-        "iat": seconds, "exp": seconds + 3600, "nonce": field(page, "nonce"),
-    });
-    serde_json::from_value(changed(claims, change)).unwrap()
-}
-
 pub(crate) fn redeemed(claims: Claims, refresh: &str) -> IdpAnswer {
     IdpAnswer::Redeemed {
-        claims: Box::new(claims),
+        claims: Ok(Box::new(claims)),
         refresh: Some(RefreshToken::new(refresh.to_owned())),
     }
 }

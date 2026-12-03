@@ -43,9 +43,13 @@ impl Runtime {
     /// The options of a raise the desktop agent left to the user, as the resolver shows them,
     /// each once: new instances of apps the manifest says handle the intent, and instances the
     /// window registry has for the app, with manifest titles. Anything else in `options` is
-    /// dropped, and only the first [`CHOICES`] offers are read.
+    /// dropped, and only the first [`CHOICES`] offers are read. There are none while nobody is
+    /// signed in.
     #[must_use]
     pub fn intent_choices(&self, options: &[AppIntent]) -> Vec<IntentChoice> {
+        if self.check_active().is_err() {
+            return Vec::new();
+        }
         let offered = options.iter().flat_map(|option| {
             let intent = option.intent.name.as_str();
             option.apps.iter().map(move |app| (intent, app))

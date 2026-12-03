@@ -1,0 +1,25 @@
+{
+  "$schema": "https://qordia.dev/schemas/platform-manifest.v1.json",
+  "platform": {
+    "id": "sign-in-desk",
+    "name": "Sign-in Desk",
+    "icon": "branding/acme.png",
+    "startWorkspace": "trading"
+  },
+  "auth": {
+    "issuer": "http://localhost:47801",
+    "clientId": "desk",
+    "scopes": ["profile"]
+  },
+  "apps": [
+    {
+      "appId": "blotter",
+      "title": "Blotter",
+      "type": "web",
+      "details": { "url": "blotter/index.html" },
+      "window": { "width": 720, "height": 420 },
+      "auth": { "scopes": ["openid", "profile"] }
+    }
+  ],
+  "workspaces": [{ "id": "trading", "title": "Trading", "apps": [{ "appId": "blotter" }] }]
+}

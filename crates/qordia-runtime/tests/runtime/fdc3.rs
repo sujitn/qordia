@@ -10,7 +10,6 @@ use qordia_fdc3::Rejection;
 use qordia_permissions::Command;
 use qordia_runtime::RuntimeError;
 use qordia_types::ErrorCode;
-use qordia_types::windows_v1::WindowEventType;
 use qordia_windows::fakes::Request;
 use qordia_windows::{HostError, HostEvent, WindowError};
 use serde_json::{Value, json};
@@ -87,8 +86,8 @@ fn an_open_launches_under_the_agents_id_and_is_answered_once_the_app_joins() {
         json!({ "appId": "chart", "instanceId": chart.to_string() })
     );
     let (launched, _) = desk.events.take().pop().unwrap();
-    assert_eq!(launched.type_, WindowEventType::AppLaunched);
-    assert_eq!(launched.window.instance_id, chart.to_string());
+    assert_eq!(launched["type"], "app.launched");
+    assert_eq!(launched["window"]["instanceId"], chart.to_string());
 }
 
 #[test]

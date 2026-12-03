@@ -1,12 +1,14 @@
 //! Calls from pages: one decoder and one set of rules, whichever adapter carries the call.
 
+use qordia_auth::{AccessToken, AppScopes, check_scopes};
 use qordia_core::{AppId, InstanceId};
 use qordia_manifest::App;
 use qordia_permissions::{Command, check_command, check_window};
+use qordia_types::session_v1::SessionState;
 use qordia_types::windows_v1 as wire;
-use qordia_types::{PlatformError, manifest_v1};
+use qordia_types::{PlatformError, User, manifest_v1};
 use qordia_windows::{Position, Size};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
 
 use super::Runtime;
@@ -23,7 +25,7 @@ pub enum Caller {
 }
 
 /// What a call answers with, as JSON.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[serde(untagged)]
 pub enum Answer {
     /// `null`: the runtime has passed it on. What comes of it arrives as a message or an event.
@@ -36,6 +38,17 @@ pub enum Answer {
     Window(wire::WindowInfo),
     /// `list_windows`.
     Windows(Vec<wire::WindowInfo>),
+    /// `get_token`.
+    Token(#[serde(serialize_with = "expose")] AccessToken),
+    /// `get_user`.
+    User(User),
+    /// `get_session`.
+    Session(SessionState),
+}
+
+/// Writes a token, for the app that asked for it.
+fn expose<S: Serializer>(token: &AccessToken, out: S) -> Result<S::Ok, S::Error> {
+    out.serialize_str(token.expose())
 }
 
 /// One of the desk's apps.
@@ -60,6 +73,7 @@ struct Args {
     position: Option<wire::Position>,
     size: Option<wire::Size>,
     message: Option<String>,
+    scopes: Option<Vec<String>>,
 }
 
 /// What is left of a call once it has run.
@@ -67,6 +81,10 @@ enum Next {
     Answer(Answer),
     /// Answer with this instance's window, once it is open.
     Describe(InstanceId),
+    /// Answer with an access token, once the provider gives one.
+    Token(AppScopes),
+    /// Answer once the user has signed in.
+    SignIn,
 }
 
 impl Runtime {
@@ -76,6 +94,8 @@ impl Runtime {
         match self.run(caller, command, args) {
             Ok(Next::Answer(answer)) => reply(Ok(answer)),
             Ok(Next::Describe(instance)) => self.describe(instance, reply),
+            Ok(Next::Token(scopes)) => self.get_token(scopes, reply),
+            Ok(Next::SignIn) => self.sign_in(reply),
             Err(error) => reply(Err(to_platform_error(&error))),
         }
     }
@@ -104,6 +124,23 @@ impl Runtime {
                     size: args.size.map(Size::try_from).transpose()?,
                 };
                 Ok(Next::Describe(self.launch(&app, placement)?))
+            }
+            (Command::GetSession, _) => Ok(Next::Answer(Answer::Session(self.session()))),
+            (Command::SignIn, _) => Ok(Next::SignIn),
+            (Command::CancelSignIn, _) => {
+                self.cancel_sign_in();
+                Ok(Next::Answer(Answer::Passed))
+            }
+            (Command::SignOut, _) => {
+                self.sign_out();
+                Ok(Next::Answer(Answer::Passed))
+            }
+            (Command::GetToken, Some((_, app))) => {
+                let scopes = need(args.scopes, "scopes")?;
+                Ok(Next::Token(check_scopes(app, &scopes)?))
+            }
+            (Command::GetUser, Some((_, app))) => {
+                Ok(Next::Answer(Answer::User(self.broker()?.user(app)?)))
             }
             (Command::CurrentWindow, Some((me, _))) => Ok(Next::Describe(me.clone())),
             (_, Some((me, app))) => self.run_for(me, app, command, args).map(Next::Answer),
@@ -143,9 +180,11 @@ impl Runtime {
         Ok(Answer::Passed)
     }
 
-    /// The instance `id` names, whose window `app` must be allowed to control. No page learns an
+    /// The instance `id` names, whose window `app` must be allowed to control. Nobody controls the
+    /// windows of a locked desk, so no app can bring one back. No page learns an
     /// id before the native window exists, so the host has it even if it is yet to say so.
     fn target(&self, app: &App, id: Option<String>) -> Result<InstanceId, RuntimeError> {
+        self.check_active()?;
         let id = need(id, "instanceId")?;
         let target = InstanceId::parse(&id)?;
         check_window(app, &self.app_of(&target)?.id)?;

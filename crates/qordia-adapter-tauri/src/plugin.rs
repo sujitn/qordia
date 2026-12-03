@@ -18,6 +18,7 @@ use tauri::plugin::{Builder, TauriPlugin};
 use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Manager, RunEvent, Runtime, State, Webview, WindowEvent};
 
+use crate::host::Hidden;
 use crate::pages::{self, Pages};
 use crate::reports::{self, News, Reports};
 use crate::resolver::{self, Choosing};
@@ -34,6 +35,7 @@ pub fn plugin<R: Runtime>() -> TauriPlugin<R> {
         .invoke_handler(invoked)
         .setup(|app, _api| {
             app.manage(Choosing::default());
+            app.manage(Hidden::default());
             calls::start(app)?;
             reports::start(app.clone())?;
             tick(app.clone())?;
@@ -108,7 +110,8 @@ fn invoked<R: Runtime>(invoke: Invoke<R>) -> bool {
     }
 }
 
-/// `watch_events`: what happens to the windows the calling app may control goes down `channel`.
+/// `watch_events`: what happens to the windows the calling app may control, and to the user's
+/// session, goes down `channel`.
 #[tauri::command]
 async fn watch_events<R: Runtime>(
     webview: Webview<R>,

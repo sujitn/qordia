@@ -1,18 +1,27 @@
-//! HTTPS adapters: the `Fetch` port for manifests (M1), and the remote `StateStore` and
-//! `IdpClient` from M4.
+//! HTTPS adapters: `Fetch` for manifests, and `IdpClient` and `Browser` for signing in. The remote
+//! `StateStore` comes in M5.
 //!
 //! Adapter crate: implements ports and holds no business rules. Which URLs may be loaded is
 //! decided by `qordia_manifest::check_network`; this crate only applies it on every hop.
 #![forbid(unsafe_code)]
 
+mod browser;
+mod id_token;
+mod idp;
+
 use std::error::Error;
+use std::sync::mpsc::SyncSender;
 use std::time::Duration;
 
+use qordia_auth::Report;
 use qordia_core::Limit;
 use qordia_manifest::{NetworkRefusal, check_network};
 use qordia_runtime::{Fetch, FetchError, Fetched};
 use reqwest::redirect::{Action, Attempt, Policy};
 use url::Url;
+
+pub use browser::SystemBrowser;
+pub use idp::HttpIdp;
 
 /// How long one fetch may take, redirects and body included.
 pub const FETCH_TIMEOUT: Duration = Duration::from_secs(15);
@@ -47,14 +56,12 @@ impl HttpFetch {
         if let Some(refusal) = refusal {
             return FetchError::NotAllowed(refusal.clone());
         }
-        let described =
-            causes(error).fold(error.to_string(), |text, cause| format!("{text}: {cause}"));
         if error.is_timeout() {
             FetchError::Timeout(self.timeout)
         } else if error.is_redirect() {
-            FetchError::Redirect(described)
+            FetchError::Redirect(describe(error))
         } else {
-            FetchError::Failed(described)
+            FetchError::Failed(describe(error))
         }
     }
 }
@@ -62,6 +69,39 @@ impl HttpFetch {
 /// The causes of `error`, such as a TLS or redirect-policy failure, nearest first.
 fn causes(error: &reqwest::Error) -> impl Iterator<Item = &(dyn Error + 'static)> {
     std::iter::successors(error.source(), |&cause| cause.source()).take(MAX_CAUSES)
+}
+
+/// `error` with its causes.
+fn describe(error: &reqwest::Error) -> String {
+    causes(error).fold(error.to_string(), |text, cause| format!("{text}: {cause}"))
+}
+
+/// The body of `response`, or `None` if it is longer than `max_bytes`. The client's timeout ends a
+/// server that trickles.
+async fn read(
+    mut response: reqwest::Response,
+    max_bytes: usize,
+) -> Result<Option<Vec<u8>>, reqwest::Error> {
+    let declared = response.content_length();
+    let declared = declared.and_then(|n| usize::try_from(n).ok());
+    if declared.is_some_and(|n| n > max_bytes) {
+        return Ok(None);
+    }
+    let mut body = Vec::with_capacity(declared.unwrap_or(0));
+    while let Some(chunk) = response.chunk().await? {
+        if body.len().saturating_add(chunk.len()) > max_bytes {
+            return Ok(None);
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(Some(body))
+}
+
+/// Passes `report` on to the runtime.
+fn tell(reports: &SyncSender<Report>, report: Report) {
+    if let Err(error) = reports.try_send(report) {
+        tracing::warn!(%error, "the runtime misses news of a sign-in");
+    }
 }
 
 /// Follows a redirect only to an allowed URL, and at most `Limit::Redirects` times.
@@ -80,7 +120,7 @@ fn redirect(attempt: Attempt<'_>) -> Action {
 impl Fetch for HttpFetch {
     async fn fetch(&self, url: &Url, max_bytes: usize) -> Result<Fetched, FetchError> {
         check_network(url)?;
-        let mut response = self
+        let response = self
             .client
             .get(url.clone())
             .send()
@@ -89,22 +129,10 @@ impl Fetch for HttpFetch {
         if !response.status().is_success() {
             return Err(FetchError::Status(response.status().as_u16()));
         }
-        let declared = response
-            .content_length()
-            .and_then(|n| usize::try_from(n).ok());
-        if declared.is_some_and(|n| n > max_bytes) {
-            return Err(FetchError::TooLarge(max_bytes));
-        }
         let final_url = response.url().clone();
-        let mut body = Vec::with_capacity(declared.unwrap_or(0));
-        // Bounded: the body grows by each chunk and stops past `max_bytes`; the client's
-        // timeout ends a server that trickles.
-        while let Some(chunk) = response.chunk().await.map_err(|e| self.classify(&e))? {
-            if body.len().saturating_add(chunk.len()) > max_bytes {
-                return Err(FetchError::TooLarge(max_bytes));
-            }
-            body.extend_from_slice(&chunk);
-        }
+        let body = read(response, max_bytes).await;
+        let body = body.map_err(|error| self.classify(&error))?;
+        let body = body.ok_or(FetchError::TooLarge(max_bytes))?;
         Ok(Fetched {
             url: final_url,
             body,

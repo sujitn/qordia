@@ -5,4 +5,5 @@ mod calls;
 mod choosing;
 mod fdc3;
 mod launching;
+mod session;
 mod support;

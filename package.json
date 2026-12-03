@@ -16,6 +16,7 @@
     "test": "vitest run --coverage",
     "reference": "typedoc",
     "conformance": "node tools/conformance/run.mjs",
+    "test:sign-in": "node tools/sign-in/run.mjs",
     "changeset": "changeset"
   },
   "devDependencies": {
@@ -23,6 +24,7 @@
     "@eslint/js": "^10.0.1",
     "@types/estree": "^1.0.11",
     "@types/node": "^22.20.7",
+    "@types/oidc-provider": "^9.15.0",
     "@vitest/coverage-v8": "^5.1.2",
     "esbuild": "0.28.2",
     "eslint": "^10.16.0",
@@ -30,6 +32,7 @@
     "happy-dom": "^21.0.4",
     "jscpd": "^5.4.3",
     "json-schema-to-typescript": "^16.0.0",
+    "oidc-provider": "^9.16.0",
     "prettier": "^3.10.1",
     "tsup": "^9.0.0",
     "typedoc": "^0.28.20",

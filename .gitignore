@@ -6,6 +6,8 @@ coverage/
 docs/api/
 *.tsbuildinfo
 .env
+# Desks that name a real tenant.
+*.local.json
 *.log
 .DS_Store
 

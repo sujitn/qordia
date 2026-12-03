@@ -1,0 +1,223 @@
+//! `IdpClient` over HTTPS. Each request starts with the provider's discovery document, so nothing
+//! here goes stale.
+
+use std::sync::mpsc::SyncSender;
+use std::time::Duration;
+
+use qordia_auth::{
+    AccessToken, Claims, ExchangeId, ExposeSecret, IdpAnswer, IdpClient, IdpError, IdpRequest,
+    Provider, RefreshToken, Report,
+};
+use qordia_core::{Limit, backoff};
+use qordia_manifest::Auth;
+use reqwest::header::CONTENT_TYPE;
+use reqwest::redirect::Policy;
+use reqwest::{Client, RequestBuilder, StatusCode};
+use serde::Deserialize;
+use tokio::runtime::Handle;
+use url::Url;
+use url::form_urlencoded::Serializer;
+
+use crate::id_token::verify;
+use crate::{FETCH_TIMEOUT, describe, read, tell};
+
+/// How long all the requests for one answer may take.
+const DEADLINE: Duration = Duration::from_secs(50);
+
+/// The wait before the first retry, and how many there are.
+const RETRY: Duration = Duration::from_millis(500);
+const RETRIES: usize = 3;
+
+/// Talks to the provider from `tasks`, and reports what it says.
+#[derive(Clone, Debug)]
+pub struct HttpIdp {
+    client: Client,
+    tasks: Handle,
+    reports: SyncSender<Report>,
+}
+
+#[derive(Deserialize)]
+struct Tokens {
+    access_token: String,
+    expires_in: Option<u64>,
+    refresh_token: Option<String>,
+    id_token: Option<String>,
+}
+
+impl HttpIdp {
+    /// A client whose requests run on `tasks`.
+    ///
+    /// # Errors
+    ///
+    /// When the TLS stack cannot be set up.
+    pub fn new(tasks: Handle, reports: SyncSender<Report>) -> Result<Self, IdpError> {
+        // A redirect could take the code or the refresh token elsewhere.
+        let client = Client::builder().redirect(Policy::none());
+        let client = client
+            .timeout(FETCH_TIMEOUT)
+            .build()
+            .map_err(|error| unreachable(&error))?;
+        Ok(Self {
+            client,
+            tasks,
+            reports,
+        })
+    }
+
+    async fn answer(&self, auth: &Auth, request: IdpRequest) -> Result<IdpAnswer, IdpError> {
+        let provider = self.provider(auth).await?;
+        match request {
+            IdpRequest::Discover => Ok(IdpAnswer::Discovered(provider.authorization)),
+            IdpRequest::Redeem {
+                code,
+                verifier,
+                redirect,
+            } => {
+                // First, so no refresh token is lost if they cannot be had.
+                let keys = self.get(provider.keys).await?;
+                let form = [
+                    ("grant_type", "authorization_code"),
+                    ("client_id", &auth.client_id),
+                    ("code", code.expose_secret()),
+                    ("code_verifier", verifier.expose_secret()),
+                    ("redirect_uri", redirect.as_str()),
+                ];
+                let tokens = self.tokens(provider.token, &form).await?;
+                let mut claims = verify(&tokens.id_token.unwrap_or_default(), &keys);
+                if let (Ok(claims), Some(url)) = (&mut claims, provider.user_info)
+                    && claims.lack_name()
+                {
+                    self.complete(claims, url, &tokens.access_token).await;
+                }
+                Ok(IdpAnswer::Redeemed {
+                    claims: claims.map(Box::new),
+                    refresh: tokens.refresh_token.map(RefreshToken::new),
+                })
+            }
+            IdpRequest::Refresh { token, scopes } => {
+                let form = [
+                    ("grant_type", "refresh_token"),
+                    ("client_id", &auth.client_id),
+                    ("refresh_token", token.expose()),
+                    ("scope", &scopes),
+                ];
+                let tokens = self.tokens(provider.token, &form).await?;
+                Ok(IdpAnswer::Refreshed {
+                    access: AccessToken::new(tokens.access_token),
+                    lasts: tokens.expires_in.map(Duration::from_secs),
+                    refresh: tokens.refresh_token.map(RefreshToken::new),
+                })
+            }
+        }
+    }
+
+    /// Asks for the user's name, which the desk can do without.
+    async fn complete(&self, claims: &mut Claims, user_info: Url, access_token: &str) {
+        let request = self.client.get(user_info).bearer_auth(access_token);
+        match self.exchange(request).await {
+            Ok((_, user_info)) => claims.complete(&user_info),
+            Err(error) => tracing::warn!(%error, "the provider does not say who signed in"),
+        }
+    }
+
+    async fn end(&self, auth: &Auth, token: &RefreshToken) -> Result<(), IdpError> {
+        let Some(revocation) = self.provider(auth).await?.revocation else {
+            return Ok(());
+        };
+        let form = [
+            ("client_id", auth.client_id.as_str()),
+            ("token", token.expose()),
+        ];
+        self.exchange(self.post(revocation, &form)).await.map(drop)
+    }
+
+    async fn provider(&self, auth: &Auth) -> Result<Provider, IdpError> {
+        let document = Url::parse(&Provider::document(&auth.issuer));
+        let document = document.map_err(|error| IdpError::Invalid(error.to_string()))?;
+        Provider::parse(&self.get(document).await?, &auth.issuer)
+    }
+
+    async fn get(&self, url: Url) -> Result<Vec<u8>, IdpError> {
+        let (status, body) = self.exchange(self.client.get(url)).await?;
+        if status.is_success() {
+            return Ok(body);
+        }
+        Err(IdpError::Unreachable(status.to_string()))
+    }
+
+    async fn tokens(&self, url: Url, form: &[(&str, &str)]) -> Result<Tokens, IdpError> {
+        let (status, body) = self.exchange(self.post(url, form)).await?;
+        if status.is_success() {
+            // The error would quote the answer, and so perhaps a token.
+            let unreadable = |_| IdpError::Invalid("it has no tokens".to_owned());
+            return serde_json::from_slice(&body).map_err(unreadable);
+        }
+        // A provider in trouble says nothing about the session.
+        let down = status.is_server_error() || status == StatusCode::TOO_MANY_REQUESTS;
+        let refusal = IdpError::refusal(&body).filter(|_| !down);
+        Err(refusal.unwrap_or_else(|| IdpError::Unreachable(status.to_string())))
+    }
+
+    fn post(&self, url: Url, form: &[(&str, &str)]) -> RequestBuilder {
+        let form = Serializer::new(String::new()).extend_pairs(form).finish();
+        let request = self.client.post(url);
+        let form_type = "application/x-www-form-urlencoded";
+        request.header(CONTENT_TYPE, form_type).body(form)
+    }
+
+    /// Sends `request`, again if the provider did not take it. One it may have taken is not sent
+    /// twice, as a refresh token may work only once.
+    async fn exchange(&self, request: RequestBuilder) -> Result<(StatusCode, Vec<u8>), IdpError> {
+        let mut waits = backoff(RETRY, RETRIES);
+        loop {
+            let again = request.try_clone();
+            let again = again.ok_or_else(|| IdpError::Invalid("a stream".to_owned()))?;
+            let sent = again.send().await;
+            let refused = sent
+                .as_ref()
+                .map_or_else(reqwest::Error::is_connect, |answer| {
+                    let busy = [
+                        StatusCode::TOO_MANY_REQUESTS,
+                        StatusCode::SERVICE_UNAVAILABLE,
+                    ];
+                    busy.contains(&answer.status())
+                });
+            let Some(wait) = waits.next().filter(|_| refused) else {
+                let answer = sent.map_err(|error| unreachable(&error))?;
+                let status = answer.status();
+                let body = read(answer, Limit::ProviderBytes.max()).await;
+                let body = body.map_err(|error| unreachable(&error))?;
+                let long = || IdpError::Invalid("it is too long".to_owned());
+                return Ok((status, body.ok_or_else(long)?));
+            };
+            tokio::time::sleep(wait).await;
+        }
+    }
+}
+
+impl IdpClient for HttpIdp {
+    fn send(&self, id: ExchangeId, auth: &Auth, request: IdpRequest) {
+        let (idp, auth) = (self.clone(), auth.clone());
+        self.tasks.spawn(async move {
+            let answer = tokio::time::timeout(DEADLINE, idp.answer(&auth, request)).await;
+            let late = |_| Err(IdpError::Unreachable("it took too long".to_owned()));
+            tell(
+                &idp.reports,
+                Report::Answered(id, answer.unwrap_or_else(late)),
+            );
+        });
+    }
+
+    fn revoke(&self, auth: &Auth, token: RefreshToken) {
+        let (idp, auth) = (self.clone(), auth.clone());
+        self.tasks.spawn(async move {
+            if let Err(error) = idp.end(&auth, &token).await {
+                tracing::warn!(%error, "cannot revoke a session at the sign-in provider");
+            }
+        });
+    }
+}
+
+fn unreachable(error: &reqwest::Error) -> IdpError {
+    IdpError::Unreachable(describe(error))
+}

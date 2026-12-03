@@ -2,12 +2,12 @@
 
 use core::time::Duration;
 
-use qordia_auth::{AuthError, IdpError, Input};
+use qordia_auth::{AuthError, IdpError, IdpRequest, Input};
 use qordia_core::Limit;
 use qordia_types::session_v1::SessionState;
 use serde_json::json;
 
-use crate::support::{Desk, claims, desk, kept, redeemed, refreshed, revoked};
+use crate::support::{Desk, desk, kept, redeemed, refreshed, revoked};
 
 fn signed_in() -> Desk {
     let mut desk = desk(&json!({}));
@@ -83,6 +83,24 @@ fn a_refusal_fails_the_call_and_an_outage_every_call() {
 }
 
 #[test]
+fn one_api_that_wants_more_of_the_user_does_not_lock_the_desk() {
+    let mut desk = signed_in();
+    desk.ask("trades", 1);
+    let (id, _) = desk.sent();
+    let more = IdpError::Ended("show a second factor".to_owned());
+    desk.report(id, Err(more.clone()));
+    let asked = desk.actions.iter().find_map(|action| match action {
+        qordia_auth::Action::Send(id, IdpRequest::Refresh { scopes, .. }) => Some((*id, scopes)),
+        _ => None,
+    });
+    let (id, scopes) = asked.unwrap();
+    assert_eq!(scopes, "offline_access openid");
+    assert_eq!(desk.replies(), [(1, Err(more.clone().into()))]);
+    desk.report(id, Ok(refreshed("a1", None)));
+    assert_eq!(desk.broker.state(), SessionState::Active);
+}
+
+#[test]
 fn the_provider_hears_from_an_idle_desk() {
     let mut desk = signed_in();
     desk.pass(Duration::from_mins(24));
@@ -126,7 +144,7 @@ fn a_sign_in_that_ends_too_late_is_revoked() {
     let id = desk.come_back(&page);
     desk.give(Input::SignOut);
     desk.take();
-    let claims = claims(&page, desk.now, &json!({}));
+    let claims = desk.claims(&page, &json!({}));
     desk.report(id, Ok(redeemed(claims, "r1")));
     assert_eq!(revoked(&desk.actions), ["r1"]);
     assert_eq!(desk.broker.state(), SessionState::SignedOut);

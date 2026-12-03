@@ -1,8 +1,8 @@
 //! `WindowHost` over Tauri: builds, places and closes app windows.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
-use qordia_core::InstanceId;
+use qordia_core::{InstanceId, lock};
 use qordia_windows::{Content, HostError, Position, Size, WindowHost, WindowSpec};
 use tauri::{
     AppHandle, LogicalPosition, LogicalSize, Manager, Runtime, WebviewUrl, WebviewWindow,
@@ -10,11 +10,23 @@ use tauri::{
 };
 use url::Url;
 
+use crate::launcher::{LAUNCHER, show_launcher};
 use crate::reports::{News, Reports};
 use crate::{bundle_scheme, window_label, window_of};
 
 /// The `window.fdc3` preload, bundled from `@qordia/sdk-fdc3` by `cargo xtask codegen`.
 const PRELOAD: &str = include_str!("generated/preload.js");
+
+/// Whether the windows of apps are hidden, held while they are shown or hidden.
+#[derive(Default)]
+pub(crate) struct Hidden(Mutex<bool>);
+
+/// Hides `window`, an app's or its intent resolver, if it opened while those are hidden.
+pub(crate) fn opened<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
+    let hidden = window.state::<Hidden>();
+    let hidden = lock(&hidden.0);
+    if *hidden { window.hide() } else { Ok(()) }
+}
 
 /// Opens app windows as Tauri webview windows.
 #[derive(Debug)]
@@ -78,6 +90,37 @@ impl<R: Runtime> WindowHost for TauriWindowHost<R> {
             window.set_focus()
         })
     }
+
+    fn show_apps(&self, shown: bool) {
+        let hidden = self.app.state::<Hidden>();
+        let mut hidden = lock(&hidden.0);
+        *hidden = !shown;
+        let mut windows = self.app.webview_windows();
+        windows.remove(LAUNCHER);
+        for (label, window) in windows {
+            let done = if shown { window.show() } else { window.hide() };
+            if let Err(error) = done {
+                tracing::warn!(label, %error, "cannot show or hide a window");
+            }
+        }
+    }
+
+    fn show_launcher(&self, shown: bool) {
+        if let Some(launcher) = self.app.get_webview_window(LAUNCHER) {
+            // It reloads to show the session as it is now.
+            let done = if shown {
+                launcher.reload()
+            } else {
+                launcher.close()
+            };
+            if let Err(error) = done {
+                tracing::warn!(%error, "cannot reload or close the launcher");
+            }
+        }
+        if shown {
+            show_launcher(&self.app);
+        }
+    }
 }
 
 fn webview_url(spec: &WindowSpec) -> Result<WebviewUrl, HostError> {
@@ -111,7 +154,7 @@ fn build<R: Runtime>(
     }
     builder
         .build()
-        .map(drop)
+        .and_then(|window| opened(&window))
         .map_err(|error| HostError::Failed(error.to_string()))
 }
 
