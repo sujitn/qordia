@@ -11,6 +11,8 @@ import { DIR, buildSuite, listen, run, serveSuite, writeDesk } from './suite.mjs
 const RUNTIME = `${process.env['CARGO_TARGET_DIR'] ?? 'target'}/debug/qordia-shell.exe`;
 const CONFORMANCE_APP = '/apps/app/index.html';
 const LOG = `${DIR}/runtime.log`;
+const WEBVIEW2_POLICY =
+  'HKLM\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments';
 /** The manual tests a user answers in the resolver; the harness picks the first app offered. */
 const RESOLVER_TESTS = [
   'fdc3.ResolveAmbiguousIntentTarget',
@@ -76,6 +78,10 @@ try {
 function launch(desk, port) {
   const args = `--remote-debugging-port=${String(port)}`;
   const env = { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: args, RUST_LOG: 'info' };
+  if (process.env['GITHUB_ACTIONS']) {
+    // The runner is an administrator, for whom WebView2 ignores the variable but not this policy.
+    run('reg', ['add', WEBVIEW2_POLICY, '/v', 'qordia-shell.exe', '/d', args, '/f'], '.');
+  }
   const child = spawn(RUNTIME, ['--manifest', desk], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   const out = createWriteStream(LOG);
   child.stdout.pipe(out);
