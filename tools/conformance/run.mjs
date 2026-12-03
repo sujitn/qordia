@@ -2,7 +2,7 @@
 // real windows, and fails unless every test runs and passes. Windows only for now: it drives the
 // webviews over WebView2's DevTools protocol. See docs/conformance.md.
 import { spawn } from 'node:child_process';
-import { createWriteStream, writeFileSync } from 'node:fs';
+import { createWriteStream, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 
 import { evaluate, page, until } from './devtools.mjs';
@@ -10,6 +10,7 @@ import { DIR, buildSuite, listen, run, serveSuite, writeDesk } from './suite.mjs
 
 const RUNTIME = `${process.env['CARGO_TARGET_DIR'] ?? 'target'}/debug/qordia-shell.exe`;
 const CONFORMANCE_APP = '/apps/app/index.html';
+const LOG = `${DIR}/runtime.log`;
 /** The manual tests a user answers in the resolver; the harness picks the first app offered. */
 const RESOLVER_TESTS = [
   'fdc3.ResolveAmbiguousIntentTarget',
@@ -58,6 +59,10 @@ const runtime = launch(desk, port);
 try {
   const results = await Promise.race([runAll(port), runtime.exited]);
   process.exitCode = report(results);
+} catch (error) {
+  // In CI the log goes with the runner, and it says why a window did not open.
+  console.error(`The end of the runtime's log, ${LOG}:\n${logTail()}`);
+  throw error;
 } finally {
   runtime.stop();
   suite.close();
@@ -69,11 +74,10 @@ try {
  * @param {number} port
  */
 function launch(desk, port) {
-  const log = `${DIR}/runtime.log`;
   const args = `--remote-debugging-port=${String(port)}`;
   const env = { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: args, RUST_LOG: 'info' };
   const child = spawn(RUNTIME, ['--manifest', desk], { env, stdio: ['ignore', 'pipe', 'pipe'] });
-  const out = createWriteStream(log);
+  const out = createWriteStream(LOG);
   child.stdout.pipe(out);
   child.stderr.pipe(out);
   /** @type {Promise<never>} */
@@ -81,7 +85,7 @@ function launch(desk, port) {
     child.once('error', reject);
     child.once('exit', (code) => {
       // The runtime is single-instance: a second one hands its arguments over and quits.
-      reject(new Error(`the runtime quit (${String(code)}); is another one running? See ${log}`));
+      reject(new Error(`the runtime quit (${String(code)}); is another one running? See ${LOG}`));
     });
   });
   exited.catch(() => undefined);
@@ -175,6 +179,15 @@ function report(results) {
   }
   console.log('Not run: fdc3.ChannelChangedEvent, which needs a channel selector.');
   return failed.length === 0 && results.length === EXPECTED ? 0 : 1;
+}
+
+/** The last 40 lines of the runtime's log. */
+function logTail() {
+  try {
+    return readFileSync(LOG, 'utf8').trimEnd().split('\n').slice(-40).join('\n');
+  } catch {
+    return '(the runtime wrote no log)';
+  }
 }
 
 /** A port that was free a moment ago, for WebView2's DevTools protocol. */
