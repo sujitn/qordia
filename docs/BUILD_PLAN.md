@@ -408,7 +408,7 @@ Do not keep a 2.2 agent, a 2.2 API facade or a 2.2 conformance gate.
 - **A facade costs forever.** It is a second API surface to test and document, and a second conformance run in CI.
 - **It can come back on demand.** If a pilot customer brings 2.x apps that call removed functions, E10 adds an optional `@qordia/fdc3-compat-2` package. The SDK split in this milestone leaves the hook for it, so dropping 2.2 now is reversible.
 
-This changes one product promise: "`window.fdc3` is pure FDC3 2.2, and existing FDC3 apps must run unchanged" becomes "`window.fdc3` is pure FDC3 3.0. FDC3 3.0 apps, and 2.x apps that use no APIs removed in 3.0, run unchanged." `CLAUDE.md` already carries the new promise (updated on 3 Dec 2026), and `docs/adr/0002-fdc3-3.md` records the decision.
+This changes one product promise: "`window.fdc3` is pure FDC3 2.2, and existing FDC3 apps must run unchanged" becomes "`window.fdc3` is pure FDC3 3.0. FDC3 3.0 apps, and 2.x apps that use no APIs removed in 3.0, run unchanged." `CLAUDE.md` already carries the new promise (updated on 3 Dec 2026), and E1 writes `docs/adr/0006-fdc3-3.md` to record the decision.
 
 ### Reference: what FDC3 3.0 changes
 
@@ -485,7 +485,7 @@ First, without changing code:
 1) report what M2 built (schemas, where metadata is created, every deprecated or removed FDC3 call in our code, current conformance results);
 2) list every FDC3 3.0 API method and DACP message that is new, changed or removed versus 2.2 (check the FINOS v3.0 release notes and spec), and the qordia-fdc3 and SDK change for each;
 3) show the plan for vendoring @finos/fdc3-schema 3.0 into schemas/ipc/fdc3/, the codec module, the DeliveryMetadata rules and the sdk-fdc3 core/ and api/v3.ts split;
-4) draft docs/adr/0002-fdc3-3.md. CLAUDE.md already targets FDC3 3.0; do not edit it or docs/BUILD_PLAN.md.
+4) draft docs/adr/0006-fdc3-3.md (0006 is the next free ADR number). CLAUDE.md already targets FDC3 3.0; do not edit it or docs/BUILD_PLAN.md.
 Wait for my OK. Then implement. Keep qordia-fdc3 pure (no Tauri, no tokio), rebuild it to WASM for @qordia/testing, and switch pnpm conformance and CI to the FDC3 3.0 runner. Do not build the experimental Security and Identity features.
 ```
 
@@ -499,7 +499,7 @@ Mostly process and documents, so it can run alongside any milestone.
 
 Tasks:
 - `SECURITY.md` with a security contact and disclosure policy, GitHub private vulnerability reporting, security advisories with CVE IDs, and fix targets (proposal: critical 7 days, high 30 days, medium next minor release).
-- ADR `docs/adr/0003-versioning-and-support.md`: semver for runtime and packages, an LTS line every 12 months with 18 months of security fixes (proposal), manifest schema compatibility rules, and a 2-release deprecation window. Never promise longer than Tauri, Rust and WebView2 support allows.
+- ADR `docs/adr/NNNN-versioning-and-support.md`, using the next free number in docs/adr/: semver for runtime and packages, an LTS line every 12 months with 18 months of security fixes (proposal), manifest schema compatibility rules, and a 2-release deprecation window. Never promise longer than Tauri, Rust and WebView2 support allows.
 - LTS branch and backport process (once M9 releases exist). Publish the support matrix on the docs site.
 - EU Cyber Resilience Act readiness runbook. Reporting has applied since 11 Sept 2026: a 24-hour early warning and a 72-hour notification for actively exploited vulnerabilities. The wider duties, including a stated support period, apply from 11 Dec 2027.
 - Whole-platform threat model in `docs/security/threat-model.md`, extending the M4 auth notes, reviewed at the end of every milestone.
