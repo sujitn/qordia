@@ -228,6 +228,19 @@ fn only_the_resolver_answers_its_choice_and_it_does_nothing_else() {
     assert_denied(&desk, &cases);
 }
 
+/// `@qordia/protocol` reports arguments Tauri cannot read by the start of this text.
+#[test]
+fn tauri_names_bad_arguments_as_the_sdk_expects() {
+    let desk = desk();
+    let chart = label(&desk, "chart");
+    let watch = "plugin:qordia|watch_events";
+    let error = invoke(&desk, &chart, CHART, watch, json!({})).unwrap_err();
+    assert!(
+        error.trim_matches('"').starts_with("invalid args"),
+        "{error}"
+    );
+}
+
 /// Each call `(why, window, url, command)` is refused by the ACL.
 fn assert_denied(desk: &App<MockRuntime>, cases: &[(&str, &str, &str, &str)]) {
     for &(why, window, url, command) in cases {
