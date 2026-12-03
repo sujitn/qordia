@@ -35,7 +35,9 @@ build();
 const idp = createServer();
 const issuer = `http://127.0.0.1:${String(await listen(idp))}`;
 const provider = createProvider(issuer, (user) => !gone.has(user));
-provider.on('refresh_token.saved', (token) => issued.push(token.jti));
+provider.on('grant.success', ({ body }) => {
+  issued.push(/** @type {{ refresh_token: string }} */ (body).refresh_token);
+});
 idp.on('request', (request, response) => void provider.callback()(request, response));
 const browser = createServer((request, response) => {
   text(request)

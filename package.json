@@ -16,7 +16,7 @@
     "test": "vitest run --coverage",
     "reference": "typedoc",
     "conformance": "node tools/conformance/run.mjs",
-    "test:sign-in": "node tools/sign-in/run.mjs",
+    "test:sign-in": "node tools/sign-in/run.mjs && node tools/sign-in/link.mjs",
     "changeset": "changeset"
   },
   "devDependencies": {

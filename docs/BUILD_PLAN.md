@@ -348,10 +348,10 @@ Tasks:
 
 Acceptance:
 - [ ] Sign-in works against the mock provider and against one real tenant (Entra ID or Okta dev).
-- [ ] An app asking for an undeclared scope gets a typed `PermissionDenied` error.
-- [ ] No refresh token appears in any webview storage, IPC payload or log (add a test).
-- [ ] Sign-out closes or locks every app window.
-- [ ] The session state machine has property tests, and no illegal transition compiles.
+- [x] An app asking for an undeclared scope gets a typed `PermissionDenied` error.
+- [x] No refresh token appears in any webview storage, IPC payload or log (add a test).
+- [x] Sign-out closes or locks every app window.
+- [x] The session state machine has property tests, and no illegal transition compiles.
 
 Prompt:
 ```

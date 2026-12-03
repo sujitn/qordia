@@ -19,7 +19,7 @@ mod model;
 use url::Url;
 
 pub use error::{Issue, ManifestError};
-pub use location::{NetworkRefusal, check_network};
+pub use location::{NetworkRefusal, check_network, is_desk_id};
 pub use model::{
     App, AppSource, Auth, Listing, Manifest, Platform, Workspace, WorkspaceId, WorkspaceKind,
 };

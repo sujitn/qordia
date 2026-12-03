@@ -104,7 +104,7 @@ fn desk_id(base: &Base, platform_id: &str, issues: &mut Issues) -> String {
 
 /// Lowercase letters, digits and hyphens, starting and ending with a letter or digit: safe
 /// as a segment of the runtime's app identifier. The length is capped on the whole desk id.
-fn is_desk_id(id: &str) -> bool {
+fn is_platform_id(id: &str) -> bool {
     let edge = |c: Option<char>| c.is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit());
     edge(id.chars().next())
         && edge(id.chars().next_back())
@@ -114,7 +114,7 @@ fn is_desk_id(id: &str) -> bool {
 }
 
 fn platform(record: &record::Platform, base: &Base, issues: &mut Issues) -> Platform {
-    if !is_desk_id(&record.id) {
+    if !is_platform_id(&record.id) {
         issues.push(Issue::new(
             "platform.id",
             format!("`{}` is not a valid desk id", record.id),

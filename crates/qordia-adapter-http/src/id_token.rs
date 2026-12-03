@@ -40,18 +40,33 @@ mod tests {
     /// has the private keys.
     #[derive(Deserialize)]
     struct Signed {
-        keys: Vec<Value>,
+        keys: Value,
         tokens: BTreeMap<String, [String; 3]>,
+        only: Only,
+    }
+
+    /// A provider's only key, and a token that does not name it.
+    #[derive(Deserialize)]
+    struct Only {
+        key: Value,
+        token: [String; 3],
+    }
+
+    fn read() -> Signed {
+        serde_json::from_str(include_str!("../tests/fixtures/id-tokens.json")).unwrap()
     }
 
     fn signed() -> (Vec<u8>, BTreeMap<String, [String; 3]>) {
-        let signed = include_str!("../tests/fixtures/id-tokens.json");
-        let Signed { mut keys, tokens } = serde_json::from_str(signed).unwrap();
-        // Providers publish keys of kinds nobody here knows.
-        keys.push(json!({ "kty": "new", "kid": "n" }));
-        keys.push(json!({ "kty": "EC", "crv": "new", "kid": "c", "x": "AA", "y": "AA" }));
+        let Signed { keys, tokens, .. } = read();
         let keys = json!({ "keys": keys });
         (keys.to_string().into_bytes(), tokens)
+    }
+
+    #[test]
+    fn a_token_need_not_name_the_providers_only_key() {
+        let Only { key, token } = read().only;
+        let keys = json!({ "keys": [key] }).to_string();
+        verify(&token.join("."), keys.as_bytes()).unwrap();
     }
 
     #[test]

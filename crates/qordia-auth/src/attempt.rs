@@ -2,8 +2,8 @@
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use qordia_core::{Limit, Timestamp};
-use qordia_manifest::Auth;
+use qordia_core::Timestamp;
+use qordia_manifest::{Auth, is_desk_id};
 use secrecy::{ExposeSecret, SecretString};
 use url::Url;
 
@@ -97,9 +97,7 @@ pub(crate) const fn wants_credentials(auth: &Auth) -> bool {
 pub fn desk_of(redirected: &Url) -> Option<String> {
     let state = field(redirected, "state")?;
     let (desk, _) = state.rsplit_once('.')?;
-    let allowed = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '.');
-    let fits = !desk.is_empty() && Limit::DeskIdLength.check(desk.len()).is_ok();
-    (fits && desk.chars().all(allowed)).then(|| desk.to_owned())
+    is_desk_id(desk).then(|| desk.to_owned())
 }
 
 /// The first query field called `name`.

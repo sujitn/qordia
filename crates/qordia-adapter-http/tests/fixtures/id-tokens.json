@@ -43,5 +43,20 @@
       "eyJpc3MiOiJodHRwczovL2xvZ2luLmFjbWUuZXhhbXBsZSIsInN1YiI6ImFsaWNlIiwiYXVkIjoiZGVzayIsImlhdCI6MTc5NjIxMTA0NSwiZXhwIjoxNzk2MjE0NjQ1LCJub25jZSI6Im4ifQ",
       "z79HoHxvzR7l6AwFlebCbNTHj5jptlxHXBk0nmtXPRY9_jTBarQZFTev4AQwhiI-u5XVVT9CwtV0jE8id6UnoZZ0nMfLF-PPV-tDBBp_O9aprsWoVzl5MDWjTi_ZPqNyLfXgJSYBT3Iw5VAruS4LftPJnUzP2Uf_NVLQHtolAvuOE9s4xgiW95M7hZ1aBUULIEpvdt_LcLGqBxuxwK0sM8d2LvY7CBf_5eflCAY7reMWWGdI95PdrbJS_2aZOVGM1_RiPF0as3vgGPjGGkP_qVFlYDzQvxtGAzZqwLS9Mh6xmhnsSIsCxDXH7yqzi9CCRoL-t72znXvkgUKK9LH1Cw"
     ]
+  },
+  "only": {
+    "key": {
+      "kty": "EC",
+      "x": "BxzTzFeY11damMSHU4yu9dSifMuF7pQ_vpjEvGVVhK0",
+      "y": "05dFjvvzX11gnx5cQIp9EXLdBUUm-Sx_2KB-SrP7tDM",
+      "crv": "P-256",
+      "kid": "only",
+      "use": "sig"
+    },
+    "token": [
+      "eyJhbGciOiJFUzI1NiJ9",
+      "eyJpc3MiOiJodHRwczovL2xvZ2luLmFjbWUuZXhhbXBsZSIsInN1YiI6ImFsaWNlIiwiYXVkIjoiZGVzayIsImlhdCI6MTc5NjIxMTA0NSwiZXhwIjoxNzk2MjE0NjQ1LCJub25jZSI6Im4ifQ",
+      "Nyso5t1J-RDcyh7D8Ah0mVGQyj3HcCuBCWV9SqI-iAW8OVHqaNVS1g5dvKkiQaSXloDYw2nOA5wJipDbK2jitg"
+    ]
   }
 }

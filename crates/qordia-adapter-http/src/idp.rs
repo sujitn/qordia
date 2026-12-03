@@ -24,6 +24,9 @@ use crate::{FETCH_TIMEOUT, describe, read, tell};
 /// How long all the requests for one answer may take.
 const DEADLINE: Duration = Duration::from_secs(50);
 
+/// How long the user's name may take. The refresh token waits for it.
+const NAME: Duration = Duration::from_secs(3);
+
 /// The wait before the first retry, and how many there are.
 const RETRY: Duration = Duration::from_millis(500);
 const RETRIES: usize = 3;
@@ -114,9 +117,11 @@ impl HttpIdp {
     /// Asks for the user's name, which the desk can do without.
     async fn complete(&self, claims: &mut Claims, user_info: Url, access_token: &str) {
         let request = self.client.get(user_info).bearer_auth(access_token);
-        match self.exchange(request).await {
-            Ok((_, user_info)) => claims.complete(&user_info),
-            Err(error) => tracing::warn!(%error, "the provider does not say who signed in"),
+        let answer = tokio::time::timeout(NAME, self.exchange(request)).await;
+        if let Ok(Ok((_, user_info))) = answer {
+            claims.complete(&user_info);
+        } else {
+            tracing::warn!("the sign-in provider does not give the user's name");
         }
     }
 
