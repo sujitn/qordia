@@ -171,11 +171,19 @@ pub struct Auth {
     ///The desk's public client id at the provider.
     #[serde(rename = "clientId")]
     pub client_id: ::std::string::String,
-    ///The provider's issuer URL.
+    ///The provider's issuer URL, exactly as its discovery document has it.
     pub issuer: ::std::string::String,
-    ///Scopes requested at sign-in.
+    ///The redirect address registered with the provider: http on localhost, on any free port unless it names one, or `qordia://auth`. `http://localhost/callback` by default.
+    #[serde(
+        rename = "redirectUri",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub redirect_uri: ::std::option::Option<::std::string::String>,
+    ///The scopes apps may use. `openid` and `offline_access` are always requested.
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
     pub scopes: ::std::vec::Vec<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub session: ::std::option::Option<SessionPolicy>,
 }
 ///Context types the app broadcasts and listens for on user channels.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Default, Eq, PartialEq)]
@@ -299,12 +307,16 @@ pub enum Permission {
     ///See, control and hear from the windows of every app, not only its own.
     #[serde(rename = "windows.manage")]
     WindowsManage,
+    ///Sign the user out of the desk.
+    #[serde(rename = "auth.signOut")]
+    AuthSignOut,
 }
 impl ::std::fmt::Display for Permission {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::AppsLaunch => f.write_str("apps.launch"),
             Self::WindowsManage => f.write_str("windows.manage"),
+            Self::AuthSignOut => f.write_str("auth.signOut"),
         }
     }
 }
@@ -314,6 +326,7 @@ impl ::std::str::FromStr for Permission {
         match value {
             "apps.launch" => Ok(Self::AppsLaunch),
             "windows.manage" => Ok(Self::WindowsManage),
+            "auth.signOut" => Ok(Self::AuthSignOut),
             _ => Err("invalid value".into()),
         }
     }
@@ -392,6 +405,23 @@ pub struct Screenshot {
         skip_serializing_if = "::std::option::Option::is_none"
     )]
     pub type_: ::std::option::Option<::std::string::String>,
+}
+///When the desk locks. With any limit, the user shows credentials at every sign-in.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Default, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SessionPolicy {
+    ///Lock after the user has not touched the keyboard or mouse for this long, in any program.
+    #[serde(
+        rename = "idleMinutes",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub idle_minutes: ::std::option::Option<i64>,
+    ///Lock this long after the user signed in.
+    #[serde(
+        rename = "maxMinutes",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub max_minutes: ::std::option::Option<i64>,
 }
 ///The central state service that stores layouts and app state.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]

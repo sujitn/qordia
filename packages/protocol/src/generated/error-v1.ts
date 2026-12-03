@@ -7,6 +7,7 @@ export type ErrorCode =
   | 'invalid_input'
   | 'not_found'
   | 'permission_denied'
+  | 'unauthenticated'
   | 'limit_exceeded'
   | 'timeout'
   | 'unavailable'

@@ -80,7 +80,7 @@ Other:
 ## Tech choices
 - Rust stable, edition 2021 or newer, Tauri 2.x (pinned in Cargo.lock), serde, thiserror, tracing. tokio is used in adapters and the runtime only, never in domain crates.
 - Codegen: `typify` (or `schemars` round-trip) for Rust, `json-schema-to-typescript` for TS.
-- Auth: the `openidconnect` crate, `keyring`, and `tauri-plugin-deep-link`.
+- Auth: our own OpenID Connect client rules in `qordia-auth`, `jsonwebtoken`, `keyring-core`, and `tauri-plugin-deep-link` (ADR 0005).
 - Official Tauri plugins: single-instance, window-state, updater, notification, deep-link, global-shortcut.
 - TypeScript 5 strict, pnpm workspaces, tsup, Vite, Vitest, `@finos/fdc3` for types.
 - Quality tools: clippy (pedantic plus selected restriction lints), rustfmt, cargo-deny, cargo-machete, cargo-llvm-cov, cargo-fuzz, proptest, miri (core and domain crates), eslint (strict-type-checked), prettier, jscpd. Releases use Changesets.

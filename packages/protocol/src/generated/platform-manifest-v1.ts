@@ -7,7 +7,7 @@ export type AppType = 'web';
 /**
  * A platform feature an app may use.
  */
-export type Permission = 'apps.launch' | 'windows.manage';
+export type Permission = 'apps.launch' | 'windows.manage' | 'auth.signOut';
 
 /**
  * A Qordia desk: its branding, apps, workspaces, modules, sign-in and state service. The runtime reads it at start-up, so the same runtime binary runs any desk. Relative paths and URLs in it resolve against the manifest's own location.
@@ -340,7 +340,7 @@ export interface Module {
  */
 export interface Auth {
   /**
-   * The provider's issuer URL.
+   * The provider's issuer URL, exactly as its discovery document has it.
    */
   issuer: string;
   /**
@@ -348,9 +348,27 @@ export interface Auth {
    */
   clientId: string;
   /**
-   * Scopes requested at sign-in.
+   * The scopes apps may use. `openid` and `offline_access` are always requested.
    */
   scopes?: string[];
+  /**
+   * The redirect address registered with the provider: http on localhost, on any free port unless it names one, or `qordia://auth`. `http://localhost/callback` by default.
+   */
+  redirectUri?: string;
+  session?: SessionPolicy;
+}
+/**
+ * When the desk locks. With any limit, the user shows credentials at every sign-in.
+ */
+export interface SessionPolicy {
+  /**
+   * Lock after the user has not touched the keyboard or mouse for this long, in any program.
+   */
+  idleMinutes?: number;
+  /**
+   * Lock this long after the user signed in.
+   */
+  maxMinutes?: number;
 }
 /**
  * The central state service that stores layouts and app state.

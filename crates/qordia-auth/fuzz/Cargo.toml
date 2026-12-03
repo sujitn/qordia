@@ -1,0 +1,25 @@
+# cargo-fuzz target for what a sign-in reads from outside. Run it with
+# `cargo +nightly fuzz run sign_in` from crates/qordia-auth. See crates/qordia-manifest/fuzz.
+[package]
+name = "qordia-auth-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+qordia-auth = { path = ".." }
+url = "2.5"
+
+[[bin]]
+name = "sign_in"
+path = "fuzz_targets/sign_in.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
+members = ["."]

@@ -20,6 +20,8 @@ pub enum ErrorCode {
     NotFound,
     #[serde(rename = "permission_denied")]
     PermissionDenied,
+    #[serde(rename = "unauthenticated")]
+    Unauthenticated,
     #[serde(rename = "limit_exceeded")]
     LimitExceeded,
     #[serde(rename = "timeout")]
@@ -37,6 +39,7 @@ impl ::std::fmt::Display for ErrorCode {
             Self::InvalidInput => f.write_str("invalid_input"),
             Self::NotFound => f.write_str("not_found"),
             Self::PermissionDenied => f.write_str("permission_denied"),
+            Self::Unauthenticated => f.write_str("unauthenticated"),
             Self::LimitExceeded => f.write_str("limit_exceeded"),
             Self::Timeout => f.write_str("timeout"),
             Self::Unavailable => f.write_str("unavailable"),
@@ -52,6 +55,7 @@ impl ::std::str::FromStr for ErrorCode {
             "invalid_input" => Ok(Self::InvalidInput),
             "not_found" => Ok(Self::NotFound),
             "permission_denied" => Ok(Self::PermissionDenied),
+            "unauthenticated" => Ok(Self::Unauthenticated),
             "limit_exceeded" => Ok(Self::LimitExceeded),
             "timeout" => Ok(Self::Timeout),
             "unavailable" => Ok(Self::Unavailable),

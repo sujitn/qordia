@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod app;
+mod backoff;
 mod clock;
 mod error;
 mod id;
@@ -13,11 +14,13 @@ mod id_gen;
 mod limits;
 mod lock;
 mod queue;
+mod redact;
 
 #[cfg(any(test, feature = "fakes"))]
 pub mod fakes;
 
-pub use app::{App, AppId, AppKey, Instance, InstanceId};
+pub use app::{App, AppId, AppKey, Instance, InstanceId, Scope, ScopeKind};
+pub use backoff::backoff;
 pub use clock::{Clock, Timestamp};
 pub use error::{Classify, CoreError, ErrorCode, IdRejection};
 pub use id::{Id, IdKind};
@@ -25,3 +28,4 @@ pub use id_gen::IdGen;
 pub use limits::Limit;
 pub use lock::lock;
 pub use queue::{BoundedQueue, Overflow};
+pub use redact::redact;

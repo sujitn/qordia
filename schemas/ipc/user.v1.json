@@ -1,0 +1,23 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://qordia.dev/schemas/ipc/user.v1.json",
+  "title": "User",
+  "description": "The signed-in user, as far as the app's scopes cover.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id"],
+  "properties": {
+    "id": {
+      "description": "The provider's id for the user (`sub`).",
+      "type": "string"
+    },
+    "name": {
+      "description": "Needs the `profile` scope.",
+      "type": "string"
+    },
+    "email": {
+      "description": "Needs the `email` scope.",
+      "type": "string"
+    }
+  }
+}

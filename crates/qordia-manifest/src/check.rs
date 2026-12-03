@@ -6,10 +6,10 @@ use std::collections::BTreeSet;
 use qordia_core::{AppId, Limit};
 use qordia_types::manifest_v1 as record;
 
-use crate::apps;
 use crate::error::{Issue, Issues, ManifestError};
 use crate::location::Base;
 use crate::model::{Manifest, Platform, Workspace, WorkspaceId};
+use crate::{apps, auth};
 
 pub(crate) const SPLIT: &str = "split the desk into several manifests";
 
@@ -19,7 +19,10 @@ pub(crate) fn check(
 ) -> Result<Manifest, ManifestError> {
     let mut issues = Issues::default();
     let platform = platform(&manifest.platform, base, &mut issues);
-    let apps = apps::apps(&manifest.apps, base, &mut issues);
+    let scopes = auth::desk_scopes(manifest.auth.as_ref(), &mut issues);
+    let apps = apps::apps(&manifest.apps, &scopes, base, &mut issues);
+    let auth = manifest.auth.as_ref();
+    let auth = auth.and_then(|record| auth::check(record, scopes, &mut issues));
     let known: BTreeSet<&str> = manifest.apps.iter().map(|a| a.app_id.as_str()).collect();
     let workspaces = workspaces(&manifest.workspaces, &known, &mut issues);
     // When the list itself was rejected, the start workspace cannot be checked against it.
@@ -44,6 +47,7 @@ pub(crate) fn check(
         apps,
         workspaces,
         start_workspace,
+        auth,
     })
 }
 

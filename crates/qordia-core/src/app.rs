@@ -1,4 +1,4 @@
-//! Ids for apps and their running instances, shared by every domain crate.
+//! Ids for apps, their running instances and their scopes, shared by every domain crate.
 
 use core::fmt;
 
@@ -21,6 +21,14 @@ impl IdKind for Instance {
 }
 /// One running instance of an app (FDC3 `AppIdentifier.instanceId`).
 pub type InstanceId = Id<Instance>;
+
+/// Marker for [`Scope`].
+pub enum ScopeKind {}
+impl IdKind for ScopeKind {
+    const NAME: &'static str = "scope";
+}
+/// An OAuth scope: what an access token is good for.
+pub type Scope = Id<ScopeKind>;
 
 /// An app id reduced to lowercase ASCII letters, digits and `-`, so it can go into window
 /// labels, URL schemes and host names. It starts and ends with a letter or digit, and is at

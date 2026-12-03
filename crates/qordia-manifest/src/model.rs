@@ -1,9 +1,10 @@
 //! The checked manifest: typed ids, resolved locations and validated sizes. Every value
 //! here passed the checks in `check`, so consumers need not check again.
 
+use core::time::Duration;
 use std::collections::{BTreeMap, BTreeSet};
 
-use qordia_core::{AppId, AppKey, Id, IdKind};
+use qordia_core::{AppId, AppKey, Id, IdKind, Scope};
 use qordia_types::manifest_v1::{self, Icon, IntentHandler, Permission, Screenshot};
 use qordia_windows::Size;
 use url::Url;
@@ -26,6 +27,7 @@ pub struct Manifest {
     pub(crate) apps: Vec<App>,
     pub(crate) workspaces: Vec<Workspace>,
     pub(crate) start_workspace: Option<WorkspaceId>,
+    pub(crate) auth: Option<Auth>,
 }
 
 impl Manifest {
@@ -72,6 +74,30 @@ impl Manifest {
         let id = self.start_workspace.as_ref()?;
         self.workspaces.iter().find(|w| w.id == *id)
     }
+
+    /// How the desk's user signs in, if they do.
+    #[must_use]
+    pub const fn auth(&self) -> Option<&Auth> {
+        self.auth.as_ref()
+    }
+}
+
+/// How the desk's user signs in, through an OIDC provider.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Auth {
+    /// The provider's issuer URL, as its own documents spell it.
+    pub issuer: String,
+    /// The desk's public client id there.
+    pub client_id: String,
+    /// The scopes apps may have tokens for, `openid` among them.
+    pub scopes: BTreeSet<Scope>,
+    /// Where the provider sends the browser back to: http on a loopback host, or
+    /// `qordia://auth`.
+    pub redirect: Url,
+    /// How long the user may be idle before the desk locks.
+    pub idle: Option<Duration>,
+    /// How long after sign-in the desk locks.
+    pub longest: Option<Duration>,
 }
 
 /// The desk's identity and branding.
@@ -102,6 +128,8 @@ pub struct App {
     pub resizable: bool,
     /// The platform features it may use. Nothing else is granted.
     pub permissions: BTreeSet<Permission>,
+    /// The scopes it may have access tokens for, all of them the desk's.
+    pub scopes: BTreeSet<Scope>,
     /// How it describes itself to other FDC3 apps.
     pub listing: Listing,
     /// The intents it handles (`interop.intents.listensFor`), by name. Each names at least one

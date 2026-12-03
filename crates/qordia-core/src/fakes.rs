@@ -32,9 +32,8 @@ impl FakeClock {
     /// new time. One atomic update, so concurrent advances are never lost.
     pub fn advance(&self, duration: Duration) -> Timestamp {
         let step = |millis: u64| {
-            Timestamp::from_millis(millis)
-                .checked_add(duration)
-                .map_or(u64::MAX, Timestamp::as_millis)
+            let now = Timestamp::from_millis(millis);
+            now.saturating_add(duration).as_millis()
         };
         let previous = self.now.update(Ordering::SeqCst, Ordering::SeqCst, step);
         Timestamp::from_millis(step(previous))

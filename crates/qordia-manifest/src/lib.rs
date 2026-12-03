@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 mod apps;
+mod auth;
 mod check;
 mod decode;
 mod error;
@@ -20,7 +21,7 @@ use url::Url;
 pub use error::{Issue, ManifestError};
 pub use location::{NetworkRefusal, check_network};
 pub use model::{
-    App, AppSource, Listing, Manifest, Platform, Workspace, WorkspaceId, WorkspaceKind,
+    App, AppSource, Auth, Listing, Manifest, Platform, Workspace, WorkspaceId, WorkspaceKind,
 };
 pub use qordia_types::manifest_v1::Permission;
 
