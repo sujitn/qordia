@@ -22,3 +22,11 @@ td {
 #status {
   opacity: 0.7;
 }
+
+tbody tr {
+  cursor: pointer;
+}
+
+tr.selected {
+  background: color-mix(in srgb, #2f7de1 18%, transparent);
+}

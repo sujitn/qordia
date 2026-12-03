@@ -12,6 +12,8 @@ and shares context and intents between them through FDC3 2.2.
 - Rust (the pinned version in `rust-toolchain.toml` installs automatically through rustup)
 - The [Tauri 2 prerequisites](https://tauri.app/start/prerequisites/) for your OS
 - For the quality gates: `cargo install cargo-deny cargo-machete cargo-llvm-cov`
+- For `pnpm build`, which compiles the agent to WebAssembly for `@qordia/testing`:
+  `cargo install wasm-pack`
 
 ## Commands
 
@@ -22,7 +24,7 @@ and shares context and intents between them through FDC3 2.2.
 | `cargo xtask check` | Every quality gate (fmt, hygiene, deps, codegen, clippy, machete, deny, jscpd, test with coverage) |
 | `cargo xtask check deps clippy` | Only the named gates |
 | `cargo xtask codegen` | Regenerate Rust and TypeScript types from `schemas/` |
-| `pnpm lint` / `pnpm test` | TypeScript typecheck, eslint, prettier / Vitest |
+| `pnpm lint` / `pnpm test` | TypeScript typecheck, eslint, prettier (after `pnpm build`) / Vitest, which first rebuilds the agent for `@qordia/testing` |
 
 ## Layout
 

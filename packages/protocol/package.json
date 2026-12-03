@@ -12,6 +12,7 @@
   "sideEffects": false,
   "exports": {
     ".": {
+      "@qordia/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     }
@@ -22,5 +23,8 @@
   "scripts": {
     "build": "tsup src/index.ts --format esm --dts --clean",
     "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "2.13.0"
   }
 }

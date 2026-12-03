@@ -8,6 +8,9 @@ use url::Url;
 
 use crate::{bundle_scheme, desk, instance_of, window_label};
 
+/// The `window.fdc3` preload, bundled from `@qordia/sdk-fdc3` by `cargo xtask codegen`.
+const PRELOAD: &str = include_str!("generated/preload.js");
+
 /// Opens app windows as Tauri webview windows.
 #[derive(Debug)]
 pub struct TauriWindowHost<R: Runtime> {
@@ -74,12 +77,42 @@ fn build<R: Runtime>(
     let label = window_label(&spec.key, &spec.instance);
     let (width, height) = (f64::from(spec.size.width()), f64::from(spec.size.height()));
     WebviewWindowBuilder::new(app, label, url)
+        .initialization_script(preload(spec))
         .title(&spec.title)
         .inner_size(width, height)
         .resizable(spec.resizable)
         .build()
         .map(drop)
         .map_err(|error| HostError::Failed(error.to_string()))
+}
+
+/// The preload for the window of `spec`. It runs before the page's own scripts, on every page
+/// the window loads, but installs `window.fdc3` only on the app's own origin: not on a sign-in
+/// page or a site the app links to. It finds the window's app instance as `QORDIA_IDENTITY` in
+/// the function around it, so it leaves no global behind but `window.fdc3`.
+fn preload(spec: &WindowSpec) -> String {
+    let origin = serde_json::Value::String(origin(spec));
+    let identity = serde_json::json!({
+        "appId": spec.app.as_str(),
+        "instanceId": spec.instance.to_string(),
+    });
+    format!(
+        "(function () {{\n\"use strict\";\nif (location.origin !== {origin}) return;\nconst QORDIA_IDENTITY = {identity};\n{PRELOAD}\n}})();\n"
+    )
+}
+
+/// The origin of the app's pages, as `location.origin` gives it. Tauri serves a custom scheme
+/// as `http://<scheme>.localhost` on Windows and Android, and as `<scheme>://localhost`
+/// elsewhere.
+fn origin(spec: &WindowSpec) -> String {
+    let scheme = bundle_scheme(&spec.key);
+    match &spec.content {
+        Content::Remote(url) => url.origin().ascii_serialization(),
+        Content::Bundle { .. } if cfg!(any(windows, target_os = "android")) => {
+            format!("http://{scheme}.localhost")
+        }
+        Content::Bundle { .. } => format!("{scheme}://localhost"),
+    }
 }
 
 /// Passes a report to the runtime `app` manages. A report the registry rejects is logged.
@@ -101,9 +134,11 @@ mod tests {
     use qordia_windows::Size;
 
     fn spec(content: Content) -> WindowSpec {
+        let app = AppId::parse("Blotter").unwrap();
         WindowSpec {
+            key: AppKey::of(&app).unwrap(),
+            app,
             instance: InstanceId::generate(&SequentialIdGen::new()),
-            key: AppKey::of(&AppId::parse("Blotter").unwrap()).unwrap(),
             title: "Blotter".to_owned(),
             content,
             size: Size::DEFAULT,
@@ -124,5 +159,35 @@ mod tests {
         let remote = Url::parse("https://charts.acme.example/").unwrap();
         let url = webview_url(&spec(Content::Remote(remote.clone()))).unwrap();
         assert!(matches!(url, WebviewUrl::External(u) if u == remote));
+    }
+
+    #[test]
+    fn the_preload_names_its_window_in_a_scope_of_its_own() {
+        let spec = spec(Content::Remote(
+            Url::parse("https://a.example:8443/app/").unwrap(),
+        ));
+        let script = preload(&spec);
+        let identity = format!(
+            r#"const QORDIA_IDENTITY = {{"appId":"Blotter","instanceId":"{}"}};"#,
+            spec.instance
+        );
+        assert!(script.starts_with("(function () {"), "{}", &script[..40]);
+        assert!(script.contains(r#"if (location.origin !== "https://a.example:8443") return;"#));
+        assert!(script.contains(&identity));
+        assert!(script.contains(PRELOAD.trim_end()));
+        assert!(script.ends_with("})();\n"));
+    }
+
+    #[test]
+    fn a_bundles_pages_have_the_origin_tauri_serves_its_scheme_under() {
+        let bundle = spec(Content::Bundle {
+            path: "/index.html".to_owned(),
+        });
+        let expected = if cfg!(windows) {
+            "http://app-blotter.localhost"
+        } else {
+            "app-blotter://localhost"
+        };
+        assert_eq!(origin(&bundle), expected);
     }
 }

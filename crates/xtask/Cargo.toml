@@ -16,6 +16,7 @@ schemars = { workspace = true }
 serde_json = { workspace = true }
 syn = { workspace = true, features = ["full", "visit"] }
 typify = { workspace = true }
+typespace = { workspace = true }
 
 [lints]
 workspace = true

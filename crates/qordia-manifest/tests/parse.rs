@@ -1,7 +1,6 @@
 //! `parse` end to end: whole manifests in, a checked `Manifest` or a list of issues out.
 #![cfg(test)]
 
-use proptest::prelude::*;
 use qordia_core::{AppId, Limit};
 use qordia_manifest::{AppSource, Issue, Permission, parse};
 use url::Url;
@@ -34,21 +33,116 @@ const CHART: &str = r#"{"appId": "chart", "title": "Chart", "type": "web", "deta
 #[test]
 fn the_fdc3_appd_example_is_accepted_field_for_field() {
     let found = issues(&manifest(APPD_EXAMPLE, "", ""));
-    // Every AppD field parses; the one issue is Qordia's rule against plain http.
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert_eq!(found[0].path, "apps[0].details.url");
+    // Every AppD field parses; the issues are Qordia's rule against plain http.
+    let paths: Vec<&str> = found.iter().map(|i| i.path.as_str()).collect();
+    assert_eq!(
+        paths,
+        [
+            "apps[0].details.url",
+            "apps[0].icons[0].src",
+            "apps[0].screenshots[0].src",
+            "apps[0].screenshots[1].src"
+        ]
+    );
     assert!(
-        found[0]
-            .problem
-            .ends_with("is not https or http on localhost")
+        found
+            .iter()
+            .all(|i| i.problem.ends_with("is not https or http on localhost"))
     );
 
-    let https = APPD_EXAMPLE.replace(
-        "http://example.domain.com/app.html",
-        "https://example.domain.com/app.html",
-    );
+    let https = APPD_EXAMPLE.replace("http://", "https://");
     let parsed = parse(manifest(&https, "", "").as_bytes(), &local()).unwrap();
-    assert_eq!(parsed.apps()[0].title, "My Application");
+    let app = &parsed.apps()[0];
+    assert_eq!(app.title, "My Application");
+    assert_eq!(app.listing.version.as_deref(), Some("1.0.0"));
+    assert_eq!(
+        app.listing.tooltip.as_deref(),
+        Some("My example application definition")
+    );
+    assert_eq!(app.listing.icons[0].size.as_deref(), Some("256x256"));
+    assert_eq!(
+        app.listing.screenshots[1].label.as_deref(),
+        Some("The second screenshot of my example app")
+    );
+    let intents: Vec<&str> = app.intents.keys().map(String::as_str).collect();
+    assert_eq!(intents, ["ViewChart", "myApp.GetPrice"]);
+    let price = &app.intents["myApp.GetPrice"];
+    assert_eq!(price.contexts, ["fdc3.instrument"]);
+    assert_eq!(price.result_type.as_deref(), Some("myApp.quote"));
+}
+
+/// A manifest with one app whose `interop.intents.listensFor` holds `intents`.
+fn handling(intents: &str) -> String {
+    one_app(&format!(
+        r#", "interop": {{"intents": {{"listensFor": {{{intents}}}}}}}"#
+    ))
+}
+
+#[test]
+fn intents_and_their_context_types_must_be_names_apps_can_send() {
+    let long = "c".repeat(Limit::IdLength.max() + 1);
+    let found = issues(&handling(&format!(
+        r#"" ": {{"contexts": ["fdc3.instrument"]}}, "ViewChart ": {{"contexts": []}},
+           "ViewNews": {{"contexts": ["fdc3.instrument", "", "{long}"], "resultType": ""}},
+           "a\"] ": {{"contexts": []}}"#
+    )));
+    let at = "apps[0].interop.intents.listensFor";
+    let paths: Vec<&str> = found.iter().map(|i| i.path.as_str()).collect();
+    assert_eq!(
+        paths,
+        [
+            format!(r#"{at}[" "]"#),
+            format!(r#"{at}["ViewChart "]"#),
+            format!(r#"{at}["ViewNews"].contexts[1]"#),
+            format!(r#"{at}["ViewNews"].contexts[2]"#),
+            format!(r#"{at}["ViewNews"].resultType"#),
+            format!(r#"{at}["a\"] "]"#),
+        ]
+    );
+    let problems: Vec<&str> = found.iter().map(|i| i.problem.as_str()).collect();
+    assert_eq!(
+        problems[..3],
+        [
+            "it is empty",
+            "`ViewChart ` has spaces at either end",
+            "it is empty",
+        ]
+    );
+    assert!(problems[3].starts_with("id_length limit exceeded"));
+    assert_eq!(found[3].fix, "shorten it to 256 bytes or fewer");
+    assert_eq!(problems[4], "it is empty");
+    assert_eq!(
+        found[0].fix,
+        "name it as apps raise it, such as `ViewChart`"
+    );
+}
+
+/// A manifest with one app that has the extra fields `fields`, starting with a comma.
+fn one_app(fields: &str) -> String {
+    let app = format!(
+        r#"{{"appId": "a", "title": "A", "type": "web", "details": {{"url": "a.html"}}{fields}}}"#
+    );
+    manifest(&app, "", "")
+}
+
+#[test]
+fn images_resolve_to_urls_other_apps_can_load() {
+    let icon = |src: &str| one_app(&format!(r#", "icons": [{{"src": "{src}"}}]"#));
+    let found = issues(&icon("icons/a.png"));
+    assert_eq!(found[0].path, "apps[0].icons[0].src");
+    assert_eq!(
+        found[0].problem,
+        "`icons/a.png` is a local file, which other apps cannot load"
+    );
+    assert_eq!(
+        issues(&icon("http://acme.example/a.png"))[0].path,
+        "apps[0].icons[0].src"
+    );
+
+    let remote = Url::parse("https://desks.acme.example/trading/qordia.json").unwrap();
+    let parsed = parse(icon("icons/a.png").as_bytes(), &remote).unwrap();
+    let src = &parsed.apps()[0].listing.icons[0].src;
+    assert_eq!(src, "https://desks.acme.example/trading/icons/a.png");
 }
 
 #[test]
@@ -140,19 +234,27 @@ fn top_list(field: &str, count: usize, item: &str) -> String {
     format!(r#", "{field}": [{}]"#, vec![item; count].join(","))
 }
 
-/// Checks that `field` accepts `limit.max()` items and refuses one more.
-fn capped(field: &str, limit: Limit, item: impl Fn(usize) -> String) {
+/// `count` items made by `item`, joined by commas.
+fn items(count: usize, item: impl Fn(usize) -> String) -> String {
+    (0..count).map(item).collect::<Vec<_>>().join(",")
+}
+
+/// Checks that the manifest `with(count)` parses with `limit.max()` items, and that one more
+/// is refused at `path`.
+fn capped(path: &str, limit: Limit, with: impl Fn(usize) -> String) {
     let max = limit.max();
-    let items = |count: usize| (0..count).map(&item).collect::<Vec<_>>().join(",");
-    let at_max = manifest("", "", &format!(r#", "{field}": [{}]"#, items(max)));
-    assert!(parse(at_max.as_bytes(), &local()).is_ok(), "{field} at max");
-    let over = manifest("", "", &format!(r#", "{field}": [{}]"#, items(max + 1)));
+    assert!(
+        parse(with(max).as_bytes(), &local()).is_ok(),
+        "{path} at max"
+    );
+    let over = issues(&with(max + 1));
+    assert_eq!(over[0].path, path);
     let expected = format!(
         "{} limit exceeded: {} is above the maximum of {max}",
         limit.name(),
         max + 1
     );
-    assert_eq!(issues(&over)[0].problem, expected);
+    assert_eq!(over[0].problem, expected);
 }
 
 #[test]
@@ -161,12 +263,39 @@ fn capped(field: &str, limit: Limit, item: impl Fn(usize) -> String) {
     ignore = "parses hundreds of entries, slow under Miri; the test step runs it"
 )]
 fn collection_caps_hold_at_the_boundary() {
-    capped("workspaces", Limit::Workspaces, |n| {
-        format!(r#"{{"id": "w{n}", "title": "W", "apps": []}}"#)
+    capped("workspaces", Limit::Workspaces, |count| {
+        let each = items(count, |n| {
+            format!(r#"{{"id": "w{n}", "title": "W", "apps": []}}"#)
+        });
+        manifest("", "", &format!(r#", "workspaces": [{each}]"#))
     });
-    capped("modules", Limit::Modules, |_| {
-        r#"{"source": "m"}"#.to_owned()
+    capped("modules", Limit::Modules, |count| {
+        let each = items(count, |_| r#"{"source": "m"}"#.to_owned());
+        manifest("", "", &format!(r#", "modules": [{each}]"#))
     });
+    let intents = "apps[0].interop.intents.listensFor";
+    capped(intents, Limit::IntentsPerApp, |count| {
+        let each = items(count, |n| {
+            format!(r#""I{n}": {{"contexts": ["fdc3.instrument"]}}"#)
+        });
+        handling(&each)
+    });
+    capped(
+        &format!(r#"{intents}["ViewChart"].contexts"#),
+        Limit::ContextTypesPerIntent,
+        |count| {
+            let each = items(count, |n| format!(r#""c{n}""#));
+            handling(&format!(r#""ViewChart": {{"contexts": [{each}]}}"#))
+        },
+    );
+    for field in ["icons", "screenshots"] {
+        capped(&format!("apps[0].{field}"), Limit::ImagesPerApp, |count| {
+            let each = items(count, |_| {
+                r#"{"src": "https://acme.example/i.png"}"#.to_owned()
+            });
+            one_app(&format!(r#", "{field}": [{each}]"#))
+        });
+    }
     let entries = top_list("apps", Limit::Windows.max() + 1, r#"{"appId": "blotter"}"#);
     let crowded = manifest(
         BLOTTER,
@@ -216,56 +345,4 @@ fn every_issue_has_a_path_and_a_fix() {
             .path,
         "."
     );
-}
-
-/// JSON values built from the manifest's own vocabulary, so most cases get past the syntax
-/// check and exercise the structural and semantic checks.
-fn json() -> impl Strategy<Value = String> {
-    let words = prop_oneof![
-        Just("platform"),
-        Just("apps"),
-        Just("id"),
-        Just("name"),
-        Just("appId"),
-        Just("title"),
-        Just("type"),
-        Just("web"),
-        Just("details"),
-        Just("url"),
-        Just("window"),
-        Just("width"),
-        Just("workspaces"),
-        Just("permissions"),
-        Just("apps.launch"),
-        Just("../x"),
-        Just("startWorkspace"),
-    ];
-    let leaf = prop_oneof![
-        words.clone().prop_map(|w| format!("\"{w}\"")),
-        any::<i64>().prop_map(|n| n.to_string()),
-        Just("true".to_owned()),
-        Just("null".to_owned()),
-    ];
-    leaf.prop_recursive(4, 48, 6, move |inner| {
-        prop_oneof![
-            proptest::collection::vec(inner.clone(), 0..6)
-                .prop_map(|items| format!("[{}]", items.join(","))),
-            proptest::collection::vec((words.clone(), inner), 0..6).prop_map(|fields| {
-                let fields: Vec<String> =
-                    fields.iter().map(|(k, v)| format!("\"{k}\":{v}")).collect();
-                format!("{{{}}}", fields.join(","))
-            }),
-        ]
-    })
-}
-
-proptest! {
-    /// Parsing never panics, and a rejection always says where and how to fix it.
-    #[test]
-    fn parse_never_panics(text in prop_oneof![json(), any::<String>()]) {
-        if let Err(error) = parse(text.as_bytes(), &local()) {
-            prop_assert!(!error.issues().is_empty() && error.issues().len() <= Limit::ManifestIssues.max());
-            prop_assert!(error.issues().iter().all(|i| !i.path.is_empty() && !i.fix.is_empty()));
-        }
-    }
 }

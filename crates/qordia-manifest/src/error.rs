@@ -35,8 +35,9 @@ impl fmt::Display for Issue {
     }
 }
 
-/// Why a manifest was rejected: between 1 and [`Limit::ManifestIssues`] issues, in file
-/// order. Later ones are dropped, so a badly broken file cannot produce an unbounded report.
+/// Why a manifest was rejected: between 1 and [`Limit::ManifestIssues`] issues, mostly in file
+/// order (an app's intents come by name). Later ones are dropped, so a badly broken file cannot
+/// produce an unbounded report.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ManifestError {
     issues: Vec<Issue>,

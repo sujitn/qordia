@@ -5,7 +5,9 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use qordia_adapter_tauri::{LAUNCHER, LogEvents, grant, plugin, window_label};
+use qordia_adapter_tauri::{
+    LAUNCHER, LogEvents, SystemClock, grant, manage_transport, plugin, window_label,
+};
 use qordia_core::fakes::SequentialIdGen;
 use qordia_core::{AppId, AppKey, InstanceId};
 use qordia_runtime::{ManifestSource, Ports, Runtime, manifest_source};
@@ -63,6 +65,8 @@ fn desk() -> App<MockRuntime> {
         host: Arc::new(FakeWindowHost::new()),
         ids: Arc::new(SequentialIdGen::new()),
         events: Arc::new(LogEvents),
+        transport: manage_transport(&app),
+        clock: Arc::new(SystemClock),
     };
     let runtime = Arc::new(Runtime::new(manifest(), ports));
     grant(&app, &runtime.access()).unwrap();
@@ -104,6 +108,10 @@ fn invoke(
 
 const LIST: &str = "plugin:qordia|list_apps";
 const LAUNCH: &str = "plugin:qordia|launch_app";
+const POST: &str = "plugin:qordia|fdc3_post";
+const CHOOSE: &str = "plugin:qordia|fdc3_choose_intent";
+const CLOSE: &str = "plugin:qordia|close_window";
+const ANSWER: &str = "plugin:qordia|answer_choice";
 
 #[test]
 fn an_app_runs_the_commands_its_permissions_grant() {
@@ -117,8 +125,26 @@ fn an_app_runs_the_commands_its_permissions_grant() {
     // Origins with a port, including an IPv6 loopback, match exactly.
     assert!(invoke(&desk, &label("dev"), &format!("{DEV}/x"), LIST, json!({})).is_ok());
     assert!(invoke(&desk, &label("ipv6"), &format!("{IPV6}/x"), LIST, json!({})).is_ok());
-    // The built-in launcher, on its own local page.
+    // The built-in launcher and intent resolver, on their own local pages.
     assert!(invoke(&desk, LAUNCHER, local_page(), LIST, json!({})).is_ok());
+    let declined = json!({ "index": null });
+    assert!(invoke(&desk, "resolver-7", local_page(), ANSWER, declined).is_ok());
+}
+
+#[test]
+fn every_app_may_talk_to_the_desktop_agent_and_close_its_window() {
+    let desk = desk();
+    let news = label("news");
+    let posted = invoke(&desk, &news, NEWS, POST, json!({ "message": "{}" }));
+    // Past the ACL, the agent refuses a page that has not joined it.
+    let error = posted.unwrap_err();
+    assert!(error.contains("not connected"), "{error}");
+    // With no options, the user has nothing to choose.
+    let chosen = invoke(&desk, &news, NEWS, CHOOSE, json!({ "appIntents": [] }));
+    assert_eq!(chosen, Ok(Value::Null));
+    // Past the ACL, the runtime has no window for this test's label.
+    let closed = invoke(&desk, &news, NEWS, CLOSE, json!({})).unwrap_err();
+    assert!(closed.contains("no window is open"), "{closed}");
 }
 
 #[test]
@@ -167,9 +193,36 @@ fn every_other_call_is_denied() {
             LIST,
         ),
     ];
-    for (why, window, url, command) in cases {
+    assert_denied(&desk, &cases);
+}
+
+#[test]
+fn only_the_resolver_answers_its_choice_and_it_does_nothing_else() {
+    let desk = desk();
+    let news = label("news");
+    let cases = [
+        ("an app answering", news.as_str(), NEWS, ANSWER),
+        (
+            "the resolver posting FDC3",
+            "resolver-1",
+            local_page(),
+            POST,
+        ),
+        (
+            "the resolver's label on a remote page",
+            "resolver-1",
+            CHART,
+            ANSWER,
+        ),
+    ];
+    assert_denied(&desk, &cases);
+}
+
+/// Each call `(why, window, url, command)` is refused by the ACL.
+fn assert_denied(desk: &App<MockRuntime>, cases: &[(&str, &str, &str, &str)]) {
+    for &(why, window, url, command) in cases {
         // Tauri checks the ACL before it reads any argument.
-        let result = invoke(&desk, window, url, command, json!({}));
+        let result = invoke(desk, window, url, command, json!({}));
         assert!(
             result.is_err_and(|error| error.contains("not allowed")),
             "{why}: {command}"

@@ -1,0 +1,123 @@
+// A minimal client for the DevTools protocol of the runtime's webviews: WebView2 serves it when
+// the runtime starts with `--remote-debugging-port` in WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS.
+import { setTimeout as sleep } from 'node:timers/promises';
+
+/** @typedef {{ id: string, type: string, url: string, webSocketDebuggerUrl: string }} Page */
+/** @typedef {{ result?: { value?: unknown }, exceptionDetails?: unknown }} Evaluated */
+/** @typedef {{ id: number, error?: { message: string }, result?: Evaluated }} Reply */
+
+/**
+ * Calls `check` four times a second until it returns something, for up to `timeout` ms.
+ * @template T
+ * @param {() => Promise<T | undefined>} check
+ * @param {number} timeout
+ * @param {string} missing what failed to happen, for the error
+ * @returns {Promise<T>}
+ */
+async function poll(check, timeout, missing) {
+  const end = Date.now() + timeout;
+  while (Date.now() < end) {
+    const found = await check();
+    if (found !== undefined) {
+      return found;
+    }
+    await sleep(250);
+  }
+  throw new Error(`${missing} within ${String(timeout / 1000)} s`);
+}
+
+/**
+ * The first page whose URL contains `part` and whose id is not in `skip`, once one is open.
+ * @param {number} port
+ * @param {string} part
+ * @param {number} timeout
+ * @param {Set<string>} [skip]
+ */
+export function page(port, part, timeout, skip = new Set()) {
+  const find = async () =>
+    (await pages(port)).find((p) => p.type === 'page' && p.url.includes(part) && !skip.has(p.id));
+  return poll(find, timeout, `no window opened a page at ${part}`);
+}
+
+/**
+ * @param {number} port
+ * @returns {Promise<Page[]>}
+ */
+async function pages(port) {
+  try {
+    const response = await fetch(`http://127.0.0.1:${String(port)}/json/list`);
+    return /** @type {Page[]} */ (await response.json());
+  } catch {
+    // WebView2 has not started yet.
+    return [];
+  }
+}
+
+/**
+ * Waits until `expression` is true in the page.
+ * @param {Page} target
+ * @param {string} expression
+ * @param {number} timeout
+ */
+export async function until(target, expression, timeout) {
+  const check = async () => ((await evaluate(target, expression)) === true ? true : undefined);
+  await poll(check, timeout, `${expression} was not true`);
+}
+
+/**
+ * Evaluates `expression` in the page, awaits it if it is a promise, and returns its value as
+ * JSON gives it. Throws if it throws, or if the page gives no answer within `timeout` ms.
+ * @param {Page} target
+ * @param {string} expression
+ * @param {number} [timeout]
+ */
+export async function evaluate(target, expression, timeout = 30_000) {
+  const socket = new WebSocket(target.webSocketDebuggerUrl);
+  /** @type {NodeJS.Timeout | undefined} */
+  let timer;
+  try {
+    /** @type {Promise<Reply>} */
+    const reply = new Promise((resolve, reject) => {
+      /** @param {string} why */
+      const fail = (why) => {
+        reject(new Error(`${why}, evaluating ${expression.slice(0, 80)}`));
+      };
+      timer = setTimeout(fail, timeout, `no answer within ${String(timeout / 1000)} s`);
+      const params = { expression, awaitPromise: true, returnByValue: true };
+      socket.onopen = () => {
+        socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params }));
+      };
+      socket.onerror = () => {
+        fail(`cannot reach the page at ${target.url}`);
+      };
+      socket.onclose = () => {
+        fail('the page went away');
+      };
+      socket.onmessage = (event) => {
+        /** @type {unknown} */
+        const parsed = JSON.parse(String(event.data));
+        const message = /** @type {Reply} */ (parsed);
+        if (message.id === 1) {
+          resolve(message);
+        }
+      };
+    });
+    return outcome(await reply, expression);
+  } finally {
+    clearTimeout(timer);
+    socket.onclose = null;
+    socket.close();
+  }
+}
+
+/**
+ * @param {Reply} reply
+ * @param {string} expression
+ */
+function outcome({ error, result }, expression) {
+  if (error || result?.exceptionDetails) {
+    const why = error?.message ?? JSON.stringify(result?.exceptionDetails);
+    throw new Error(`${expression.slice(0, 80)} failed: ${why}`);
+  }
+  return result?.result?.value;
+}

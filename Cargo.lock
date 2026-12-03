@@ -3179,6 +3179,7 @@ version = "0.0.0"
 dependencies = [
  "getrandom 0.4.3",
  "qordia-core",
+ "qordia-fdc3",
  "qordia-manifest",
  "qordia-permissions",
  "qordia-runtime",
@@ -3186,12 +3187,26 @@ dependencies = [
  "qordia-windows",
  "rfd",
  "serde",
+ "serde_json",
  "tauri",
  "tauri-plugin",
  "tempfile",
  "thiserror 2.0.21",
  "tracing",
  "url",
+]
+
+[[package]]
+name = "qordia-adapter-wasm"
+version = "0.0.0"
+dependencies = [
+ "qordia-core",
+ "qordia-fdc3",
+ "qordia-manifest",
+ "serde",
+ "serde_json",
+ "url",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -3210,6 +3225,17 @@ dependencies = [
 [[package]]
 name = "qordia-fdc3"
 version = "0.0.0"
+dependencies = [
+ "proptest",
+ "qordia-core",
+ "qordia-fdc3",
+ "qordia-manifest",
+ "qordia-types",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "url",
+]
 
 [[package]]
 name = "qordia-manifest"
@@ -3246,6 +3272,7 @@ name = "qordia-runtime"
 version = "0.0.0"
 dependencies = [
  "qordia-core",
+ "qordia-fdc3",
  "qordia-manifest",
  "qordia-permissions",
  "qordia-types",
@@ -5629,6 +5656,7 @@ dependencies = [
  "serde_json",
  "syn 2.0.119",
  "toml",
+ "typespace",
  "typify",
 ]
 

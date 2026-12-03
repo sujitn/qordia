@@ -1,6 +1,7 @@
-//! The Tauri adapter: opens app windows (`WindowHost`), puts each app's IPC access in force
-//! as a Tauri capability, serves static app bundles, carries the `qordia` IPC plugin, and
-//! provides the desktop around a desk (tray, icon, link prompt).
+//! The Tauri adapter: opens app windows (`WindowHost`), carries the desktop agent's messages to
+//! their pages (`Transport`), puts each app's IPC access in force as a Tauri capability,
+//! serves static app bundles, carries the `qordia` IPC plugin, and provides the desktop around
+//! a desk (tray, icon, link prompt).
 //!
 //! Adapter crate: it translates decisions made in the domain crates and holds no business
 //! rules. Generic over the Tauri runtime, so tests drive the same code on the mock runtime.
@@ -12,7 +13,9 @@ mod desk;
 mod host;
 mod launcher;
 mod plugin;
+mod resolver;
 mod system;
+mod transport;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -26,7 +29,8 @@ pub use desk::{confirm_link, icon, keep_running_in_tray, report_failure, tray};
 pub use host::TauriWindowHost;
 pub use launcher::{LAUNCHER, show_launcher};
 pub use plugin::plugin;
-pub use system::{LogEvents, OsRandomIds};
+pub use system::{LogEvents, OsRandomIds, SystemClock};
+pub use transport::{TauriTransport, manage_transport};
 
 /// The window label of an app instance: `app:<key>:<instance>`. Keys never contain `:`,
 /// so the label names exactly one app.

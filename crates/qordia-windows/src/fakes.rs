@@ -79,9 +79,11 @@ mod tests {
     fn records_requests_until_told_to_refuse() {
         let host = FakeWindowHost::new();
         let instance = InstanceId::generate(&SequentialIdGen::new());
+        let app = AppId::parse("blotter").unwrap();
         let spec = WindowSpec {
+            key: AppKey::of(&app).unwrap(),
+            app,
             instance: instance.clone(),
-            key: AppKey::of(&AppId::parse("blotter").unwrap()).unwrap(),
             title: "Blotter".to_owned(),
             content: Content::Bundle {
                 path: "/index.html".to_owned(),

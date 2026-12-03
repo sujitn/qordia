@@ -76,7 +76,7 @@ impl ::std::convert::TryFrom<::std::string::String> for ErrorCode {
     }
 }
 ///The one public error model. Every crate's error maps onto it before it crosses a boundary (IPC, HTTP, SDK).
-#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct PlatformError {
     pub code: ErrorCode,

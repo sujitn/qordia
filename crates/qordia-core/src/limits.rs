@@ -44,11 +44,35 @@ pub enum Limit {
     IconBytes,
     /// Longest error message that crosses a boundary, in characters.
     ErrorMessageChars,
+    /// Largest FDC3 message from an app, in bytes: a full context plus room for the envelope.
+    MessageBytes,
+    /// Most listeners (context, intent and event) one app instance registers.
+    ListenersPerInstance,
+    /// Most icons, and most screenshots, one app lists.
+    ImagesPerApp,
+    /// Most app channels on the desk. App channels last as long as the desk.
+    AppChannels,
+    /// Most private channels open at once, across the desk.
+    PrivateChannels,
+    /// Most context types one channel keeps (its latest context of each).
+    ContextTypesPerChannel,
+    /// Most bytes of context one channel keeps (its latest context of each type), so one
+    /// full-size context always fits.
+    ChannelContextBytes,
+    /// Most intents one app handles (`interop.intents.listensFor`).
+    IntentsPerApp,
+    /// Most context types one app accepts for one intent it handles.
+    ContextTypesPerIntent,
+    /// Most answers the agent owes at once while an app starts or begins to listen, such as
+    /// for `open`.
+    PendingDeliveries,
+    /// Most intent results the agent waits on at once, for apps that raised intents.
+    PendingResults,
 }
 
 impl Limit {
     /// Every limit, so tests can hit each one.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 29] = [
         Self::ContextPayloadBytes,
         Self::ListenersPerChannel,
         Self::WindowsPerApp,
@@ -67,17 +91,44 @@ impl Limit {
         Self::BundleFileBytes,
         Self::IconBytes,
         Self::ErrorMessageChars,
+        Self::MessageBytes,
+        Self::ListenersPerInstance,
+        Self::ImagesPerApp,
+        Self::AppChannels,
+        Self::PrivateChannels,
+        Self::ContextTypesPerChannel,
+        Self::ChannelContextBytes,
+        Self::IntentsPerApp,
+        Self::ContextTypesPerIntent,
+        Self::PendingDeliveries,
+        Self::PendingResults,
     ];
 
     /// The largest allowed value.
     #[must_use]
     pub const fn max(self) -> usize {
         match self {
-            Self::ContextPayloadBytes | Self::ManifestBytes | Self::IconBytes => 1024 * 1024,
+            Self::ContextPayloadBytes
+            | Self::ChannelContextBytes
+            | Self::ManifestBytes
+            | Self::IconBytes => 1024 * 1024,
             Self::BundleFileBytes => 32 * 1024 * 1024,
-            Self::ListenersPerChannel | Self::IdLength | Self::Apps | Self::Windows => 256,
-            Self::WindowsPerApp => 32,
-            Self::Modules | Self::Workspaces => 64,
+            Self::MessageBytes => 1024 * 1024 + 64 * 1024,
+            Self::ListenersPerChannel
+            | Self::ListenersPerInstance
+            | Self::IdLength
+            | Self::Apps
+            | Self::Windows
+            | Self::PendingResults => 256,
+            Self::Modules
+            | Self::Workspaces
+            | Self::AppChannels
+            | Self::PrivateChannels
+            | Self::ContextTypesPerChannel
+            | Self::IntentsPerApp
+            | Self::PendingDeliveries => 64,
+            Self::WindowsPerApp | Self::ContextTypesPerIntent => 32,
+            Self::ImagesPerApp => 16,
             Self::QueueDepth | Self::BundlePathBytes | Self::ErrorMessageChars => 1024,
             Self::AppKeyLength => 59,
             Self::ManifestIssues => 20,
@@ -108,6 +159,17 @@ impl Limit {
             Self::BundleFileBytes => "bundle_file_bytes",
             Self::IconBytes => "icon_bytes",
             Self::ErrorMessageChars => "error_message_chars",
+            Self::MessageBytes => "message_bytes",
+            Self::ImagesPerApp => "images_per_app",
+            Self::AppChannels => "app_channels",
+            Self::PrivateChannels => "private_channels",
+            Self::ContextTypesPerChannel => "context_types_per_channel",
+            Self::ChannelContextBytes => "channel_context_bytes",
+            Self::ListenersPerInstance => "listeners_per_instance",
+            Self::IntentsPerApp => "intents_per_app",
+            Self::ContextTypesPerIntent => "context_types_per_intent",
+            Self::PendingDeliveries => "pending_deliveries",
+            Self::PendingResults => "pending_results",
         }
     }
 
@@ -159,6 +221,11 @@ mod tests {
     #[test]
     fn context_payload_is_one_mebibyte() {
         assert_eq!(Limit::ContextPayloadBytes.max(), 1_048_576);
+    }
+
+    #[test]
+    fn a_message_fits_a_full_context() {
+        assert!(Limit::MessageBytes.max() > Limit::ContextPayloadBytes.max());
     }
 
     #[test]

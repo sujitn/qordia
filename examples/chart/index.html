@@ -6,24 +6,49 @@
     <link rel="stylesheet" href="chart.css" />
   </head>
   <body>
-    <h1>AAPL</h1>
-    <svg id="chart" viewBox="0 0 300 120" role="img" aria-label="AAPL price, last 12 sessions">
+    <h1 id="ticker"></h1>
+    <svg id="chart" viewBox="0 0 300 120" role="img" aria-label="Price, last 12 sessions">
       <polyline id="line" />
     </svg>
-    <p id="status">Drawing…</p>
+    <p id="status"></p>
     <script type="module">
-      const closes = [
-        222.1, 224.8, 223.5, 226.9, 228.3, 227.0, 229.6, 231.2, 230.4, 232.8, 231.9, 231.4,
+      /** A made-up price for `ticker`, the same one the price ladder shows. */
+      const price = (ticker) =>
+        50 + ([...ticker].reduce((sum, c) => sum + c.charCodeAt(0), 0) % 400);
+      /** The last 12 sessions' closes, as fractions of the price. */
+      const SESSIONS = [
+        0.96, 0.971, 0.966, 0.981, 0.987, 0.981, 0.992, 0.999, 0.996, 1.006, 1.002, 1,
       ];
-      const [low, high] = [Math.min(...closes), Math.max(...closes)];
-      const points = closes.map((close, i) => {
-        const x = (i / (closes.length - 1)) * 300;
-        const y = 110 - ((close - low) / (high - low)) * 100;
-        return `${x.toFixed(1)},${y.toFixed(1)}`;
-      });
-      document.querySelector('#line').setAttribute('points', points.join(' '));
-      document.querySelector('#status').textContent =
-        `Low ${low}, high ${high}, served from ${location.origin}`;
+
+      function draw(ticker) {
+        const prices = SESSIONS.map((fraction) => Number((price(ticker) * fraction).toFixed(2)));
+        const [low, high] = [Math.min(...prices), Math.max(...prices)];
+        const points = prices.map((close, i) => {
+          const x = (i / (prices.length - 1)) * 300;
+          const y = 110 - ((close - low) / (high - low)) * 100;
+          return `${x.toFixed(1)},${y.toFixed(1)}`;
+        });
+        document.querySelector('#ticker').textContent = ticker;
+        document.querySelector('#chart').setAttribute('aria-label', `${ticker} price`);
+        document.querySelector('#line').setAttribute('points', points.join(' '));
+        document.querySelector('#status').textContent =
+          `Low ${low}, high ${high}, served from ${location.origin}`;
+      }
+
+      draw('AAPL');
+
+      // Standard FDC3: works in any FDC3 2.2 desktop agent.
+      const fdc3 =
+        window.fdc3 ??
+        (await new Promise((resolve) => {
+          window.addEventListener('fdc3Ready', () => resolve(window.fdc3), { once: true });
+        }));
+
+      const show = (context) => draw(context.id?.ticker ?? 'AAPL');
+      // The instrument other apps share on the user channel, and the ones raised to chart.
+      await fdc3.addIntentListener('ViewChart', show);
+      await fdc3.addContextListener('fdc3.instrument', show);
+      await fdc3.joinUserChannel('fdc3.channel.1');
     </script>
   </body>
 </html>

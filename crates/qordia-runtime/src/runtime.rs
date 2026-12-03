@@ -1,12 +1,21 @@
 //! The use cases: launch an app, close it, and keep the registry in step with what the
 //! window host reports.
 
+mod choices;
+mod fdc3;
+
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use qordia_core::{AppId, IdGen, InstanceId};
-use qordia_manifest::{AppSource, Manifest};
+use qordia_core::{AppId, Clock, IdGen, InstanceId};
+use qordia_fdc3::{Agent, Directory, Transport};
+use qordia_manifest::{App, AppSource, Manifest};
 use qordia_permissions::Access;
-use qordia_windows::{Change, Content, HostEvent, WindowHost, WindowRegistry, WindowSpec};
+use qordia_windows::{
+    Change, Content, HostEvent, WindowError, WindowHost, WindowRegistry, WindowSpec,
+};
+
+pub use choices::IntentChoice;
+pub use fdc3::FDC3_TICK;
 
 use crate::error::RuntimeError;
 use crate::events::{Event, EventSink};
@@ -19,12 +28,18 @@ pub struct Ports {
     pub ids: Arc<dyn IdGen>,
     /// Where events go.
     pub events: Arc<dyn EventSink>,
+    /// Carries the desktop agent's messages to app instances.
+    pub transport: Arc<dyn Transport>,
+    /// The time, for the desktop agent's timeouts and message timestamps.
+    pub clock: Arc<dyn Clock>,
 }
 
-/// One running desk: its manifest, its windows and the ports it works through.
+/// One running desk: its manifest, its windows, its FDC3 desktop agent and the ports it works
+/// through.
 pub struct Runtime {
     manifest: Manifest,
     registry: Mutex<WindowRegistry>,
+    agent: Mutex<Agent>,
     ports: Ports,
 }
 
@@ -32,9 +47,11 @@ impl Runtime {
     /// A runtime for `manifest` with no windows open.
     #[must_use]
     pub fn new(manifest: Manifest, ports: Ports) -> Self {
+        let agent = Agent::new(Directory::new(&manifest));
         Self {
             manifest,
             registry: Mutex::new(WindowRegistry::new()),
+            agent: Mutex::new(agent),
             ports,
         }
     }
@@ -63,12 +80,22 @@ impl Runtime {
     /// [`RuntimeError::UnknownApp`] for an app not in the manifest, [`RuntimeError::Window`]
     /// at a window cap, and [`RuntimeError::Host`] when the host refuses the request.
     pub fn launch_app(&self, app: &AppId) -> Result<InstanceId, RuntimeError> {
-        let app = self
-            .manifest
-            .app(app)
-            .ok_or_else(|| RuntimeError::UnknownApp(app.clone()))?;
+        let app = self.app(app)?;
         let instance = self.registry().reserve(&app.id, &*self.ports.ids)?;
+        self.open_window(app, &instance)?;
+        Ok(instance)
+    }
+
+    /// The manifest's app `id`.
+    fn app(&self, id: &AppId) -> Result<&App, RuntimeError> {
+        let app = self.manifest.app(id);
+        app.ok_or_else(|| RuntimeError::UnknownApp(id.clone()))
+    }
+
+    /// Asks the host for the window of `instance`, reserved for `app`.
+    fn open_window(&self, app: &App, instance: &InstanceId) -> Result<(), RuntimeError> {
         let spec = WindowSpec {
+            app: app.id.clone(),
             instance: instance.clone(),
             key: app.key.clone(),
             title: app.title.clone(),
@@ -78,10 +105,10 @@ impl Runtime {
         };
         if let Err(error) = self.ports.host.open(spec) {
             // A refused request gets no report from the host, so free the slot here.
-            self.registry().release(&instance)?;
+            self.registry().release(instance)?;
             return Err(error.into());
         }
-        Ok(instance)
+        Ok(())
     }
 
     /// Launches every app of the start workspace, in order. A failure does not stop the
@@ -108,13 +135,33 @@ impl Runtime {
         Ok(())
     }
 
+    /// `close_window`: the page in the window of `instance` closes it. Its page is running, so
+    /// the window exists even before the host reports it open, and unlike [`Self::close_app`]
+    /// this does not wait for that report. A window that closes first never counts as
+    /// launched.
+    ///
+    /// # Errors
+    ///
+    /// [`RuntimeError::Window`] for an instance with no window, and [`RuntimeError::Host`]
+    /// when the host refuses the request.
+    pub fn close_own_window(&self, instance: &InstanceId) -> Result<(), RuntimeError> {
+        let unknown = || WindowError::UnknownInstance(instance.clone());
+        self.registry().app_of(instance).ok_or_else(unknown)?;
+        self.ports.host.close(instance)?;
+        Ok(())
+    }
+
     /// Applies a host report and publishes `app.launched` or `app.closed` when one follows.
+    /// A window that closed or failed to open leaves the desktop agent.
     ///
     /// # Errors
     ///
     /// [`RuntimeError::Window`] for a report that contradicts the registry.
     pub fn on_host_event(&self, event: &HostEvent) -> Result<(), RuntimeError> {
         let change = self.registry().apply(event)?;
+        if let Change::Closed { instance, .. } | Change::Failed { instance, .. } = &change {
+            self.fdc3_gone(instance);
+        }
         let published = match change {
             Change::Launched { app, instance } => Event::AppLaunched { app, instance },
             Change::Closed { app, instance } => Event::AppClosed { app, instance },

@@ -316,7 +316,7 @@
           "type": "string"
         },
         "displayName": {
-          "description": "Deprecated in FDC3 2.0. Accepted and ignored.",
+          "description": "The intent's name for people, shown when apps look for handlers.",
           "type": "string"
         },
         "customConfig": {

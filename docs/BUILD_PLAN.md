@@ -298,10 +298,10 @@ Tasks:
 - Wire the FINOS FDC3 conformance suite into `pnpm conformance` and CI.
 
 Acceptance:
-- [ ] The blotter broadcasts `fdc3.instrument` and the chart updates.
-- [ ] `raiseIntent('ViewChart')` with 2 handlers shows the resolver.
-- [ ] The FDC3 2.2 conformance tests pass. Any failures are listed in docs/conformance.md with reasons.
-- [ ] Property tests cover routing (no message is delivered to an app outside its channel) and every cap has a boundary test.
+- [x] The blotter broadcasts `fdc3.instrument` and the chart updates.
+- [x] `raiseIntent('ViewChart')` with 2 handlers shows the resolver.
+- [x] The FDC3 2.2 conformance tests pass. Any failures are listed in docs/conformance.md with reasons.
+- [x] Property tests cover routing (no message is delivered to an app outside its channel) and every cap has a boundary test.
 
 Prompt:
 ```

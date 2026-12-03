@@ -87,7 +87,7 @@ mod tests {
     fn a_minimal_manifest_decodes() {
         let record = decode(MINIMAL.as_bytes()).unwrap();
         assert_eq!(record.platform.id, "d");
-        assert!(record.apps.is_empty());
+        assert_eq!(record.apps, []);
     }
 
     #[test]

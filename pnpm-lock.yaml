@@ -20,6 +20,9 @@ importers:
       '@types/node':
         specifier: ^22.20.7
         version: 22.20.7
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
       eslint:
         specifier: ^10.16.0
         version: 10.16.0
@@ -70,13 +73,43 @@ importers:
 
   packages/platform: {}
 
-  packages/protocol: {}
+  packages/protocol:
+    dependencies:
+      '@tauri-apps/api':
+        specifier: 2.13.0
+        version: 2.13.0
 
   packages/react: {}
 
-  packages/sdk-fdc3: {}
+  packages/sdk-fdc3:
+    dependencies:
+      '@finos/fdc3-agent-proxy':
+        specifier: 2.2.3
+        version: 2.2.3
+      '@finos/fdc3-context':
+        specifier: 2.2.3
+        version: 2.2.3
+      '@finos/fdc3-schema':
+        specifier: 2.2.3
+        version: 2.2.3
+      '@finos/fdc3-standard':
+        specifier: 2.2.3
+        version: 2.2.3
+      '@qordia/protocol':
+        specifier: workspace:*
+        version: link:../protocol
 
-  packages/testing: {}
+  packages/testing:
+    dependencies:
+      '@finos/fdc3-standard':
+        specifier: 2.2.3
+        version: 2.2.3
+      '@qordia/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      '@qordia/sdk-fdc3':
+        specifier: workspace:*
+        version: link:../sdk-fdc3
 
 packages:
 
@@ -353,6 +386,18 @@ packages:
   '@eslint/plugin-kit@0.7.3':
     resolution: {integrity: sha512-IkO+/KEUvwbVpiURZg+P7zF74z5Jxe0UgJxVni+RtoHQ6IZieXaO02kmadomap/q+l6bc/jdPGGqTjhuZnuz1Q==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=24}
+
+  '@finos/fdc3-agent-proxy@2.2.3':
+    resolution: {integrity: sha512-ZmePfQaPqBpPaD7KY9GsGhzjNARNvqo58qSD+yqZIgQAIirSZ7xlHfvdZuG76Bfz05XG4e1ai5RNJm22Mb1x+w==}
+
+  '@finos/fdc3-context@2.2.3':
+    resolution: {integrity: sha512-GTWDRUB1dw130KHe7Sz/mLFL/VMMv/sJgOmJmFANECdqcOlusqhHbpxZOAS0yq+yvOgXf908sipVVBL+8WukZA==}
+
+  '@finos/fdc3-schema@2.2.3':
+    resolution: {integrity: sha512-ICBEyX88A18CxaYSJrhuDAxj5hDLCpVZmMMl5xWKjYheppmuDVRq3KKVWp2W+fI1Omo8PPa8Clb3Czdjm7KiRA==}
+
+  '@finos/fdc3-standard@2.2.3':
+    resolution: {integrity: sha512-mFOzJtFv1MgUooW4b36uIXH7qYmevSQLDYNydftwHOn17rrAnMh+8diCx7H6EHgCpa43IiRX1V5uKQEHK2sxgg==}
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -667,6 +712,9 @@ packages:
     resolution: {integrity: sha512-cD0egoYNA3Lx+HH+Eo76kr9aBvgd46fCKRU77BHIJCR2dMs01YD6HPpjUDiLc5ssdXhYQGEHt5PGn6oltVTL9Q==}
     cpu: [x64]
     os: [win32]
+
+  '@tauri-apps/api@2.13.0':
+    resolution: {integrity: sha512-O0uLpOZcFxbHMtkSv8sE6WNTuoUu4pOHtKQn0R6GPAFNJaOgaFa+LrR3emw1jRWA9ebVC8PZUS3Q2p881yFNrA==}
 
   '@tauri-apps/cli-darwin-arm64@2.13.0':
     resolution: {integrity: sha512-xqWG7E1j6HEcU0ZMXIxNP5MqtR3LKfvb+6iH5bvG6e3QgpaEP1Syz/j1fnX7M55Raqi6Rs4FJGTHlsG8C65Mtg==}
@@ -1872,6 +1920,19 @@ snapshots:
       '@eslint/core': 1.2.1
       levn: 0.4.1
 
+  '@finos/fdc3-agent-proxy@2.2.3':
+    dependencies:
+      '@finos/fdc3-standard': 2.2.3
+
+  '@finos/fdc3-context@2.2.3': {}
+
+  '@finos/fdc3-schema@2.2.3': {}
+
+  '@finos/fdc3-standard@2.2.3':
+    dependencies:
+      '@finos/fdc3-context': 2.2.3
+      '@finos/fdc3-schema': 2.2.3
+
   '@humanfs/core@0.19.2':
     dependencies:
       '@humanfs/types': 0.15.0
@@ -2062,6 +2123,8 @@ snapshots:
 
   '@rollup/rollup-win32-x64-msvc@4.69.1':
     optional: true
+
+  '@tauri-apps/api@2.13.0': {}
 
   '@tauri-apps/cli-darwin-arm64@2.13.0':
     optional: true

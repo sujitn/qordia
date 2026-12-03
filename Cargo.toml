@@ -15,6 +15,7 @@ publish = false
 qordia-adapter-http = { path = "crates/qordia-adapter-http" }
 qordia-adapter-tauri = { path = "crates/qordia-adapter-tauri" }
 qordia-core = { path = "crates/qordia-core" }
+qordia-fdc3 = { path = "crates/qordia-fdc3" }
 qordia-manifest = { path = "crates/qordia-manifest" }
 qordia-permissions = { path = "crates/qordia-permissions" }
 qordia-runtime = { path = "crates/qordia-runtime" }
@@ -44,7 +45,11 @@ toml = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "ansi"] }
 typify = { version = "0.10", default-features = false }
+# typify's settings for generated code, to require derives on every type.
+typespace = { version = "0.1", default-features = false }
 url = "2.5"
+# Pinned: wasm-pack fetches the matching wasm-bindgen CLI, and the two must agree.
+wasm-bindgen = "=0.2.130"
 
 # Lints from docs/ENGINEERING_STANDARDS.md, section 1. Every crate opts in with
 # `[lints] workspace = true`; `cargo xtask check hygiene` enforces that.

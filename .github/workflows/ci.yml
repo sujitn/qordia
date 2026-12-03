@@ -49,13 +49,17 @@ jobs:
 
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-deny,cargo-machete,cargo-llvm-cov
+          tool: cargo-deny,cargo-machete,cargo-llvm-cov,wasm-pack
 
       - name: Install JS dependencies
         run: pnpm install --frozen-lockfile
 
       - name: Quality gates
         run: cargo xtask check
+
+      # Lint type-checks @qordia/testing against the agent's generated bindings.
+      - name: Build the agent for @qordia/testing
+        run: pnpm --filter @qordia/testing run build:agent
 
       - name: Lint (TypeScript)
         run: pnpm lint
@@ -66,6 +70,11 @@ jobs:
       # Installers (MSI, NSIS, DMG) arrive with distribution in M9.
       - name: Build the shell
         run: pnpm --filter @qordia/shell tauri build --debug --no-bundle
+
+      # Drives real windows over WebView2's DevTools protocol, so Windows only. docs/conformance.md
+      - name: FDC3 conformance
+        if: runner.os == 'Windows'
+        run: pnpm conformance
 
       # The unsigned debug runtime, for the CLI (M8) and the release pipeline (M9) to fetch.
       - uses: actions/upload-artifact@v7

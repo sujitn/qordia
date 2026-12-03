@@ -13,6 +13,7 @@ links = "qordia"
 [dependencies]
 getrandom = { workspace = true }
 qordia-core = { workspace = true }
+qordia-fdc3 = { workspace = true }
 qordia-manifest = { workspace = true }
 qordia-permissions = { workspace = true }
 qordia-runtime = { workspace = true }
@@ -20,6 +21,7 @@ qordia-types = { workspace = true }
 qordia-windows = { workspace = true }
 rfd = { workspace = true }
 serde = { workspace = true }
+serde_json = { workspace = true }
 tauri = { workspace = true, features = ["tray-icon", "image-png", "image-ico"] }
 thiserror = { workspace = true }
 tracing = { workspace = true }

@@ -13,7 +13,27 @@
       "title": "Chart",
       "type": "web",
       "details": { "url": "https://charts.example/" },
-      "permissions": ["apps.launch"]
+      "permissions": ["apps.launch"],
+      "interop": {
+        "intents": {
+          "listensFor": {
+            "ViewChart": { "displayName": "View Chart", "contexts": ["fdc3.instrument"] }
+          }
+        }
+      }
+    },
+    {
+      "appId": "ladder",
+      "title": "Price Ladder",
+      "type": "web",
+      "details": { "url": "ladder/index.html" },
+      "interop": {
+        "intents": {
+          "listensFor": {
+            "ViewChart": { "displayName": "Show Ladder", "contexts": ["fdc3.instrument"] }
+          }
+        }
+      }
     }
   ],
   "workspaces": [
