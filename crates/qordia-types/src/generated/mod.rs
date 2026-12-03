@@ -4,4 +4,5 @@
 
 pub mod error_v1;
 pub mod fdc3_2_2;
+pub mod ipc_windows_v1;
 pub mod platform_manifest_v1;

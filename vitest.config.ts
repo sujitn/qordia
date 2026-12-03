@@ -1,15 +1,21 @@
 import { defineConfig } from 'vitest/config';
 
+// Packages resolve to their source, so tests need no TypeScript build. The rest are Vite's
+// defaults.
+const conditions = ['@qordia/source', 'module', 'development|production'];
+
 export default defineConfig({
-  ssr: {
-    resolve: {
-      // Packages resolve to their source, so tests need no TypeScript build. The rest are
-      // Vite's defaults for code that runs in Node.
-      conditions: ['@qordia/source', 'module', 'node', 'development|production'],
-    },
-  },
+  resolve: { conditions: [...conditions, 'browser'] },
+  ssr: { resolve: { conditions: [...conditions, 'node'] } },
   test: {
     globalSetup: ['tools/build-agent.ts'],
     include: ['{packages,modules,tools}/**/*.test.{ts,tsx,js}'],
+    coverage: {
+      // Every file of the SDK counts, tested or not.
+      include: ['packages/{protocol,sdk-fdc3,platform,react,testing}/src/**/*.{ts,tsx}'],
+      exclude: ['**/generated/**', '**/*.{test,fixture}.*'],
+      reporter: ['text'],
+      thresholds: { lines: 90, functions: 90, branches: 90, statements: 90 },
+    },
   },
 });

@@ -1,8 +1,6 @@
 //! Deterministic fakes for the `Clock` and `IdGen` ports, for tests in any crate.
 //!
-//! Enable with `qordia-core = { workspace = true, features = ["fakes"] }` under
-//! `[dev-dependencies]`. The one exception is `qordia-adapter-wasm`, the agent for app tests,
-//! which uses [`SequentialIdGen`] so test output is predictable.
+//! Enable with `qordia-core = { workspace = true, features = ["fakes"] }`.
 
 use core::sync::atomic::{AtomicU64, Ordering};
 use core::time::Duration;

@@ -1,95 +1,129 @@
-//! Turns manifest permissions into capability decisions, and decides which files of a
-//! static bundle a request may read.
+//! Turns manifest permissions into decisions: which IPC commands an app may call, whose windows
+//! it may see and control, and which files of a static bundle a request may read.
 //!
-//! Domain crate: pure Rust with no Tauri, no I/O and no async runtime. The Tauri adapter
-//! only translates these decisions into capabilities and file reads.
+//! Domain crate: pure Rust with no Tauri, no I/O and no async runtime. The runtime applies these
+//! decisions to every call, and the Tauri adapter translates them into capabilities and file
+//! reads.
 #![forbid(unsafe_code)]
 
 mod bundle;
+mod command;
 
 use std::collections::BTreeSet;
 
-use qordia_core::AppKey;
+use qordia_core::{AppId, AppKey, Classify, ErrorCode};
 use qordia_manifest::{App, AppSource, Permission};
 
 pub use bundle::{PathRejection, bundle_file};
+pub use command::Command;
 
-/// An IPC command the platform exposes to apps: the one list of them. The Tauri adapter's
-/// build script generates an `allow-<command>` permission for each.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Command {
-    /// List the desk's apps.
-    ListApps,
-    /// Launch an app.
-    LaunchApp,
-    /// Connect the window's FDC3 agent proxy to the desktop agent.
-    Fdc3Connect,
-    /// Send one FDC3 message to the desktop agent.
-    Fdc3Post,
-    /// Ask the user which app should handle a raised intent.
-    Fdc3ChooseIntent,
-    /// Close the calling window, as `window.close()` does in a browser.
-    CloseWindow,
-    /// Give the user's answer to the choice the resolver window shows.
-    AnswerChoice,
+/// Why an app may not do what it asked.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum Denied {
+    /// Its manifest entry lacks a permission.
+    #[error("app `{app}` needs the `{needs}` permission in the desk's manifest")]
+    Permission {
+        /// The app.
+        app: AppId,
+        /// The permission that would allow it.
+        needs: Permission,
+    },
+    /// Only the runtime's own windows may call the command.
+    #[error("`{}` is not for apps", .0.name())]
+    Reserved(Command),
 }
 
-impl Command {
-    /// Every command.
-    pub const ALL: [Self; 7] = [
-        Self::ListApps,
-        Self::LaunchApp,
-        Self::Fdc3Connect,
-        Self::Fdc3Post,
-        Self::Fdc3ChooseIntent,
-        Self::CloseWindow,
-        Self::AnswerChoice,
-    ];
-
-    /// The command's IPC name.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::ListApps => "list_apps",
-            Self::LaunchApp => "launch_app",
-            Self::Fdc3Connect => "fdc3_connect",
-            Self::Fdc3Post => "fdc3_post",
-            Self::Fdc3ChooseIntent => "fdc3_choose_intent",
-            Self::CloseWindow => "close_window",
-            Self::AnswerChoice => "answer_choice",
-        }
+impl Classify for Denied {
+    fn code(&self) -> ErrorCode {
+        ErrorCode::PermissionDenied
     }
 }
 
-/// The commands every app gets, whatever its manifest lists: the FDC3 API, the standard
-/// contract between a desktop agent and its apps, and closing its own window.
-pub const BASELINE: [Command; 4] = [
-    Command::Fdc3Connect,
-    Command::Fdc3Post,
-    Command::Fdc3ChooseIntent,
-    Command::CloseWindow,
-];
+/// Who may call a command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Grant {
+    /// Every app: the FDC3 API, the standard contract between a desktop agent and its apps,
+    /// and what an app may do with its own windows.
+    Everyone,
+    /// Apps that list this permission.
+    Listed(Permission),
+    /// The built-in intent resolver.
+    Resolver,
+}
 
-/// The commands a permission grants.
-#[must_use]
-pub const fn commands(permission: Permission) -> &'static [Command] {
-    match permission {
-        Permission::AppsLaunch => &[Command::ListApps, Command::LaunchApp],
+const fn grant(command: Command) -> Grant {
+    match command {
+        Command::ListApps | Command::LaunchApp => Grant::Listed(Permission::AppsLaunch),
+        Command::AnswerChoice => Grant::Resolver,
+        Command::Fdc3Connect
+        | Command::Fdc3Post
+        | Command::Fdc3ChooseIntent
+        | Command::CloseWindow
+        | Command::CurrentWindow
+        | Command::FocusWindow
+        | Command::GetManifest
+        | Command::ListWindows
+        | Command::MoveWindow
+        | Command::ResizeWindow
+        | Command::WatchEvents => Grant::Everyone,
     }
+}
+
+/// Whether `app` may call `command` at all. [`check_window`] decides for which windows.
+///
+/// # Errors
+///
+/// [`Denied`] when it may not.
+pub fn check_command(app: &App, command: Command) -> Result<(), Denied> {
+    match grant(command) {
+        Grant::Everyone => Ok(()),
+        Grant::Listed(permission) => listed(app, permission),
+        Grant::Resolver => Err(Denied::Reserved(command)),
+    }
+}
+
+/// Whether `app` may see, control and hear from the windows of the app `owner`: its own
+/// always, and any other's with `windows.manage`.
+///
+/// # Errors
+///
+/// [`Denied`] when it may not.
+pub fn check_window(app: &App, owner: &AppId) -> Result<(), Denied> {
+    if app.id == *owner {
+        return Ok(());
+    }
+    listed(app, Permission::WindowsManage)
+}
+
+fn listed(app: &App, permission: Permission) -> Result<(), Denied> {
+    if app.permissions.contains(&permission) {
+        return Ok(());
+    }
+    Err(Denied::Permission {
+        app: app.id.clone(),
+        needs: permission,
+    })
 }
 
 /// The commands the built-in launcher page gets: it lists the desk's apps and launches them,
 /// as `apps.launch` allows. Until M6 the launcher is part of the runtime, not an app.
 #[must_use]
 pub fn launcher_commands() -> BTreeSet<Command> {
-    commands(Permission::AppsLaunch).iter().copied().collect()
+    granted(Grant::Listed(Permission::AppsLaunch))
 }
 
 /// The commands the built-in intent resolver page gets: it answers the choice it shows, and
 /// nothing else. Until M6 the resolver is part of the runtime, not an app.
 #[must_use]
 pub fn resolver_commands() -> BTreeSet<Command> {
-    BTreeSet::from([Command::AnswerChoice])
+    granted(Grant::Resolver)
+}
+
+fn granted(wanted: Grant) -> BTreeSet<Command> {
+    let commands = Command::ALL.into_iter();
+    commands
+        .filter(|command| grant(*command) == wanted)
+        .collect()
 }
 
 /// Where an app's commands may be called from.
@@ -109,27 +143,23 @@ pub struct Access {
     pub key: AppKey,
     /// Where the commands may be called from.
     pub origin: Origin,
-    /// The commands granted: at least the [`BASELINE`].
+    /// The commands granted.
     pub commands: BTreeSet<Command>,
 }
 
-/// The access an app gets: the [`BASELINE`] plus exactly the commands its listed permissions
-/// grant, from its own origin only.
+/// The access an app gets: the commands [`check_command`] allows it, from its own origin only.
 #[must_use]
 pub fn decide(app: &App) -> Access {
     let origin = match &app.source {
         AppSource::Bundle { .. } => Origin::Local,
         AppSource::Remote(url) => Origin::Remote(url.origin()),
     };
-    let listed = app
-        .permissions
-        .iter()
-        .flat_map(|permission| commands(*permission).iter().copied());
-    let commands = BASELINE.into_iter().chain(listed).collect();
+    let commands = Command::ALL.into_iter();
+    let commands = commands.filter(|command| check_command(app, *command).is_ok());
     Access {
         key: app.key.clone(),
         origin,
-        commands,
+        commands: commands.collect(),
     }
 }
 
@@ -149,48 +179,65 @@ mod tests {
     }
 
     #[test]
-    fn an_app_without_permissions_gets_the_baseline_only() {
+    fn an_app_without_permissions_gets_fdc3_and_its_own_windows() {
         let access = decide(&app("chart/index.html", ""));
         assert_eq!(access.key.as_str(), "chart-app");
         assert_eq!(access.origin, Origin::Local);
-        assert_eq!(access.commands, BTreeSet::from(BASELINE));
+        assert_eq!(access.commands, granted(Grant::Everyone));
+        assert!(access.commands.contains(&Command::Fdc3Connect));
+        assert!(access.commands.contains(&Command::MoveWindow));
     }
 
     #[test]
     fn a_remote_app_is_bound_to_its_own_origin() {
-        let access = decide(&app(
-            "https://charts.acme.example:8443/app/?x=1",
-            r#""apps.launch""#,
-        ));
+        let url = "https://charts.acme.example:8443/app/?x=1";
+        let access = decide(&app(url, r#""apps.launch""#));
         let origin = Url::parse("https://charts.acme.example:8443")
             .unwrap()
             .origin();
         assert_eq!(access.origin, Origin::Remote(origin));
-        let launching = [Command::ListApps, Command::LaunchApp];
-        let expected: BTreeSet<_> = BASELINE.into_iter().chain(launching).collect();
-        assert_eq!(access.commands, expected);
+        assert!(access.commands.is_superset(&launcher_commands()));
         let default_port = decide(&app("https://charts.acme.example/", ""));
         let origin = Url::parse("https://charts.acme.example").unwrap().origin();
         assert_eq!(default_port.origin, Origin::Remote(origin));
     }
 
     #[test]
-    fn the_launcher_lists_and_launches_apps() {
-        let expected = BTreeSet::from([Command::ListApps, Command::LaunchApp]);
-        assert_eq!(launcher_commands(), expected);
+    fn a_denied_command_names_the_permission_it_needs() {
+        let chart = app("chart/index.html", "");
+        let denied = check_command(&chart, Command::LaunchApp).unwrap_err();
+        assert_eq!(
+            denied.to_string(),
+            "app `Chart.App` needs the `apps.launch` permission in the desk's manifest"
+        );
+        assert_eq!(denied.code(), ErrorCode::PermissionDenied);
+        let reserved = check_command(&chart, Command::AnswerChoice).unwrap_err();
+        assert_eq!(reserved.to_string(), "`answer_choice` is not for apps");
     }
 
     #[test]
-    fn every_command_is_granted_by_some_permission_and_named_once() {
-        let granted: BTreeSet<Command> = commands(Permission::AppsLaunch)
-            .iter()
-            .copied()
-            .chain(BASELINE)
-            .chain(resolver_commands())
-            .collect();
-        assert_eq!(granted, BTreeSet::from(Command::ALL));
-        assert!(resolver_commands().is_disjoint(&BTreeSet::from(BASELINE)));
-        let names: BTreeSet<&str> = Command::ALL.iter().map(|c| c.name()).collect();
-        assert_eq!(names.len(), Command::ALL.len());
+    fn an_app_manages_its_own_windows_and_others_only_with_permission() {
+        let (own, other) = (
+            AppId::parse("Chart.App").unwrap(),
+            AppId::parse("news").unwrap(),
+        );
+        let chart = app("chart/index.html", r#""apps.launch""#);
+        assert_eq!(check_window(&chart, &own), Ok(()));
+        let needs = Permission::WindowsManage;
+        let denied = Denied::Permission {
+            app: own.clone(),
+            needs,
+        };
+        assert_eq!(check_window(&chart, &other), Err(denied));
+        let dock = app("chart/index.html", r#""windows.manage""#);
+        assert_eq!(check_window(&dock, &other), Ok(()));
+    }
+
+    #[test]
+    fn the_built_in_pages_get_their_own_commands_only() {
+        let launching = BTreeSet::from([Command::ListApps, Command::LaunchApp]);
+        assert_eq!(launcher_commands(), launching);
+        let answering = BTreeSet::from([Command::AnswerChoice]);
+        assert_eq!(resolver_commands(), answering);
     }
 }

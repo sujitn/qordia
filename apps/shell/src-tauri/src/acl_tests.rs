@@ -5,11 +5,9 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use qordia_adapter_tauri::{
-    LAUNCHER, LogEvents, SystemClock, grant, manage_transport, plugin, window_label,
-};
+use qordia_adapter_tauri::{LAUNCHER, SystemClock, grant, manage_pages, plugin, window_label};
 use qordia_core::fakes::SequentialIdGen;
-use qordia_core::{AppId, AppKey, InstanceId};
+use qordia_core::{AppId, AppKey};
 use qordia_runtime::{ManifestSource, Ports, Runtime, manifest_source};
 use qordia_windows::fakes::FakeWindowHost;
 use serde_json::{Value, json};
@@ -61,11 +59,12 @@ fn desk() -> App<MockRuntime> {
         .plugin(plugin())
         .build(crate::context())
         .unwrap();
+    let pages = manage_pages(&app);
     let ports = Ports {
         host: Arc::new(FakeWindowHost::new()),
         ids: Arc::new(SequentialIdGen::new()),
-        events: Arc::new(LogEvents),
-        transport: manage_transport(&app),
+        events: pages.clone(),
+        transport: pages,
         clock: Arc::new(SystemClock),
     };
     let runtime = Arc::new(Runtime::new(manifest(), ports));
@@ -74,10 +73,11 @@ fn desk() -> App<MockRuntime> {
     app
 }
 
-/// The label of a window of `app`.
-fn label(app: &str) -> String {
-    let key = AppKey::of(&AppId::parse(app).unwrap()).unwrap();
-    window_label(&key, &InstanceId::generate(&SequentialIdGen::new()))
+/// The label of a new window of `app`.
+fn label(desk: &App<MockRuntime>, app: &str) -> String {
+    let app = AppId::parse(app).unwrap();
+    let instance = desk.state::<Arc<Runtime>>().launch_app(&app).unwrap();
+    window_label(&AppKey::of(&app).unwrap(), &instance)
 }
 
 /// Calls `command` with `args` from the window `label`, as a page at `url` would.
@@ -116,15 +116,17 @@ const ANSWER: &str = "plugin:qordia|answer_choice";
 #[test]
 fn an_app_runs_the_commands_its_permissions_grant() {
     let desk = desk();
-    let chart = label("chart");
+    let chart = label(&desk, "chart");
     let listed = invoke(&desk, &chart, CHART, LIST, json!({})).unwrap();
     assert_eq!(listed[0]["appId"], "chart");
     assert_eq!(listed[1]["title"], "news");
-    let launched = invoke(&desk, &chart, CHART, LAUNCH, json!({ "appId": "news" }));
-    assert!(launched.unwrap().is_string());
+    let unknown = invoke(&desk, &chart, CHART, LAUNCH, json!({ "appId": "nope" }));
+    assert!(unknown.unwrap_err().contains("no app `nope`"));
     // Origins with a port, including an IPv6 loopback, match exactly.
-    assert!(invoke(&desk, &label("dev"), &format!("{DEV}/x"), LIST, json!({})).is_ok());
-    assert!(invoke(&desk, &label("ipv6"), &format!("{IPV6}/x"), LIST, json!({})).is_ok());
+    for (app, origin) in [("dev", DEV), ("ipv6", IPV6)] {
+        let (window, page) = (label(&desk, app), format!("{origin}/x"));
+        assert!(invoke(&desk, &window, &page, LIST, json!({})).is_ok());
+    }
     // The built-in launcher and intent resolver, on their own local pages.
     assert!(invoke(&desk, LAUNCHER, local_page(), LIST, json!({})).is_ok());
     let declined = json!({ "index": null });
@@ -134,7 +136,7 @@ fn an_app_runs_the_commands_its_permissions_grant() {
 #[test]
 fn every_app_may_talk_to_the_desktop_agent_and_close_its_window() {
     let desk = desk();
-    let news = label("news");
+    let news = label(&desk, "news");
     let posted = invoke(&desk, &news, NEWS, POST, json!({ "message": "{}" }));
     // Past the ACL, the agent refuses a page that has not joined it.
     let error = posted.unwrap_err();
@@ -142,15 +144,23 @@ fn every_app_may_talk_to_the_desktop_agent_and_close_its_window() {
     // With no options, the user has nothing to choose.
     let chosen = invoke(&desk, &news, NEWS, CHOOSE, json!({ "appIntents": [] }));
     assert_eq!(chosen, Ok(Value::Null));
-    // Past the ACL, the runtime has no window for this test's label.
-    let closed = invoke(&desk, &news, NEWS, CLOSE, json!({})).unwrap_err();
-    assert!(closed.contains("no window is open"), "{closed}");
+    assert_eq!(
+        invoke(&desk, &news, NEWS, CLOSE, json!({})),
+        Ok(Value::Null)
+    );
+    let args = json!({ "instanceId": "another" });
+    let unknown = invoke(&desk, &news, NEWS, CLOSE, args).unwrap_err();
+    assert!(unknown.contains("no window is open"), "{unknown}");
 }
 
 #[test]
 fn every_other_call_is_denied() {
     let desk = desk();
-    let (chart, news, dev) = (label("chart"), label("news"), label("dev"));
+    let (chart, news, dev) = (
+        label(&desk, "chart"),
+        label(&desk, "news"),
+        label(&desk, "dev"),
+    );
     let cases = [
         ("an app without the permission", news.as_str(), NEWS, LIST),
         ("an app without the permission", &news, NEWS, LAUNCH),
@@ -199,7 +209,7 @@ fn every_other_call_is_denied() {
 #[test]
 fn only_the_resolver_answers_its_choice_and_it_does_nothing_else() {
     let desk = desk();
-    let news = label("news");
+    let news = label(&desk, "news");
     let cases = [
         ("an app answering", news.as_str(), NEWS, ANSWER),
         (
@@ -216,6 +226,19 @@ fn only_the_resolver_answers_its_choice_and_it_does_nothing_else() {
         ),
     ];
     assert_denied(&desk, &cases);
+}
+
+/// `@qordia/protocol` reports arguments Tauri cannot read by the start of this text.
+#[test]
+fn tauri_names_bad_arguments_as_the_sdk_expects() {
+    let desk = desk();
+    let chart = label(&desk, "chart");
+    let watch = "plugin:qordia|watch_events";
+    let error = invoke(&desk, &chart, CHART, watch, json!({})).unwrap_err();
+    assert!(
+        error.trim_matches('"').starts_with("invalid args"),
+        "{error}"
+    );
 }
 
 /// Each call `(why, window, url, command)` is refused by the ACL.

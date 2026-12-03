@@ -31,7 +31,8 @@ pnpm conformance
 
 It runs on Windows only for now, because it drives the windows through WebView2's DevTools
 protocol, which WKWebView on macOS does not offer. It needs git, Node.js and Rust, and takes
-about six minutes. Close any running Qordia runtime first: the runtime is single-instance.
+about six minutes. Close any running Qordia runtime first: the runtime is single-instance. Use a
+normal terminal, not an administrator's, where WebView2 ignores the DevTools port it is given.
 
 `tools/conformance/run.mjs` builds the runtime as CI does, then fetches and builds the suite
 under `target/conformance`. It serves the suite on localhost and starts the runtime on a desk

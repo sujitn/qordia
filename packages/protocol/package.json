@@ -15,6 +15,9 @@
       "@qordia/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./tauri": {
+      "@qordia/source": "./src/tauri.ts"
     }
   },
   "files": [
@@ -24,7 +27,7 @@
     "build": "tsup src/index.ts --format esm --dts --clean",
     "typecheck": "tsc --noEmit"
   },
-  "dependencies": {
+  "devDependencies": {
     "@tauri-apps/api": "2.13.0"
   }
 }

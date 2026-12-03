@@ -2,19 +2,14 @@
 //! messages, and time passes for its timeouts. An instance the agent launches opens like any
 //! app's window, under the id the agent chose.
 
-use core::time::Duration;
-use std::sync::{MutexGuard, PoisonError};
+use std::sync::MutexGuard;
 
-use qordia_core::InstanceId;
+use qordia_core::{InstanceId, lock};
 use qordia_fdc3::{Agent, Input, Launch, Rejection};
-use qordia_windows::WindowError;
 
 use super::Runtime;
+use super::windows::Placement;
 use crate::error::RuntimeError;
-
-/// How often the host lets time pass for the desktop agent, with [`Runtime::fdc3_tick`]. A
-/// wait times out at most this long after its deadline.
-pub const FDC3_TICK: Duration = Duration::from_millis(500);
 
 impl Runtime {
     /// `fdc3_connect`: the page in the window of `instance` joins the desktop agent, or joins
@@ -36,8 +31,7 @@ impl Runtime {
         attach: impl FnOnce(),
     ) -> Result<(), RuntimeError> {
         let mut agent = self.agent();
-        let app = self.registry().app_of(instance).cloned();
-        let app = app.ok_or_else(|| WindowError::UnknownInstance(instance.clone()))?;
+        let app = self.app_of(instance)?.id.clone();
         let instance = instance.clone();
         let launches = self.feed(&mut agent, Input::Connected { instance, app }, attach)?;
         drop(agent);
@@ -58,9 +52,8 @@ impl Runtime {
         })
     }
 
-    /// Lets time pass for the desktop agent, which fails what has waited too long. The host
-    /// calls it every [`FDC3_TICK`].
-    pub fn fdc3_tick(&self) {
+    /// Lets time pass for the desktop agent, which fails what has waited too long.
+    pub(super) fn fdc3_tick(&self) {
         let ticked = self.fdc3_input(Input::Tick);
         debug_assert!(ticked.is_ok(), "the agent takes every tick");
     }
@@ -96,7 +89,7 @@ impl Runtime {
         let app = self.app(&launch.app)?;
         let instance = launch.instance.clone();
         self.registry().reserve_as(&app.id, instance)?;
-        self.open_window(app, &launch.instance)
+        self.open_window(app, &launch.instance, Placement::default())
     }
 
     /// Gives the held agent one input, runs `attach`, then delivers what the agent sends.
@@ -117,9 +110,8 @@ impl Runtime {
     /// instance gets them in the order the agent sent them. It is the one lock held across a
     /// port call, as `Transport::send` never blocks or calls back. The registry may be read
     /// while it is held, but it is never taken while the registry is, nor held across a call
-    /// to the window host. No code panics while holding it, so a poisoned lock still holds
-    /// consistent state.
+    /// to the window host.
     fn agent(&self) -> MutexGuard<'_, Agent> {
-        self.agent.lock().unwrap_or_else(PoisonError::into_inner)
+        lock(&self.agent)
     }
 }

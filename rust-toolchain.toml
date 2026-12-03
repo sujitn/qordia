@@ -2,6 +2,6 @@
 [toolchain]
 channel = "1.99.0"
 components = ["rustfmt", "clippy", "llvm-tools"]
-# The agent compiled for @qordia/testing.
+# The runtime compiled for @qordia/testing.
 targets = ["wasm32-unknown-unknown"]
 profile = "minimal"

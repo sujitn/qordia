@@ -1,0 +1,16 @@
+{
+  "$schema": "https://typedoc.org/schema.json",
+  "name": "Qordia SDK",
+  "entryPointStrategy": "packages",
+  "entryPoints": [
+    "packages/platform",
+    "packages/react",
+    "packages/testing",
+    "packages/sdk-fdc3",
+    "packages/protocol"
+  ],
+  "packageOptions": { "entryPoints": ["src/index.ts"] },
+  "out": "docs/api",
+  "readme": "none",
+  "treatWarningsAsErrors": true
+}

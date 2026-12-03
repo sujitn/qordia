@@ -3,9 +3,9 @@
 //! one choice, so one app never cancels another's. It becomes a module in M6.
 
 use std::collections::BTreeMap;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard};
 
-use qordia_core::{InstanceId, Limit};
+use qordia_core::{InstanceId, Limit, lock};
 use qordia_runtime::IntentChoice;
 use serde::Serialize;
 use tauri::async_runtime::{Receiver, Sender, channel};
@@ -91,7 +91,7 @@ impl Choosing {
     }
 
     fn waiting(&self) -> MutexGuard<'_, Waiting> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        lock(&self.0)
     }
 }
 

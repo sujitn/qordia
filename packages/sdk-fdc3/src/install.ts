@@ -1,15 +1,8 @@
 import type { AppIdentifier, DesktopAgent, IntentResolutionChoice } from '@finos/fdc3-standard';
+import type { Ipc } from '@qordia/protocol';
 
 import { type ChooseIntent, createDesktopAgent } from './agent';
 import { type AgentMessage, QordiaMessaging } from './messaging';
-
-/** The runtime's IPC, as `@qordia/protocol` provides it. */
-export interface Ipc {
-  /** Calls an IPC command of the runtime. */
-  invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>;
-  /** A channel whose messages from the runtime reach `onMessage`, to pass to a command. */
-  channel(onMessage: (message: unknown) => void): unknown;
-}
 
 /** The window the desktop agent is installed in. */
 export interface Target extends EventTarget {

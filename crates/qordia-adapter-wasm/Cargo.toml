@@ -1,6 +1,6 @@
 [package]
 name = "qordia-adapter-wasm"
-description = "The FDC3 agent compiled to WebAssembly for @qordia/testing."
+description = "The runtime compiled to WebAssembly for @qordia/testing."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,10 +12,15 @@ publish.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-# Sequential ids keep a test desk's output predictable.
+# The fakes are the test desk's ports: predictable ids, a clock the test kit sets, and records of
+# the desktop agent's messages and the windows asked for.
 qordia-core = { workspace = true, features = ["fakes"] }
-qordia-fdc3 = { workspace = true }
+qordia-fdc3 = { workspace = true, features = ["fakes"] }
 qordia-manifest = { workspace = true }
+qordia-permissions = { workspace = true }
+qordia-runtime = { workspace = true }
+qordia-types = { workspace = true }
+qordia-windows = { workspace = true, features = ["fakes"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 url = { workspace = true }

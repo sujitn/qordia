@@ -1,17 +1,15 @@
 //! Launching and closing apps, the start workspace, access, and loading the manifest.
 
 use qordia_core::Limit;
-use std::collections::BTreeSet;
-
-use qordia_permissions::{BASELINE, Command, Origin};
+use qordia_permissions::{Command, Origin};
 use qordia_runtime::{
-    Event, FetchError, Fetched, LoadError, ManifestSource, RuntimeError, load_bytes, load_manifest,
+    FetchError, Fetched, LoadError, ManifestSource, RuntimeError, load_bytes, load_manifest,
 };
 use qordia_windows::fakes::Request;
 use qordia_windows::{Content, HostError, HostEvent, Size, WindowError};
 use url::Url;
 
-use crate::support::{CannedFetch, app, desk, fixture, fixture_path, no_fetch, now};
+use crate::support::{CannedFetch, STATE, app, desk, fixture, fixture_path, no_fetch, now};
 
 #[test]
 fn a_launched_app_opens_then_closes_with_events() {
@@ -32,53 +30,17 @@ fn a_launched_app_opens_then_closes_with_events() {
         }
     );
     assert_eq!(spec.size, Size::new(900, 600).unwrap());
-    assert!(
-        desk.events.0.lock().unwrap().is_empty(),
+    assert_eq!(spec.position, None);
+    assert_eq!(
+        desk.events.take(),
+        [],
         "launched only once the host reports it"
     );
-
     desk.opened(&instance);
-    desk.runtime.close_app(&instance).unwrap();
-    assert_eq!(
-        desk.host.requests().last(),
-        Some(&Request::Close(instance.clone()))
-    );
-    desk.runtime
-        .on_host_event(&HostEvent::Closed(instance.clone()))
-        .unwrap();
-
-    let events = desk.events.0.lock().unwrap().clone();
-    let launched = Event::AppLaunched {
-        app: app("blotter"),
-        instance: instance.clone(),
-    };
-    assert_eq!(
-        events,
-        [
-            launched,
-            Event::AppClosed {
-                app: app("blotter"),
-                instance: instance.clone()
-            }
-        ]
-    );
-    assert_eq!(events[0].name(), "app.launched");
-    assert_eq!(events[1].name(), "app.closed");
-    assert_eq!(
-        desk.runtime.close_app(&instance),
-        Err(RuntimeError::Window(WindowError::UnknownInstance(instance)))
-    );
-}
-
-#[test]
-fn a_window_still_opening_cannot_be_closed_yet() {
-    let desk = desk();
-    let instance = desk.runtime.launch_app(&app("chart")).unwrap();
-    let early = desk.runtime.close_app(&instance);
-    let still = WindowError::StillOpening(instance.clone());
-    assert_eq!(early, Err(RuntimeError::Window(still)));
-    desk.opened(&instance);
-    assert_eq!(desk.runtime.close_app(&instance), Ok(()));
+    assert_eq!(desk.event_types(), ["app.launched"]);
+    let closed = HostEvent::Closed(instance);
+    desk.runtime.on_host_event(&closed).unwrap();
+    assert_eq!(desk.event_types(), ["app.closed"]);
 }
 
 #[test]
@@ -88,11 +50,11 @@ fn unknown_apps_and_contradictory_reports_are_errors() {
         desk.runtime.launch_app(&app("nope")),
         Err(RuntimeError::UnknownApp(app("nope")))
     );
-    let instance = desk.runtime.launch_app(&app("chart")).unwrap();
-    desk.opened(&instance);
-    let again = desk
-        .runtime
-        .on_host_event(&HostEvent::Opened(instance.clone()));
+    let instance = desk.open("chart");
+    let again = desk.runtime.on_host_event(&HostEvent::Opened {
+        instance: instance.clone(),
+        state: STATE,
+    });
     assert_eq!(
         again,
         Err(RuntimeError::Window(WindowError::IllegalTransition(
@@ -117,7 +79,7 @@ fn a_refused_request_frees_its_slot() {
         reason: refusal,
     };
     assert_eq!(desk.runtime.on_host_event(&failed), Ok(()));
-    assert!(desk.events.0.lock().unwrap().is_empty());
+    assert_eq!(desk.events.take(), []);
 }
 
 #[test]
@@ -130,7 +92,7 @@ fn the_start_workspace_opens_in_order() {
         .iter()
         .map(|r| match r {
             Request::Open(spec) => spec.key.to_string(),
-            Request::Close(_) => String::new(),
+            other => panic!("{other:?}"),
         })
         .collect();
     assert_eq!(keys, ["blotter", "chart"]);
@@ -140,10 +102,9 @@ fn the_start_workspace_opens_in_order() {
 fn access_follows_each_apps_permissions() {
     let desk = desk();
     let access = desk.runtime.access();
-    assert_eq!(access.len(), 3);
-    // An app that lists no permissions gets only the FDC3 commands every app gets.
+    assert_eq!(access.len(), 4);
     assert_eq!(access[0].origin, Origin::Local);
-    assert_eq!(access[0].commands, BTreeSet::from(BASELINE));
+    assert!(!access[0].commands.contains(&Command::LaunchApp));
     let origin = Url::parse("https://charts.example").unwrap().origin();
     assert_eq!(access[1].origin, Origin::Remote(origin));
     assert!(access[1].commands.contains(&Command::LaunchApp));

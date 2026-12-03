@@ -1,40 +1,11 @@
-//! What the runtime announces when app windows come and go.
+//! What the runtime announces when something happens to an app window.
 
-use qordia_core::{AppId, InstanceId};
+use qordia_core::InstanceId;
+use qordia_types::windows_v1::WindowEvent;
 
-/// A change other parts of the platform may react to.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Event {
-    /// An app window opened.
-    AppLaunched {
-        /// The app.
-        app: AppId,
-        /// Its new instance.
-        instance: InstanceId,
-    },
-    /// An app window closed.
-    AppClosed {
-        /// The app.
-        app: AppId,
-        /// The instance that closed.
-        instance: InstanceId,
-    },
-}
-
-impl Event {
-    /// The event's public name, such as `app.launched`.
-    #[must_use]
-    pub const fn name(&self) -> &'static str {
-        match self {
-            Self::AppLaunched { .. } => "app.launched",
-            Self::AppClosed { .. } => "app.closed",
-        }
-    }
-}
-
-/// The `EventSink` port: where the runtime publishes [`Event`]s. In M1 the shell logs them;
-/// apps receive them over IPC from M3.
+/// The `EventSink` port: where the runtime publishes what happens to app windows.
 pub trait EventSink: Send + Sync {
-    /// Publishes one event. It must not block or call back into the runtime.
-    fn publish(&self, event: &Event);
+    /// Publishes one event to the pages of `audience`, the only instances that may hear of it.
+    /// It must not block or call back into the runtime.
+    fn publish(&self, event: &WindowEvent, audience: &[InstanceId]);
 }

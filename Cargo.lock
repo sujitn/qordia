@@ -3203,6 +3203,10 @@ dependencies = [
  "qordia-core",
  "qordia-fdc3",
  "qordia-manifest",
+ "qordia-permissions",
+ "qordia-runtime",
+ "qordia-types",
+ "qordia-windows",
  "serde",
  "serde_json",
  "url",
@@ -3271,12 +3275,14 @@ dependencies = [
 name = "qordia-runtime"
 version = "0.0.0"
 dependencies = [
+ "proptest",
  "qordia-core",
  "qordia-fdc3",
  "qordia-manifest",
  "qordia-permissions",
  "qordia-types",
  "qordia-windows",
+ "serde",
  "serde_json",
  "thiserror 2.0.21",
  "url",
@@ -3320,6 +3326,7 @@ version = "0.0.0"
 dependencies = [
  "proptest",
  "qordia-core",
+ "qordia-types",
  "thiserror 2.0.21",
  "url",
 ]

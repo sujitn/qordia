@@ -1,3 +1,4 @@
 # @qordia/platform
 
-The @qordia/platform API: windows, workspaces, state, notifications, auth and events. Stub until M3.
+The desk's windows, what happens to them, and the app's own manifest entry. See
+[docs/platform.md](../../docs/platform.md).

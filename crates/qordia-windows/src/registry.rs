@@ -1,47 +1,43 @@
 //! The window registry: which app each instance belongs to, and where it is in its
-//! lifecycle. A pure state machine driven by [`HostEvent`]s.
+//! lifecycle and on the desktop. A pure state machine driven by [`HostEvent`]s.
 
 use std::collections::BTreeMap;
 
 use qordia_core::{AppId, IdGen, InstanceId, Limit};
+use qordia_types::windows_v1::WindowEventType;
 
 use crate::WindowError;
-use crate::host::HostEvent;
+use crate::host::{HostEvent, WindowState};
 
 /// Where an app window is in its life. A closed window leaves the registry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Lifecycle {
     /// Reserved and requested from the host, not yet confirmed.
     Opening,
-    /// The host confirmed the window exists.
-    Open,
+    /// The host confirmed the window exists, and last reported it so.
+    Open(WindowState),
+}
+
+/// An open window.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Window {
+    /// The app instance it shows.
+    pub instance: InstanceId,
+    /// The instance's app.
+    pub app: AppId,
+    /// Where it is.
+    pub state: WindowState,
 }
 
 /// What a host event did to the registry.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Change {
-    /// An opening window opened.
-    Launched {
-        /// Its app.
-        app: AppId,
-        /// The instance.
-        instance: InstanceId,
-    },
-    /// An open window closed.
-    Closed {
-        /// Its app.
-        app: AppId,
-        /// The instance.
-        instance: InstanceId,
-    },
+    /// Something happened to an open window, or to one that has just closed.
+    Event(WindowEventType, Window),
     /// An opening window failed, or closed before it opened. Its slot is free again.
-    Failed {
-        /// Its app.
-        app: AppId,
-        /// The instance.
-        instance: InstanceId,
-    },
-    /// The instance is not in the registry, for example a repeated `Closed`.
+    Failed(InstanceId),
+    /// Nothing: the instance is not in the registry, for example a repeated `Closed`, or the
+    /// window was already so.
     Ignored,
 }
 
@@ -106,6 +102,38 @@ impl WindowRegistry {
         self.windows.get(instance).map(|entry| &entry.app)
     }
 
+    /// Every instance, opening or open, with its app.
+    pub fn instances(&self) -> impl Iterator<Item = (&InstanceId, &AppId)> {
+        self.windows.iter().map(|(id, entry)| (id, &entry.app))
+    }
+
+    /// Every open window.
+    pub fn open_windows(&self) -> impl Iterator<Item = Window> {
+        self.windows
+            .keys()
+            .filter_map(|instance| self.window(instance).ok())
+    }
+
+    /// The open window of `instance`.
+    ///
+    /// # Errors
+    ///
+    /// [`WindowError::UnknownInstance`] when it is not in the registry, and
+    /// [`WindowError::StillOpening`] before the host has reported it open.
+    pub fn window(&self, instance: &InstanceId) -> Result<Window, WindowError> {
+        match self.windows.get(instance) {
+            None => Err(WindowError::UnknownInstance(instance.clone())),
+            Some(entry) => match entry.state {
+                Lifecycle::Opening => Err(WindowError::StillOpening(instance.clone())),
+                Lifecycle::Open(state) => Ok(Window {
+                    instance: instance.clone(),
+                    app: entry.app.clone(),
+                    state,
+                }),
+            },
+        }
+    }
+
     /// Frees the slot of an opening instance whose request the host refused, so no report
     /// will ever come for it.
     ///
@@ -114,58 +142,56 @@ impl WindowRegistry {
     /// [`WindowError::UnknownInstance`] when it is not in the registry, and
     /// [`WindowError::IllegalTransition`] when it is already open.
     pub fn release(&mut self, instance: &InstanceId) -> Result<(), WindowError> {
-        match self.state(instance) {
-            None => Err(WindowError::UnknownInstance(instance.clone())),
-            Some(Lifecycle::Open) => Err(WindowError::IllegalTransition(instance.clone())),
-            Some(Lifecycle::Opening) => {
+        match self.window(instance) {
+            Ok(_) => Err(WindowError::IllegalTransition(instance.clone())),
+            Err(WindowError::StillOpening(_)) => {
                 self.windows.remove(instance);
                 Ok(())
             }
+            Err(unknown) => Err(unknown),
         }
     }
 
-    /// Whether the window of `instance` may be asked to close now: only an open one can.
-    ///
-    /// # Errors
-    ///
-    /// [`WindowError::UnknownInstance`] when it is not in the registry, and
-    /// [`WindowError::StillOpening`] before the host has reported it open.
-    pub fn closable(&self, instance: &InstanceId) -> Result<(), WindowError> {
-        match self.state(instance) {
-            None => Err(WindowError::UnknownInstance(instance.clone())),
-            Some(Lifecycle::Opening) => Err(WindowError::StillOpening(instance.clone())),
-            Some(Lifecycle::Open) => Ok(()),
-        }
-    }
-
-    /// Applies what the host reported. Every event is handled in every state: events for
-    /// unknown instances are [`Change::Ignored`], and impossible ones are errors that leave
-    /// the registry unchanged.
+    /// Applies what the host reported. Every event is handled in every state: events that
+    /// change nothing are [`Change::Ignored`], and impossible ones are errors that leave the
+    /// registry unchanged. Until a window has opened, only whether it does matters: the report
+    /// that it has says where.
     ///
     /// # Errors
     ///
     /// [`WindowError::IllegalTransition`] for `Opened` or `OpenFailed` on an open window.
     pub fn apply(&mut self, event: &HostEvent) -> Result<Change, WindowError> {
-        let instance = match event {
-            HostEvent::Opened(instance)
-            | HostEvent::OpenFailed { instance, .. }
-            | HostEvent::Closed(instance) => instance,
-        };
+        let instance = event.instance();
         let Some(entry) = self.windows.get_mut(instance) else {
             return Ok(Change::Ignored);
         };
-        let (app, id) = (entry.app.clone(), instance.clone());
-        let change = match (entry.state, event) {
-            (Lifecycle::Opening, HostEvent::Opened(_)) => {
-                entry.state = Lifecycle::Open;
-                return Ok(Change::Launched { app, instance: id });
+        let (what, state) = match (entry.state, event) {
+            (Lifecycle::Opening, HostEvent::Opened { state, .. }) => {
+                (WindowEventType::AppLaunched, *state)
             }
-            (Lifecycle::Opening, _) => Change::Failed { app, instance: id },
-            (Lifecycle::Open, HostEvent::Closed(_)) => Change::Closed { app, instance: id },
-            (Lifecycle::Open, _) => return Err(WindowError::IllegalTransition(id)),
+            (Lifecycle::Opening, HostEvent::OpenFailed { .. } | HostEvent::Closed(_)) => {
+                self.windows.remove(instance);
+                return Ok(Change::Failed(instance.clone()));
+            }
+            (Lifecycle::Opening, _) => return Ok(Change::Ignored),
+            (Lifecycle::Open(state), _) => {
+                let next = after(state, event);
+                next.ok_or_else(|| WindowError::IllegalTransition(instance.clone()))?
+            }
         };
-        self.windows.remove(instance);
-        Ok(change)
+        if what != WindowEventType::AppClosed && entry.state == Lifecycle::Open(state) {
+            return Ok(Change::Ignored);
+        }
+        entry.state = Lifecycle::Open(state);
+        let window = Window {
+            instance: instance.clone(),
+            app: entry.app.clone(),
+            state,
+        };
+        if what == WindowEventType::AppClosed {
+            self.windows.remove(instance);
+        }
+        Ok(Change::Event(what, window))
     }
 
     /// Number of windows, opening or open.
@@ -179,10 +205,31 @@ impl WindowRegistry {
     pub fn is_empty(&self) -> bool {
         self.windows.is_empty()
     }
+}
 
-    fn state(&self, instance: &InstanceId) -> Option<Lifecycle> {
-        self.windows.get(instance).map(|e| e.state)
-    }
+/// What `event` is for an open window in `state`, and how it leaves it. `None` for one that an
+/// open window cannot have.
+fn after(state: WindowState, event: &HostEvent) -> Option<(WindowEventType, WindowState)> {
+    Some(match *event {
+        HostEvent::Opened { .. } | HostEvent::OpenFailed { .. } => return None,
+        HostEvent::Closed(_) => (WindowEventType::AppClosed, state),
+        HostEvent::Moved { position, .. } => {
+            let next = WindowState { position, ..state };
+            (WindowEventType::WindowMoved, next)
+        }
+        HostEvent::Resized { size, .. } => {
+            let next = WindowState { size, ..state };
+            (WindowEventType::WindowResized, next)
+        }
+        HostEvent::Focused { focused, .. } => {
+            let what = if focused {
+                WindowEventType::WindowFocused
+            } else {
+                WindowEventType::WindowBlurred
+            };
+            (what, WindowState { focused, ..state })
+        }
+    })
 }
 
 #[cfg(test)]

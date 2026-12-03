@@ -1,12 +1,17 @@
-//! `WindowHost` over Tauri: builds and closes app windows, and reports what happened to the
-//! runtime the app manages.
+//! `WindowHost` over Tauri: builds, places and closes app windows.
+
+use std::sync::Arc;
 
 use qordia_core::InstanceId;
-use qordia_windows::{Content, HostError, HostEvent, WindowHost, WindowSpec};
-use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindowBuilder};
+use qordia_windows::{Content, HostError, Position, Size, WindowHost, WindowSpec};
+use tauri::{
+    AppHandle, LogicalPosition, LogicalSize, Manager, Runtime, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder,
+};
 use url::Url;
 
-use crate::{bundle_scheme, desk, instance_of, window_label};
+use crate::reports::{News, Reports};
+use crate::{bundle_scheme, window_label, window_of};
 
 /// The `window.fdc3` preload, bundled from `@qordia/sdk-fdc3` by `cargo xtask codegen`.
 const PRELOAD: &str = include_str!("generated/preload.js");
@@ -18,10 +23,22 @@ pub struct TauriWindowHost<R: Runtime> {
 }
 
 impl<R: Runtime> TauriWindowHost<R> {
-    /// A host for `app`'s windows. Reports go to the `Arc<qordia_runtime::Runtime>` it manages.
+    /// A host for `app`'s windows. The plugin reports on them to the
+    /// `Arc<qordia_runtime::Runtime>` the app manages.
     #[must_use]
     pub const fn new(app: AppHandle<R>) -> Self {
         Self { app }
+    }
+
+    /// Asks the window of `instance` for something.
+    fn ask(
+        &self,
+        instance: &InstanceId,
+        request: impl FnOnce(&WebviewWindow<R>) -> tauri::Result<()>,
+    ) -> Result<(), HostError> {
+        let window = window_of(&self.app, instance);
+        let window = window.ok_or_else(|| HostError::NoSuchWindow(instance.clone()))?;
+        request(&window).map_err(|error| HostError::Failed(error.to_string()))
     }
 }
 
@@ -32,28 +49,34 @@ impl<R: Runtime> WindowHost for TauriWindowHost<R> {
         // Building a webview inside an event handler deadlocks on Windows, and the build
         // blocks until the event loop has made the window: build on a blocking worker.
         tauri::async_runtime::spawn_blocking(move || {
-            let event = match build(&app, &spec, url) {
-                Ok(()) => HostEvent::Opened(spec.instance),
-                Err(reason) => HostEvent::OpenFailed {
-                    instance: spec.instance,
-                    reason,
-                },
+            let news = match build(&app, &spec, url) {
+                Ok(()) => News::Opened,
+                Err(reason) => News::OpenFailed(reason),
             };
-            report(&app, &event);
+            app.state::<Arc<Reports>>().add(spec.instance, news);
         });
         Ok(())
     }
 
     fn close(&self, instance: &InstanceId) -> Result<(), HostError> {
-        let window = self
-            .app
-            .webview_windows()
-            .into_values()
-            .find(|window| instance_of(window.label()).as_ref() == Some(instance))
-            .ok_or_else(|| HostError::NoSuchWindow(instance.clone()))?;
-        window
-            .close()
-            .map_err(|error| HostError::Failed(error.to_string()))
+        self.ask(instance, WebviewWindow::close)
+    }
+
+    fn move_to(&self, instance: &InstanceId, position: Position) -> Result<(), HostError> {
+        let position = LogicalPosition::new(position.x, position.y);
+        self.ask(instance, |window| window.set_position(position))
+    }
+
+    fn resize(&self, instance: &InstanceId, size: Size) -> Result<(), HostError> {
+        let size = LogicalSize::new(size.width(), size.height());
+        self.ask(instance, |window| window.set_size(size))
+    }
+
+    fn focus(&self, instance: &InstanceId) -> Result<(), HostError> {
+        self.ask(instance, |window| {
+            window.unminimize()?;
+            window.set_focus()
+        })
     }
 }
 
@@ -75,12 +98,18 @@ fn build<R: Runtime>(
     url: WebviewUrl,
 ) -> Result<(), HostError> {
     let label = window_label(&spec.key, &spec.instance);
-    let (width, height) = (f64::from(spec.size.width()), f64::from(spec.size.height()));
-    WebviewWindowBuilder::new(app, label, url)
+    let axes = |size: Size| (f64::from(size.width()), f64::from(size.height()));
+    let ((width, height), (min_width, min_height)) = (axes(spec.size), axes(Size::MIN));
+    let mut builder = WebviewWindowBuilder::new(app, label, url)
         .initialization_script(preload(spec))
         .title(&spec.title)
         .inner_size(width, height)
-        .resizable(spec.resizable)
+        .min_inner_size(min_width, min_height)
+        .resizable(spec.resizable);
+    if let Some(Position { x, y }) = spec.position {
+        builder = builder.position(x.into(), y.into());
+    }
+    builder
         .build()
         .map(drop)
         .map_err(|error| HostError::Failed(error.to_string()))
@@ -89,7 +118,8 @@ fn build<R: Runtime>(
 /// The preload for the window of `spec`. It runs before the page's own scripts, on every page
 /// the window loads, but installs `window.fdc3` only on the app's own origin: not on a sign-in
 /// page or a site the app links to. It finds the window's app instance as `QORDIA_IDENTITY` in
-/// the function around it, so it leaves no global behind but `window.fdc3`.
+/// the function around it, so it leaves no globals behind but `window.fdc3` and the page's
+/// connection, `window.__QORDIA__`.
 fn preload(spec: &WindowSpec) -> String {
     let origin = serde_json::Value::String(origin(spec));
     let identity = serde_json::json!({
@@ -115,23 +145,11 @@ fn origin(spec: &WindowSpec) -> String {
     }
 }
 
-/// Passes a report to the runtime `app` manages. A report the registry rejects is logged.
-pub(crate) fn report<R: Runtime>(app: &AppHandle<R>, event: &HostEvent) {
-    let Some(runtime) = desk(app) else {
-        tracing::warn!(?event, "no runtime to report a window event to");
-        return;
-    };
-    if let Err(error) = runtime.on_host_event(event) {
-        tracing::warn!(%error, ?event, "window report rejected");
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use qordia_core::fakes::SequentialIdGen;
     use qordia_core::{AppId, AppKey};
-    use qordia_windows::Size;
 
     fn spec(content: Content) -> WindowSpec {
         let app = AppId::parse("Blotter").unwrap();
@@ -141,6 +159,7 @@ mod tests {
             instance: InstanceId::generate(&SequentialIdGen::new()),
             title: "Blotter".to_owned(),
             content,
+            position: None,
             size: Size::DEFAULT,
             resizable: true,
         }

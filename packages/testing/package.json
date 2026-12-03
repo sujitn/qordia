@@ -1,7 +1,7 @@
 {
   "name": "@qordia/testing",
   "version": "0.0.0",
-  "description": "Runs FDC3 apps against the real Qordia desktop agent, compiled to WebAssembly, without the shell.",
+  "description": "Runs apps against the real Qordia runtime, compiled to WebAssembly, without the shell.",
   "license": "MIT OR Apache-2.0",
   "repository": {
     "type": "git",
@@ -28,6 +28,7 @@
   },
   "dependencies": {
     "@finos/fdc3-standard": "2.2.3",
+    "@qordia/platform": "workspace:*",
     "@qordia/protocol": "workspace:*",
     "@qordia/sdk-fdc3": "workspace:*"
   }

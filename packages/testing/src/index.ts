@@ -1,11 +1,19 @@
 /**
- * Runs FDC3 apps against the real Qordia desktop agent, compiled to WebAssembly, without the
- * shell: in Vitest, Jest or a browser test runner.
+ * Runs apps against the real Qordia runtime, compiled to WebAssembly, without the shell: in
+ * Vitest, Jest or a browser test runner.
  *
  * @packageDocumentation
  */
 import type { DesktopAgent } from '@finos/fdc3-standard';
-import type { PlatformManifest } from '@qordia/protocol';
+import { type Platform, type WindowEvent, createPlatform } from '@qordia/platform';
+import {
+  type Ipc,
+  type PlatformError,
+  type PlatformManifest,
+  QordiaError,
+  createConnection,
+  installConnection,
+} from '@qordia/protocol';
 import {
   type AgentMessage,
   type ChooseIntent,
@@ -15,20 +23,30 @@ import {
 
 import init, { Desk, initSync } from '../wasm/agent.js';
 
-/** A desk with the apps of one manifest, connected to the real agent. */
+/** A desk with the apps of one manifest. */
 export interface TestDesk {
-  /** Starts an instance of `appId` and returns its connected `window.fdc3`. */
-  connect(appId: string): Promise<DesktopAgent>;
+  /** Opens a window of `appId`, as the desk's user would. */
+  connect(appId: string): Promise<TestApp>;
+}
+
+/** An app in a window of its own, with what its page gets. */
+export interface TestApp extends Platform {
+  /** Its `window.fdc3`. */
+  fdc3: DesktopAgent;
+  /**
+   * Makes the test's page this app's page: `window.fdc3` and `@qordia/platform` are this app's,
+   * for components under test.
+   */
+  install(): Promise<void>;
 }
 
 /** How a test desk behaves. */
 export interface DeskOptions {
   /**
-   * Called for each app instance the agent starts, such as for `fdc3.open`, with its
-   * connected `window.fdc3`, so the test can add the listeners the real app would. Without
-   * it, a started instance connects and does nothing else.
+   * Called for each app another app starts, such as with `fdc3.open`, so the test can add the
+   * listeners the real app would. Without it, the app connects and does nothing else.
    */
-  onLaunch?: (appId: string, fdc3: DesktopAgent) => void | Promise<void>;
+  onLaunch?: (appId: string, app: TestApp) => void | Promise<void>;
   /**
    * Picks the app or instance to handle an intent when the agent leaves the choice to the user,
    * as the user would in the runtime's resolver window. Without it, the user cancels.
@@ -36,10 +54,12 @@ export interface DeskOptions {
   chooseIntent?: ChooseIntent;
 }
 
-/** What the agent did with one input. */
+/** What the runtime did with one input. */
 interface Done {
   messages: { to: string; message: AgentMessage }[];
+  events: { to: string[]; event: WindowEvent }[];
   launches: { instanceId: string; appId: string }[];
+  answer?: { Ok: unknown } | { Err: PlatformError };
 }
 
 /** Chooses no app, as a user who closes the resolver. */
@@ -53,51 +73,107 @@ export async function createDesk(
   manifest: PlatformManifest,
   options: DeskOptions = {},
 ): Promise<TestDesk> {
-  await loadAgent();
-  const desk = agentCall(() => new Desk(JSON.stringify(manifest)));
-  const instances = new Map<string, QordiaMessaging>();
+  await loadRuntime();
+  return new WasmDesk(
+    deskCall(() => new Desk(JSON.stringify(manifest))),
+    options,
+  );
+}
 
-  function deliver(json: string): void {
+class WasmDesk implements TestDesk {
+  readonly #desk: Desk;
+  readonly #options: DeskOptions;
+  readonly #agents = new Map<string, QordiaMessaging>();
+  /** Where each page that watches events gets them. */
+  readonly #watchers = new Map<string, (event: unknown) => void>();
+
+  constructor(desk: Desk, options: DeskOptions) {
+    this.#desk = desk;
+    this.#options = options;
+  }
+
+  async connect(appId: string): Promise<TestApp> {
+    return this.#start(
+      deskCall(() => this.#desk.open(appId)),
+      appId,
+    );
+  }
+
+  async #start(instanceId: string, appId: string): Promise<TestApp> {
+    const joined = deskCall(() => this.#desk.connect(instanceId, now()));
+    const ipc = this.#ipc(instanceId);
+    const messaging = new QordiaMessaging({ appId, instanceId }, (message) =>
+      ipc.invoke('fdc3_post', { message }),
+    );
+    this.#agents.set(instanceId, messaging);
+    this.#deliver(joined);
+    const fdc3 = createDesktopAgent(messaging, this.#options.chooseIntent ?? cancel);
+    await fdc3.connect();
+    const connection = createConnection(ipc);
+    const install = (): Promise<void> => {
+      installConnection(connection);
+      Object.assign(globalThis, { fdc3 });
+      // A test may run without a DOM, where nothing waits for the event.
+      if ('dispatchEvent' in globalThis) {
+        globalThis.dispatchEvent(new Event('fdc3Ready'));
+      }
+      return Promise.resolve();
+    };
+    return { ...createPlatform(connection), fdc3, install };
+  }
+
+  /** What carries the calls of the page in the window of `instanceId`. */
+  #ipc(instanceId: string): Ipc {
+    return {
+      invoke: async <T>(command: string, args: Record<string, unknown> = {}) => {
+        if (command === 'watch_events') {
+          this.#watchers.set(instanceId, args['channel'] as (event: unknown) => void);
+          return undefined as T;
+        }
+        const json = JSON.stringify(args);
+        const answer = this.#deliver(
+          deskCall(() => this.#desk.call(instanceId, command, json, now())),
+        );
+        if (answer && 'Ok' in answer) {
+          return Promise.resolve(answer.Ok as T);
+        }
+        throw QordiaError.from(answer?.Err);
+      },
+      channel: (onMessage) => onMessage,
+    };
+  }
+
+  /** Delivers what the runtime sent, once it is done with the input that led to it. */
+  #deliver(json: string): Done['answer'] {
     const done = JSON.parse(json) as Done;
     for (const { to, message } of done.messages) {
-      instances.get(to)?.receive(message);
+      this.#agents.get(to)?.receive(message);
+    }
+    for (const { to, event } of done.events) {
+      for (const instanceId of to) {
+        this.#watchers.get(instanceId)?.(event);
+      }
     }
     for (const { instanceId, appId } of done.launches) {
-      launch(instanceId, appId).catch((error: unknown) => {
+      this.#launch(instanceId, appId).catch((error: unknown) => {
         console.error(`Qordia: the test desk could not start ${appId}`, error);
       });
     }
+    return done.answer;
   }
 
-  async function start(instanceId: string, appId: string): Promise<DesktopAgent> {
-    const send = (json: string): void => {
-      deliver(agentCall(() => desk.receive(instanceId, json, now())));
-    };
-    const connected = agentCall(() => desk.connect(instanceId, appId, now()));
-    const messaging = new QordiaMessaging({ appId, instanceId }, send);
-    instances.set(instanceId, messaging);
-    deliver(connected);
-    const agent = createDesktopAgent(messaging, options.chooseIntent ?? cancel);
-    await agent.connect();
-    return agent;
+  async #launch(instanceId: string, appId: string): Promise<void> {
+    const app = await this.#start(instanceId, appId);
+    await this.#options.onLaunch?.(appId, app);
   }
-
-  async function launch(instanceId: string, appId: string): Promise<void> {
-    const fdc3 = await start(instanceId, appId);
-    await options.onLaunch?.(appId, fdc3);
-  }
-
-  return {
-    connect: (appId) => start(crypto.randomUUID(), appId),
-  };
 }
 
 function now(): bigint {
   return BigInt(Date.now());
 }
 
-/** Calls the agent, turning the text it throws into an `Error`. */
-function agentCall<T>(call: () => T): T {
+/** Calls the runtime, turning the text it throws into an `Error`. */
+function deskCall<T>(call: () => T): T {
   try {
     return call();
   } catch (error) {
@@ -107,15 +183,18 @@ function agentCall<T>(call: () => T): T {
 
 let loaded: Promise<void> | undefined;
 
-/** Loads the agent once: from disk under Node, by fetch in a browser. */
-function loadAgent(): Promise<void> {
+/** The runtime, next to this module. */
+const WASM = '../wasm/agent_bg.wasm';
+
+/** Loads the runtime once: from disk under Node, even with a DOM, and by fetch in a browser. */
+function loadRuntime(): Promise<void> {
   loaded ??= (async () => {
-    const wasm = new URL('../wasm/agent_bg.wasm', import.meta.url);
-    if (wasm.protocol === 'file:') {
+    if (import.meta.url.startsWith('file:')) {
       const { readFile } = await import('node:fs/promises');
-      initSync({ module: await readFile(wasm) });
+      // Given the path as a literal, Vite would make this a URL on its own server.
+      initSync({ module: await readFile(new URL(WASM, import.meta.url)) });
     } else {
-      await init({ module_or_path: wasm });
+      await init({ module_or_path: new URL('../wasm/agent_bg.wasm', import.meta.url) });
     }
   })().catch((error: unknown) => {
     loaded = undefined;

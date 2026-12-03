@@ -2,8 +2,9 @@
 
 use core::fmt::Display;
 
-use qordia_core::{AppId, Classify, ErrorCode, Limit};
+use qordia_core::{AppId, Classify, CoreError, ErrorCode, Limit};
 use qordia_fdc3::Rejection;
+use qordia_permissions::{Command, Denied};
 use qordia_types::PlatformError;
 use qordia_windows::{HostError, WindowError};
 
@@ -13,6 +14,9 @@ pub enum RuntimeError {
     /// The manifest has no app with this id.
     #[error("the manifest has no app `{0}`")]
     UnknownApp(AppId),
+    /// A malformed id, or a cap from [`Limit`].
+    #[error(transparent)]
+    Core(#[from] CoreError),
     /// The window registry refused: a window cap, an unknown instance, or a window that is
     /// still opening.
     #[error(transparent)]
@@ -23,15 +27,38 @@ pub enum RuntimeError {
     /// The desktop agent refused an input, such as a malformed FDC3 message.
     #[error(transparent)]
     Agent(#[from] Rejection),
+    /// The caller may not do what it asked.
+    #[error(transparent)]
+    Denied(#[from] Denied),
+    /// Only an app's page may call this.
+    #[error("only an app's page can call `{}`", .0.name())]
+    NotAnApp(Command),
+    /// The arguments of a call do not fit its command.
+    #[error("{0}")]
+    BadCall(String),
+    /// The runtime is still starting.
+    #[error("the desk is still starting")]
+    Starting,
+    /// The window a call waited for closed before it opened.
+    #[error("the window closed before it opened")]
+    NeverOpened,
+    /// The window a call waited for has not opened in time.
+    #[error("the window has not opened in time")]
+    OpenTimeout,
 }
 
 impl Classify for RuntimeError {
     fn code(&self) -> ErrorCode {
         match self {
             Self::UnknownApp(_) => ErrorCode::NotFound,
+            Self::Core(error) => error.code(),
             Self::Window(error) => error.code(),
-            Self::Host(_) => ErrorCode::Unavailable,
+            Self::Host(_) | Self::Starting | Self::NeverOpened => ErrorCode::Unavailable,
             Self::Agent(rejection) => rejection.code(),
+            Self::Denied(denied) => denied.code(),
+            Self::NotAnApp(_) => ErrorCode::PermissionDenied,
+            Self::BadCall(_) => ErrorCode::InvalidInput,
+            Self::OpenTimeout => ErrorCode::Timeout,
         }
     }
 }

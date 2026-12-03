@@ -7,7 +7,9 @@ const contact: Context = { type: 'fdc3.contact', id: { email: 'ada@acme.example'
 
 async function twoApps(): Promise<{ blotter: DesktopAgent; chart: DesktopAgent }> {
   const desk = await createDesk(manifest);
-  return { blotter: await desk.connect('blotter'), chart: await desk.connect('chart') };
+  const { fdc3: blotter } = await desk.connect('blotter');
+  const { fdc3: chart } = await desk.connect('chart');
+  return { blotter, chart };
 }
 
 /** Collects what a listener hears. */

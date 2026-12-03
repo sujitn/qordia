@@ -1,3 +1,3 @@
 # @qordia/react
 
-React hooks over @qordia/platform. Stub until M3.
+React hooks for FDC3 and Qordia windows. See [docs/platform.md](../../docs/platform.md).
