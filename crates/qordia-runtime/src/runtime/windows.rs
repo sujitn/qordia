@@ -155,6 +155,7 @@ impl Runtime {
                 self.publish(what, &window)?;
                 if what == WindowEventType::AppLaunched {
                     let opened = window.instance.clone();
+                    self.close_if_leaving(&opened);
                     self.resume(|call| call.instance == opened, &Ok(window));
                 }
             }

@@ -64,7 +64,8 @@ when one is used twice, so this is also what keeps users signed in.
   Only the same user can unlock it; someone else signs out first. Locking deletes and revokes the
   refresh token, so restarting the runtime does not get round it.
 - **Signed out** deletes and revokes the refresh token, tells every app, and closes every app window
-  a second later. The next sign-in closes any that are left and opens the start workspace.
+  a second later. The next sign-in closes any that are left and opens the start workspace. If the
+  keyring does not delete the token, the desk tries again until it quits.
 - **An answer that comes too late**, after a lock or a sign-out, changes nothing, and a refresh
   token in it is revoked.
 - **Only a refusal of the session locks the desk.** When the provider refuses a token for some API,
@@ -88,8 +89,9 @@ when one is used twice, so this is also what keeps users signed in.
 - `auth.session.maxMinutes` locks it that long after sign-in.
 
 With either one, every sign-in asks for credentials (`prompt=login`), so a browser that is still
-signed in is not enough. With `idleMinutes`, the desk also signs in at every start, because nothing
-says how long the user was away.
+signed in is not enough. Anyone at the desk can edit that out of the address, so the ID token must
+also say that the user has just signed in (`auth_time`, which `max_age` asks for). With
+`idleMinutes`, the desk also signs in at every start, because nothing says how long the user was away.
 
 ## Threats
 
@@ -101,7 +103,7 @@ says how long the user was away.
 | Another program takes the code | PKCE (S256) | the mock refuses a wrong verifier |
 | A web page completes a sign-in of its own | `state` must match the sign-in under way, once. Anything else is ignored, so it cannot end that sign-in either | wrong, missing and reused `state` |
 | Guessable `state`, `nonce` or verifier | 256 random bits each. Without OS randomness the sign-in fails. `IdGen` is not used, since it falls back to a counter | randomness that fails |
-| A forged or replayed ID token | Signature from the issuer's keys, with RS256, PS256 or ES256 only; exact `iss`, so Entra ID needs a tenant's own issuer, not `common`; `aud` and `azp`; `exp` and `iat` with 60 s of skew; `nonce`; a recent `auth_time`, when credentials were asked for and the provider sends it | one bad token for each |
+| A forged or replayed ID token | Signature from the issuer's keys, with RS256, PS256 or ES256 only; exact `iss`, so Entra ID needs a tenant's own issuer, not `common`; `aud` and `azp`; `exp` and `iat` with 60 s of skew; `nonce`; a recent `auth_time`, when credentials were asked for | one bad token for each |
 | A hostile discovery document | Its `issuer` must be the manifest's. Every endpoint must be https or loopback http, so it cannot make the runtime open a file or a program. No redirects | each endpoint |
 | A hostile manifest signs the user in elsewhere | The runtime asks before it opens a desk from a link, naming its origin, and the browser shows the provider's address | M1's prompt |
 | Oversized or endless answers | `Limit`s for the provider's answers (256 KiB), scopes per app (64), kept tokens (64) and waiting calls (64) | each limit |
@@ -118,7 +120,8 @@ and in what the app windows stored.
 
 - **Other programs of the same OS user.** They can read the keyring and the runtime's memory. The
   keyring entry stays on this computer, so it does not roam with a Windows profile.
-- **A user who changes the clock** to outlast `maxMinutes`. The provider's own limits still hold.
+- **A user who changes the clock** to outlast `idleMinutes` or `maxMinutes`. The provider's own limits
+  still hold.
 - **An app that keeps its access token** after a lock or sign-out. It works until it expires.
 - **Apps' own cookies.** Sign-out closes windows but leaves what web apps stored for themselves.
 - **The provider's session in the browser.** Sign-out ends the desk's session, not that one.

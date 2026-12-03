@@ -164,8 +164,8 @@ impl<W> Broker<W> {
             Input::Report(Report::Redirected(url)) => self.redirected(session, &url),
             Input::Report(Report::Answered(id, answer)) => self.answered(session, id, answer, now),
             Input::Tick(idle) => {
-                self.ticked = Some((now, idle));
-                self.tick(session, now)
+                let last = self.ticked.replace((now, idle));
+                self.tick(session, last.map(|(then, _)| then), now)
             }
         };
         debug_assert!(

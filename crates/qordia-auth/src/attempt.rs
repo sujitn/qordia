@@ -11,6 +11,10 @@ use crate::ports::{Entropy, ExchangeId, IdpError, NoEntropy};
 use crate::scopes::joined;
 use crate::secret::hash;
 
+/// Has the provider say when the user signed in, which it need not otherwise. Seconds, and enough
+/// for any sign-in.
+const MAX_AGE: &str = "600";
+
 /// One try at signing in.
 #[derive(Debug)]
 pub struct Attempt {
@@ -64,7 +68,9 @@ impl Attempt {
             )
             .append_pair("code_challenge_method", "S256");
         if wants_credentials(auth) {
-            page.query_pairs_mut().append_pair("prompt", "login");
+            page.query_pairs_mut()
+                .append_pair("prompt", "login")
+                .append_pair("max_age", MAX_AGE);
         }
         page
     }

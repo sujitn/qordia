@@ -83,10 +83,13 @@ fn every_bad_id_token_is_refused_and_its_session_revoked() {
         (json!({ "exp": seconds - 60 }), "expiry"),
         (json!({ "iat": seconds + 61 }), "issue time"),
         (json!({ "auth_time": seconds - 61 }), "sign-in time"),
+        // Anyone at the desk can take `prompt` and `max_age` out of the address.
+        (json!({ "auth_time": null }), "sign-in time"),
     ] {
         let mut desk = desk(&json!({ "maxMinutes": 60 }));
         let page = desk.at_the_provider();
         assert_eq!(field(&page, "prompt"), "login");
+        assert_eq!(field(&page, "max_age"), "600");
         let id = desk.come_back(&page);
         desk.report(id, Ok(redeemed(desk.claims(&page, &change), "r1")));
         assert_eq!(revoked(&desk.actions), ["r1"], "{what}");
@@ -200,7 +203,7 @@ fn only_the_user_who_locked_the_desk_unlocks_it() {
     desk.sign_in("alice", "r1");
     // It signs in at every start, so it keeps nothing.
     assert!(kept(&desk.take()).is_empty());
-    desk.give(Input::Tick(Duration::from_mins(5)));
+    desk.idle(Duration::from_mins(5));
     assert_eq!(desk.broker.state(), SessionState::Locked);
     assert_eq!(revoked(&desk.take()), ["r1"]);
     desk.sign_in("mallory", "r2");
@@ -209,6 +212,17 @@ fn only_the_user_who_locked_the_desk_unlocks_it() {
     assert_eq!(desk.broker.state(), SessionState::Locked);
     desk.sign_in("alice", "r3");
     assert_eq!(desk.broker.state(), SessionState::Active);
+}
+
+#[test]
+fn idle_time_counts_from_the_sign_in() {
+    let mut desk = desk(&json!({ "idleMinutes": 1 }));
+    desk.sign_in("alice", "r1");
+    // She approved it on her phone.
+    desk.give(Input::Tick(Duration::from_mins(2)));
+    assert_eq!(desk.broker.state(), SessionState::Active);
+    desk.idle(Duration::from_mins(1));
+    assert_eq!(desk.broker.state(), SessionState::Locked);
 }
 
 #[test]
@@ -222,7 +236,7 @@ fn signing_out_forgets_the_user() {
     assert_eq!(desk.broker.user(&desk.app), Err(AuthError::NotSignedIn));
     // Also from a locked desk, and while someone unlocks it. Anyone may sign in next.
     desk.sign_in("alice", "r2");
-    desk.give(Input::Tick(Duration::from_mins(5)));
+    desk.idle(Duration::from_mins(5));
     desk.begin_sign_in(1);
     assert_eq!(desk.broker.state(), SessionState::Locked);
     desk.give(Input::SignOut);
@@ -230,7 +244,7 @@ fn signing_out_forgets_the_user() {
     desk.take();
     desk.sign_in("bob", "r3");
     assert_eq!(desk.broker.user(&desk.app).unwrap().id, "bob");
-    desk.give(Input::Tick(Duration::from_mins(5)));
+    desk.idle(Duration::from_mins(5));
     desk.give(Input::SignOut);
     assert_eq!(desk.broker.state(), SessionState::SignedOut);
 }

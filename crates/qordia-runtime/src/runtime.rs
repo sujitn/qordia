@@ -6,6 +6,7 @@ mod fdc3;
 mod session;
 mod windows;
 
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use core::time::Duration;
@@ -63,6 +64,10 @@ pub struct Runtime {
     broker: Option<Mutex<Broker<Reply>>>,
     /// The state of the session, and since when. Held only to read or write it.
     session: Mutex<(SessionState, Timestamp)>,
+    /// The instances told to close when their session was over. Held only to read or write it.
+    leaving: Mutex<Vec<InstanceId>>,
+    /// Whether the secret store still has a session that is over. Changes with the broker held.
+    uncleared: AtomicBool,
     ports: Ports,
 }
 
@@ -82,6 +87,8 @@ impl Runtime {
             waiting: Mutex::new(Vec::new()),
             broker: broker.map(Mutex::new),
             session: Mutex::new((state, Timestamp::EPOCH)),
+            leaving: Mutex::new(Vec::new()),
+            uncleared: AtomicBool::new(false),
             ports,
         }
     }

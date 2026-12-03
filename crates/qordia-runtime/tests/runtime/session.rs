@@ -2,6 +2,7 @@
 
 use core::time::Duration;
 
+use qordia_auth::SecretStore;
 use qordia_auth::fakes::reports;
 use qordia_permissions::Command;
 use qordia_runtime::Caller;
@@ -120,6 +121,7 @@ fn a_locked_desk_shows_only_the_launcher() {
     let chart = desk.open("chart");
     desk.host.take();
     desk.events.take();
+    desk.clock.advance(Duration::from_mins(15));
     desk.presence.set(Duration::from_mins(15));
     desk.runtime.tick();
     let hidden = [Request::ShowApps(false), Request::ShowLauncher(true)];
@@ -175,13 +177,47 @@ fn a_new_session_starts_without_the_windows_of_the_last() {
     desk.host.take();
     sign_in(&desk);
     let requests = desk.host.take();
-    assert_eq!(requests.first(), Some(&Request::ShowApps(true)));
-    assert!(requests.contains(&Request::Close(chart)));
+    // They close before the rest are shown.
+    assert!(requests[..3].contains(&Request::Close(chart)));
     assert!(matches!(
-        requests[4..],
-        [Request::Open(_), Request::Open(_), _]
+        requests[3..],
+        [
+            Request::ShowApps(true),
+            Request::Open(_),
+            Request::Open(_),
+            Request::ShowLauncher(false),
+        ]
     ));
-    assert_eq!(requests.last(), Some(&Request::ShowLauncher(false)));
+}
+
+#[test]
+fn a_window_that_opens_after_its_session_closes() {
+    let desk = signed_in();
+    let late = desk.runtime.launch_app(&app("chart")).unwrap();
+    launcher(&desk, Command::SignOut);
+    sign_in(&desk);
+    desk.host.take();
+    desk.opened(&late);
+    assert_eq!(desk.host.take(), [Request::Close(late)]);
+    desk.open("chart");
+    assert!(matches!(desk.host.take()[..], [Request::Open(_)]));
+}
+
+#[test]
+fn a_session_the_secret_store_does_not_forget_goes_later() {
+    let desk = signed_in();
+    let entry = format!(
+        "{} https://login.acme.example desk",
+        desk.runtime.manifest().desk_id()
+    );
+    desk.secrets.save(&entry, &"r1".to_owned().into()).unwrap();
+    desk.secrets.stick(true);
+    launcher(&desk, Command::SignOut);
+    desk.runtime.tick();
+    assert!(desk.secrets.load(&entry).unwrap().is_some());
+    desk.secrets.stick(false);
+    desk.runtime.tick();
+    assert!(desk.secrets.load(&entry).unwrap().is_none());
 }
 
 #[test]

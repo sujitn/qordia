@@ -66,6 +66,12 @@ impl Desk {
         self.give(Input::Tick(Duration::ZERO));
     }
 
+    /// Nobody touches the computer for `time`.
+    pub(crate) fn idle(&mut self, time: Duration) {
+        self.now = self.now.saturating_add(time);
+        self.give(Input::Tick(time));
+    }
+
     pub(crate) fn begin_sign_in(&mut self, reply: u32) {
         let redirect = Url::parse("http://localhost:1/callback").unwrap();
         let secrets = Secrets::new("acme", &self.entropy).unwrap();

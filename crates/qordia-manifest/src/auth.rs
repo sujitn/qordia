@@ -98,7 +98,8 @@ fn redirect_address(raw: &str) -> Result<Url, Issue> {
     let url = Url::parse(raw).ok().filter(|url| {
         // The provider compares it as written, so it must be written as it will be sent.
         let ours = raw == "qordia://auth" || url.scheme() == "http" && check_network(url).is_ok();
-        ours && url.as_str() == raw
+        let plain = url.username().is_empty() && url.password().is_none();
+        ours && plain && url.fragment().is_none() && url.as_str() == raw
     });
     url.ok_or_else(|| {
         Issue::new(
@@ -187,7 +188,13 @@ mod tests {
             "auth.session.maxMinutes",
         ];
         assert_eq!(problems(&auth, &["trades"]), expected);
-        for redirect in ["http://localhost", "http://localhost:80/callback"] {
+        for redirect in [
+            "http://localhost",
+            "http://localhost:80/callback",
+            "http://localhost/callback#desk",
+            "http://alice@localhost/callback",
+            "http://:secret@localhost/callback",
+        ] {
             let auth = json!({ "issuer": ISSUER, "clientId": "desk", "redirectUri": redirect });
             assert_eq!(problems(&auth, &[]), ["auth.redirectUri"]);
         }

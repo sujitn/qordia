@@ -178,10 +178,24 @@ fn a_lost_answer_fails_the_calls_that_wait_for_it() {
 }
 
 #[test]
+fn an_answer_may_come_after_the_computer_slept() {
+    let mut desk = signed_in();
+    desk.pass(Duration::ZERO);
+    desk.ask("trades", 1);
+    let (id, _) = desk.sent();
+    desk.pass(Duration::from_hours(1));
+    assert!(desk.take().is_empty());
+    desk.report(id, Ok(refreshed("a1", Some("r2"))));
+    assert_eq!(revoked(&desk.actions), [""; 0]);
+    let (_, token, _) = desk.sent_refresh();
+    assert_eq!(token, "r2");
+}
+
+#[test]
 fn a_desk_that_slept_past_its_limits_wakes_locked() {
     let mut desk = desk(&json!({ "idleMinutes": 15 }));
     desk.sign_in("alice", "r1");
-    desk.give(Input::Tick(Duration::from_mins(10)));
+    desk.idle(Duration::from_mins(10));
     desk.now = desk.now.saturating_add(Duration::from_mins(5));
     desk.take();
     // Waking looks like the user, and an app may be first to notice.

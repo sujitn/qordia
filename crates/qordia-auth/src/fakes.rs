@@ -65,7 +65,7 @@ pub fn id_token(auth: &Auth, nonce: &str, now: Timestamp) -> Value {
     let seconds = now.as_millis() / 1000;
     json!({
         "iss": auth.issuer, "aud": auth.client_id, "nonce": nonce,
-        "iat": seconds, "exp": seconds + 3600,
+        "iat": seconds, "exp": seconds + 3600, "auth_time": seconds,
         "sub": "alice", "name": "Alice", "email": "alice@acme.example",
     })
 }
@@ -140,20 +140,33 @@ impl Browser for FakeBrowser {
 
 /// Secrets in memory.
 #[derive(Debug, Default)]
-pub struct MemorySecrets(Mutex<BTreeMap<String, SecretString>>);
+pub struct MemorySecrets {
+    kept: Mutex<BTreeMap<String, SecretString>>,
+    stuck: Mutex<bool>,
+}
+
+impl MemorySecrets {
+    /// Makes the store refuse to remove anything, or lets it again.
+    pub fn stick(&self, stuck: bool) {
+        *lock(&self.stuck) = stuck;
+    }
+}
 
 impl SecretStore for MemorySecrets {
     fn load(&self, entry: &str) -> Result<Option<SecretString>, StoreError> {
-        Ok(lock(&self.0).get(entry).cloned())
+        Ok(lock(&self.kept).get(entry).cloned())
     }
 
     fn save(&self, entry: &str, secret: &SecretString) -> Result<(), StoreError> {
-        lock(&self.0).insert(entry.to_owned(), secret.clone());
+        lock(&self.kept).insert(entry.to_owned(), secret.clone());
         Ok(())
     }
 
     fn clear(&self, entry: &str) -> Result<(), StoreError> {
-        lock(&self.0).remove(entry);
+        if *lock(&self.stuck) {
+            return Err(StoreError("stuck".to_owned()));
+        }
+        lock(&self.kept).remove(entry);
         Ok(())
     }
 }

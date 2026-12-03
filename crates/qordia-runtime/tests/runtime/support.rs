@@ -113,6 +113,7 @@ pub(crate) struct Desk {
     pub(crate) clock: Arc<FakeClock>,
     pub(crate) idp: Arc<FakeIdp>,
     pub(crate) browser: Arc<FakeBrowser>,
+    pub(crate) secrets: Arc<MemorySecrets>,
     pub(crate) presence: Arc<FakePresence>,
     pub(crate) entropy: Arc<FakeEntropy>,
     posted: Cell<u32>,
@@ -216,6 +217,7 @@ fn desk_for(manifest: Manifest) -> Desk {
         Arc::new(FakeIdp::default()),
         Arc::new(FakeBrowser::default()),
     );
+    let secrets = Arc::new(MemorySecrets::default());
     let (presence, entropy) = (
         Arc::new(FakePresence::default()),
         Arc::new(FakeEntropy::default()),
@@ -228,7 +230,7 @@ fn desk_for(manifest: Manifest) -> Desk {
         clock: clock.clone(),
         idp: idp.clone(),
         browser: browser.clone(),
-        secrets: Arc::new(MemorySecrets::default()),
+        secrets: secrets.clone(),
         presence: presence.clone(),
         entropy: entropy.clone(),
     };
@@ -240,6 +242,7 @@ fn desk_for(manifest: Manifest) -> Desk {
         clock,
         idp,
         browser,
+        secrets,
         presence,
         entropy,
         posted: Cell::new(0),

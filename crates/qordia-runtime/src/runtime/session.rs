@@ -3,10 +3,9 @@
 
 use core::time::Duration;
 use std::sync::MutexGuard;
+use std::sync::atomic::Ordering;
 
-use qordia_auth::{
-    Action, AppScopes, AuthError, Broker, Input, Report, SecretString, Secrets, StoreError,
-};
+use qordia_auth::{Action, AppScopes, AuthError, Broker, Input, Report, SecretString, Secrets};
 use qordia_core::{InstanceId, Timestamp, lock};
 use qordia_types::session_v1::{SessionEvent, SessionEventType, SessionState};
 
@@ -81,6 +80,11 @@ impl Runtime {
     /// Lets time pass for the session. Once the user has signed out, apps close.
     pub(super) fn session_tick(&self) {
         self.tell(Input::Tick(self.ports.presence.idle_for()));
+        if let Ok(broker) = self.broker()
+            && self.uncleared.load(Ordering::Relaxed)
+        {
+            self.clear(broker.entry());
+        }
         let (state, since) = *lock(&self.session);
         if state == SessionState::SignedOut
             && self.ports.clock.now().saturating_since(since) >= GOODBYE
@@ -144,7 +148,7 @@ impl Runtime {
                 Action::Open(page) => failed = self.ports.browser.open(&page).err(),
                 Action::Stop => self.ports.browser.stop(),
                 Action::Save(session) => self.keep(broker.entry(), &session),
-                Action::Clear => warn(self.ports.secrets.clear(broker.entry())),
+                Action::Clear => self.clear(broker.entry()),
                 Action::Reply(reply, answer) => {
                     let answer = answer.map(|token| token.map_or(Answer::Passed, Answer::Token));
                     reply(answer.map_err(|error| to_platform_error(&error)));
@@ -165,10 +169,24 @@ impl Runtime {
     /// Keeps the session for the next start. If that fails, the one there goes too, as its token
     /// may have been replaced.
     fn keep(&self, entry: &str, session: &SecretString) {
-        let secrets = &self.ports.secrets;
-        if let Err(error) = secrets.save(entry, session) {
-            warn(Err(error));
-            warn(secrets.clear(entry));
+        match self.ports.secrets.save(entry, session) {
+            Ok(()) => self.uncleared.store(false, Ordering::Relaxed),
+            Err(error) => {
+                tracing::warn!(%error, "cannot keep the session");
+                self.clear(entry);
+            }
+        }
+    }
+
+    /// Empties the secret store. Every tick tries again until that works, as the session there
+    /// would go on at the next start.
+    fn clear(&self, entry: &str) {
+        let cleared = self.ports.secrets.clear(entry);
+        let again = self.uncleared.swap(cleared.is_err(), Ordering::Relaxed);
+        if let Err(error) = cleared
+            && !again
+        {
+            tracing::warn!(%error, "cannot forget the session");
         }
     }
 
@@ -176,9 +194,12 @@ impl Runtime {
     /// sign in. A `new` session opens the start workspace, and nothing of the one before stays.
     fn arrange(&self, new: bool) {
         let active = self.session() == SessionState::Active;
-        self.ports.host.show_apps(active);
-        let apps = if active && new {
+        let new = active && new;
+        if new {
             self.close_apps();
+        }
+        self.ports.host.show_apps(active);
+        let apps = if new {
             self.launch_start_workspace()
         } else {
             !self.registry().is_empty()
@@ -199,9 +220,19 @@ impl Runtime {
     }
 
     fn close_apps(&self) {
-        for instance in self.instances() {
-            // One that is still opening has no window yet.
-            let _closing = self.ports.host.close(&instance);
+        let instances = self.instances();
+        lock(&self.leaving).clone_from(&instances);
+        for instance in &instances {
+            // One that is still opening has no window yet, and closes once it has.
+            let _closing = self.ports.host.close(instance);
+        }
+    }
+
+    /// Closes the window of `instance`, which has just opened, if its session is over.
+    pub(super) fn close_if_leaving(&self, instance: &InstanceId) {
+        let leaving = lock(&self.leaving).contains(instance);
+        if leaving {
+            let _closing = self.ports.host.close(instance);
         }
     }
 
@@ -212,14 +243,8 @@ impl Runtime {
 
     /// The broker, held while what it wants is done, so a refresh token is never used after the
     /// one that replaced it. No port it drives calls back. The registry may be taken while it is
-    /// held, but not the other way round.
+    /// held, but not the other way round, and the agent never is.
     pub(super) fn broker(&self) -> Result<MutexGuard<'_, Broker<Reply>>, RuntimeError> {
         self.broker.as_ref().map(lock).ok_or(RuntimeError::NoSignIn)
-    }
-}
-
-fn warn(done: Result<(), StoreError>) {
-    if let Err(error) = done {
-        tracing::warn!(%error, "cannot keep the session");
     }
 }

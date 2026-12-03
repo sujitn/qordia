@@ -15,11 +15,25 @@ const SIGN_IN_TIMEOUT: Duration = Duration::from_mins(10);
 /// How long the desk waits for a token. The adapter gives up long before.
 const REFRESH_TIMEOUT: Duration = Duration::from_mins(2);
 
+/// The computer slept if there was no tick for this long.
+const ASLEEP: Duration = Duration::from_mins(1);
+
 impl<W> Broker<W> {
-    pub(super) fn tick(&mut self, session: Session, now: Timestamp) -> Session {
+    /// The tick before this one was at `last`.
+    pub(super) fn tick(
+        &mut self,
+        session: Session,
+        last: Option<Timestamp>,
+        now: Timestamp,
+    ) -> Session {
         let overdue = |since, most| now.saturating_since(since) >= most;
         match session {
             Session::Active(active) => self.go_on(active, now),
+            // The adapter slept too. Its answer may hold the only refresh token that still works.
+            Session::Refreshing(mut it) if last.is_some_and(|last| overdue(last, ASLEEP)) => {
+                it.exchange.since = now;
+                Session::Refreshing(it)
+            }
             Session::Refreshing(it) if overdue(it.exchange.since, REFRESH_TIMEOUT) => {
                 let error = IdpError::Unreachable("it gave no answer".to_owned());
                 self.refreshed(it, Err(error), now)
@@ -72,7 +86,8 @@ impl<W> Broker<W> {
         if self.auth.longest.is_some_and(|longest| age >= longest) {
             return Some(Why::Expired);
         }
-        let idle = self.auth.idle.is_some_and(|most| idle >= most);
+        // Signing in may take a while without the keyboard or mouse, on a phone for example.
+        let idle = self.auth.idle.is_some_and(|most| idle.min(age) >= most);
         idle.then_some(Why::Idle)
     }
 }

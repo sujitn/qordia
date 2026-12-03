@@ -69,7 +69,12 @@ function writeDesk() {
   });
   const desk = {
     platform: { id: 'sign-in-test', name: 'Sign-in test', startWorkspace: 'all' },
-    auth: { issuer, clientId: 'desk', scopes: ['profile', 'trades.read', 'prices.read'] },
+    auth: {
+      issuer,
+      clientId: 'desk',
+      scopes: ['profile', 'trades.read', 'prices.read'],
+      session: { maxMinutes: 600 },
+    },
     apps: [
       {
         ...app('trades'),

@@ -96,9 +96,10 @@ impl Claims {
             ),
             (
                 "sign-in time",
-                since
-                    .zip(self.auth_time)
-                    .is_none_or(|(since, at)| since.saturating_since(seconds(at)) <= SKEW),
+                since.is_none_or(|since| {
+                    let at = self.auth_time.map(seconds);
+                    at.is_some_and(|at| since.saturating_since(at) <= SKEW)
+                }),
             ),
         ];
         if let Some((claim, _)) = checks.iter().find(|(_, good)| !good) {

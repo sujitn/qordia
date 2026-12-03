@@ -114,6 +114,9 @@ and refresh tokens:
 | Okta, Auth0, Ping | One with a port, such as `http://localhost:47800/callback`, and the same in `redirectUri` |
 | Any, where loopback is blocked | `qordia://auth`, and the same in `redirectUri`. Windows only for now |
 
+With a `session`, the provider's ID tokens must have the claim `auth_time`. In Entra ID, add it to the
+desk's registration, as an optional claim of the ID token.
+
 `pnpm --filter @qordia/shell dev:sign-in` runs a desk against a test provider. To try your own,
 copy `examples/sign-in-desk.json` to `examples/tenant.local.json`, which git ignores, put your issuer
 and client id in it, and run `dev:tenant`. [Sign-in and tokens](security/auth.md) has the details.
