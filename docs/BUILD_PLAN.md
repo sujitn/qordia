@@ -476,7 +476,7 @@ From the v3.0 release notes and the FINOS 3.0 blog post. Items marked *verify* s
 - [x] Intent listener conflicts reject with `IntentListenerConflict`; `newInstance: false` with no running instance rejects with `TargetInstanceUnavailable`.
 - [x] Every new cap has a boundary test.
 - [x] The blotter and chart examples work on 3.0, and the eslint rule fails on a removed FDC3 call (prove it, then revert).
-- [ ] M0 to M4 acceptance checks and `cargo xtask check` still pass.
+- [x] M0 to M4 acceptance checks and `cargo xtask check` still pass.
 
 ### Prompt
 ```
