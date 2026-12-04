@@ -1,12 +1,23 @@
 [package]
 name = "qordia-adapter-sqlite"
-description = "Local StateStore on SQLite."
+description = "The desk's own StateStore, on SQLite."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
+
+[dependencies]
+qordia-core = { workspace = true }
+qordia-types = { workspace = true }
+qordia-workspace = { workspace = true }
+rusqlite = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+qordia-workspace = { workspace = true, features = ["fakes"] }
+tempfile = { workspace = true }
 
 [lints]
 workspace = true

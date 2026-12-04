@@ -1,0 +1,108 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://qordia.dev/schemas/state.v1.json",
+  "title": "StateDocument",
+  "description": "One saved thing, such as a workspace or the value of a state key. Stores keep it whole and read only its revision.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["revision", "value"],
+  "properties": {
+    "revision": {
+      "$ref": "#/definitions/Revision"
+    },
+    "value": {
+      "description": "What was saved, as any JSON.",
+      "tsType": "unknown"
+    }
+  },
+  "definitions": {
+    "Revision": {
+      "title": "Revision",
+      "description": "Which save this is. Of two, the one with the later `at` is newer, or else the one with the greater `by`.",
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["at", "by"],
+      "properties": {
+        "at": {
+          "description": "When it was saved, in milliseconds since 1970. Always later than the save it replaces.",
+          "type": "integer"
+        },
+        "by": {
+          "description": "The machine that saved it: a random id.",
+          "type": "string"
+        }
+      }
+    },
+    "DocumentPage": {
+      "title": "DocumentPage",
+      "description": "Some of the documents in one place, in the order of their keys.",
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["documents"],
+      "properties": {
+        "documents": {
+          "description": "At most 256.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DocumentEntry"
+          }
+        },
+        "next": {
+          "description": "The `after` of the next page, if there is one.",
+          "type": "string"
+        }
+      }
+    },
+    "DocumentEntry": {
+      "title": "DocumentEntry",
+      "description": "A document in a page.",
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["key", "etag"],
+      "properties": {
+        "key": {
+          "description": "Its key.",
+          "type": "string"
+        },
+        "etag": {
+          "description": "Its ETag, as in the header, so a desk fetches only what changed.",
+          "type": "string"
+        }
+      }
+    },
+    "DocumentChanged": {
+      "title": "DocumentChanged",
+      "description": "Something changed in a place. The desk then reads what did.",
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["scope", "kind"],
+      "properties": {
+        "scope": {
+          "description": "`user` or `team`.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "`workspace`, `state` or `settings`.",
+          "type": "string"
+        }
+      }
+    },
+    "Capabilities": {
+      "title": "Capabilities",
+      "description": "What a desk needs to know of a state service.",
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["id", "live"],
+      "properties": {
+        "id": {
+          "description": "Names the documents the service has. A new one tells desks that those are gone, so they send theirs again.",
+          "type": "string"
+        },
+        "live": {
+          "description": "Whether it has `/v1/{desk}/events`.",
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

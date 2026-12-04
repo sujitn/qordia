@@ -12,3 +12,5 @@ pub use generated::ipc_qordia_session_v1 as session_v1;
 pub use generated::ipc_qordia_user_v1::User;
 pub use generated::ipc_qordia_windows_v1 as windows_v1;
 pub use generated::platform_manifest_v1 as manifest_v1;
+pub use generated::state_v1;
+pub use generated::workspace_v1;

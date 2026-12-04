@@ -1,0 +1,23 @@
+[package]
+name = "qordia-adapter-postgres"
+description = "The state service's StateStore, on Postgres."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+native-tls = { workspace = true }
+postgres-native-tls = { workspace = true }
+qordia-core = { workspace = true }
+qordia-types = { workspace = true }
+qordia-workspace = { workspace = true }
+r2d2_postgres = { workspace = true }
+
+[dev-dependencies]
+qordia-workspace = { workspace = true, features = ["fakes"] }
+
+[lints]
+workspace = true

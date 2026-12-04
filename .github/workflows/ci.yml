@@ -153,6 +153,7 @@ jobs:
         include:
           - { crate: qordia-manifest, target: manifest }
           - { crate: qordia-auth, target: sign_in }
+          - { crate: qordia-workspace, target: document }
     steps:
       - uses: actions/checkout@v7
 

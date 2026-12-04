@@ -1,0 +1,24 @@
+# cargo-fuzz target for documents from a state service. Run it with
+# `cargo +nightly fuzz run document` from crates/qordia-workspace. See crates/qordia-manifest/fuzz.
+[package]
+name = "qordia-workspace-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+qordia-workspace = { path = ".." }
+
+[[bin]]
+name = "document"
+path = "fuzz_targets/document.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
+members = ["."]
