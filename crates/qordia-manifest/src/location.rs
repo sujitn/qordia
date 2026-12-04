@@ -2,6 +2,7 @@
 //! own location. Only https, or plain http on a loopback host, may be loaded from the
 //! network; files may be loaded only from a local manifest's own folder.
 
+use qordia_core::Limit;
 use url::Url;
 
 use crate::error::Issue;
@@ -120,6 +121,13 @@ pub fn check_network(url: &Url) -> Result<(), NetworkRefusal> {
     Err(NetworkRefusal {
         url: url.to_string(),
     })
+}
+
+/// Whether `id` could be a desk's: [`Base::desk_id`] makes no other.
+#[must_use]
+pub fn is_desk_id(id: &str) -> bool {
+    let allowed = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-.".contains(&b);
+    !id.is_empty() && Limit::DeskIdLength.check(id.len()).is_ok() && id.bytes().all(allowed)
 }
 
 /// Lowercase letters, digits and `.` stay; every other byte becomes `-` and two hex digits.
@@ -317,6 +325,7 @@ mod tests {
                 let same_host = x.host_str() == y.host_str();
                 let (x, y) = (Base::new(&x).unwrap().desk_id("d"), Base::new(&y).unwrap().desk_id("d"));
                 prop_assert_eq!(same_host, x == y);
+                prop_assert!(is_desk_id(&x), "{}", x);
             }
         }
     }

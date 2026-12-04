@@ -8,14 +8,16 @@ use std::pin::pin;
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 
+use qordia_auth::fakes::{FakeBrowser, FakeEntropy, FakeIdp, FakePresence, MemorySecrets};
 use qordia_core::fakes::{FakeClock, SequentialIdGen};
 use qordia_core::{AppId, InstanceId, Timestamp, lock};
 use qordia_fdc3::fakes::RecordingTransport;
+use qordia_manifest::Manifest;
 use qordia_permissions::Command;
 use qordia_runtime::{
-    Caller, EventSink, Fetch, FetchError, Fetched, ManifestSource, Ports, Runtime, load_manifest,
+    Caller, Event, EventSink, Fetch, FetchError, Fetched, ManifestSource, Ports, Runtime,
+    load_manifest,
 };
-use qordia_types::windows_v1::WindowEvent;
 use qordia_types::{ErrorCode, PlatformError};
 use qordia_windows::fakes::FakeWindowHost;
 use qordia_windows::{HostEvent, Position, Size, WindowState};
@@ -57,20 +59,21 @@ pub(crate) fn no_fetch() -> CannedFetch {
     CannedFetch(Err(FetchError::Failed("not used".to_owned())))
 }
 
-/// Records every event with the instances that may hear of it.
+/// Records every event, as pages get it, with the instances that may hear of it.
 #[derive(Default)]
-pub(crate) struct Recorder(Mutex<Vec<(WindowEvent, Vec<InstanceId>)>>);
+pub(crate) struct Recorder(Mutex<Vec<(Value, Vec<InstanceId>)>>);
 
 impl Recorder {
     /// The events since the last look.
-    pub(crate) fn take(&self) -> Vec<(WindowEvent, Vec<InstanceId>)> {
+    pub(crate) fn take(&self) -> Vec<(Value, Vec<InstanceId>)> {
         std::mem::take(&mut *lock(&self.0))
     }
 }
 
 impl EventSink for Recorder {
-    fn publish(&self, event: &WindowEvent, audience: &[InstanceId]) {
-        lock(&self.0).push((event.clone(), audience.to_vec()));
+    fn publish(&self, event: &Event, audience: &[InstanceId]) {
+        let event = serde_json::to_value(event).unwrap();
+        lock(&self.0).push((event, audience.to_vec()));
     }
 }
 
@@ -108,6 +111,11 @@ pub(crate) struct Desk {
     pub(crate) events: Arc<Recorder>,
     pub(crate) sent: Arc<RecordingTransport>,
     pub(crate) clock: Arc<FakeClock>,
+    pub(crate) idp: Arc<FakeIdp>,
+    pub(crate) browser: Arc<FakeBrowser>,
+    pub(crate) secrets: Arc<MemorySecrets>,
+    pub(crate) presence: Arc<FakePresence>,
+    pub(crate) entropy: Arc<FakeEntropy>,
     posted: Cell<u32>,
 }
 
@@ -123,9 +131,9 @@ impl Desk {
     }
 
     /// The types of the events since the last look, such as `app.launched`.
-    pub(crate) fn event_types(&self) -> Vec<String> {
-        let events = self.events.take();
-        events.iter().map(|(e, _)| e.type_.to_string()).collect()
+    pub(crate) fn event_types(&self) -> Vec<Value> {
+        let events = self.events.take().into_iter();
+        events.map(|(mut event, _)| event["type"].take()).collect()
     }
 
     /// An instance of `app` whose window is open.
@@ -182,19 +190,49 @@ impl Desk {
 }
 
 pub(crate) fn desk() -> Desk {
-    let manifest = now(load_manifest(&fixture("qordia.json"), &no_fetch())).unwrap();
+    desk_for(now(load_manifest(&fixture("qordia.json"), &no_fetch())).unwrap())
+}
+
+/// The same desk, where users sign in and the chart may use the scope `trades`.
+pub(crate) fn desk_with_sign_in() -> Desk {
+    let text = std::fs::read(fixture_path("qordia.json")).unwrap();
+    let mut manifest: Value = serde_json::from_slice(&text).unwrap();
+    manifest["auth"] = json!({
+        "issuer": "https://login.acme.example", "clientId": "desk", "scopes": ["trades"],
+        "session": { "idleMinutes": 15 },
+    });
+    manifest["apps"][1]["auth"] = json!({ "scopes": ["openid", "trades"] });
+    let location = Url::from_file_path(fixture_path("qordia.json")).unwrap();
+    desk_for(qordia_manifest::parse(manifest.to_string().as_bytes(), &location).unwrap())
+}
+
+fn desk_for(manifest: Manifest) -> Desk {
     let (host, events) = (
         Arc::new(FakeWindowHost::new()),
         Arc::new(Recorder::default()),
     );
     let sent = Arc::new(RecordingTransport::new());
     let clock = Arc::new(FakeClock::new(Timestamp::from_millis(1_796_211_045_123)));
+    let (idp, browser) = (
+        Arc::new(FakeIdp::default()),
+        Arc::new(FakeBrowser::default()),
+    );
+    let secrets = Arc::new(MemorySecrets::default());
+    let (presence, entropy) = (
+        Arc::new(FakePresence::default()),
+        Arc::new(FakeEntropy::default()),
+    );
     let ports = Ports {
         host: host.clone(),
         ids: Arc::new(SequentialIdGen::new()),
         events: events.clone(),
         transport: sent.clone(),
         clock: clock.clone(),
+        idp: idp.clone(),
+        browser: browser.clone(),
+        secrets: secrets.clone(),
+        presence: presence.clone(),
+        entropy: entropy.clone(),
     };
     Desk {
         runtime: Runtime::new(manifest, ports),
@@ -202,6 +240,11 @@ pub(crate) fn desk() -> Desk {
         events,
         sent,
         clock,
+        idp,
+        browser,
+        secrets,
+        presence,
+        entropy,
         posted: Cell::new(0),
     }
 }

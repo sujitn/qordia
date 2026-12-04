@@ -40,6 +40,18 @@ export function page(port, part, timeout, skip = new Set()) {
 }
 
 /**
+ * Waits until no page has a URL that contains `part`.
+ * @param {number} port
+ * @param {string} part
+ * @param {number} timeout
+ */
+export async function closed(port, part, timeout) {
+  const check = async () =>
+    (await pages(port)).some((p) => p.url.includes(part)) ? undefined : true;
+  await poll(check, timeout, `the pages at ${part} did not close`);
+}
+
+/**
  * @param {number} port
  * @returns {Promise<Page[]>}
  */

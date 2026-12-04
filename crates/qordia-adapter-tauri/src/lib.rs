@@ -32,7 +32,7 @@ pub use host::TauriWindowHost;
 pub use launcher::{LAUNCHER, show_launcher};
 pub use pages::{Pages, manage_pages};
 pub use plugin::plugin;
-pub use system::{OsRandomIds, SystemClock};
+pub use system::{OsPresence, OsRandom, SystemClock};
 
 /// The window label of an app instance: `app:<key>:<instance>`. Keys never contain `:`,
 /// so the label names exactly one app.

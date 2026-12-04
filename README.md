@@ -21,6 +21,7 @@ and shares context and intents between them through FDC3 2.2.
 |---|---|
 | `pnpm i && pnpm build` | Install and build all packages |
 | `pnpm dev` | Run the shell |
+| `pnpm conformance` / `pnpm test:sign-in` | FDC3 conformance / sign-in, in the real runtime (Windows) |
 | `cargo xtask check` | Every quality gate (fmt, hygiene, deps, codegen, clippy, machete, deny, jscpd, test with coverage) |
 | `cargo xtask check deps clippy` | Only the named gates |
 | `cargo xtask codegen` | Regenerate Rust and TypeScript types from `schemas/` |

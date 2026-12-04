@@ -6,6 +6,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use qordia_adapter_tauri::{LAUNCHER, SystemClock, grant, manage_pages, plugin, window_label};
+use qordia_auth::fakes::{FakeBrowser, FakeEntropy, FakeIdp, FakePresence, MemorySecrets};
 use qordia_core::fakes::SequentialIdGen;
 use qordia_core::{AppId, AppKey};
 use qordia_runtime::{ManifestSource, Ports, Runtime, manifest_source};
@@ -66,6 +67,11 @@ fn desk() -> App<MockRuntime> {
         events: pages.clone(),
         transport: pages,
         clock: Arc::new(SystemClock),
+        idp: Arc::new(FakeIdp::default()),
+        browser: Arc::new(FakeBrowser::default()),
+        secrets: Arc::new(MemorySecrets::default()),
+        presence: Arc::new(FakePresence::default()),
+        entropy: Arc::new(FakeEntropy::default()),
     };
     let runtime = Arc::new(Runtime::new(manifest(), ports));
     grant(&app, &runtime.access()).unwrap();

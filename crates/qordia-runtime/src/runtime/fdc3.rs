@@ -78,14 +78,14 @@ impl Runtime {
     /// cannot open leaves the agent, which fails what waited on it.
     fn start_all(&self, launches: Vec<Launch>) {
         for launch in launches {
-            if self.start(&launch).is_err() {
+            if self.start_instance(&launch).is_err() {
                 self.fdc3_gone(&launch.instance);
             }
         }
     }
 
     /// Opens the window of an instance the agent launched, under the id the agent chose.
-    fn start(&self, launch: &Launch) -> Result<(), RuntimeError> {
+    fn start_instance(&self, launch: &Launch) -> Result<(), RuntimeError> {
         let app = self.app(&launch.app)?;
         let instance = launch.instance.clone();
         self.registry().reserve_as(&app.id, instance)?;
@@ -107,10 +107,9 @@ impl Runtime {
     }
 
     /// The agent, held while it takes one input and its messages go to the transport, so each
-    /// instance gets them in the order the agent sent them. It is the one lock held across a
-    /// port call, as `Transport::send` never blocks or calls back. The registry may be read
-    /// while it is held, but it is never taken while the registry is, nor held across a call
-    /// to the window host.
+    /// instance gets them in the order the agent sent them. `Transport::send` never blocks or
+    /// calls back. The registry may be read while it is held, but it is never taken while the
+    /// registry or the broker is, nor held across a call to any other port.
     fn agent(&self) -> MutexGuard<'_, Agent> {
         lock(&self.agent)
     }

@@ -1,5 +1,6 @@
 import type { App, Connection } from '@qordia/protocol';
 
+import { type Auth, createAuth } from './auth';
 import type { Events } from './events';
 import { type Windows, createWindows } from './windows';
 
@@ -14,6 +15,7 @@ export interface Platform {
   windows: Windows;
   events: Events;
   app: ThisApp;
+  auth: Auth;
 }
 
 /** The platform over `connection`, for tests. Apps use their page's, which this package exports. */
@@ -23,11 +25,12 @@ export function createPlatform(connection: Connection): Platform {
     events: {
       on: (type, handler) =>
         connection.watch((event) => {
-          if (event.type === type) {
+          if ('window' in event && event.type === type) {
             handler(event);
           }
         }),
     },
     app: { getManifest: () => connection.invoke('get_manifest') },
+    auth: createAuth(connection),
   };
 }

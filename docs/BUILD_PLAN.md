@@ -12,6 +12,7 @@ Background and reasoning are in the plan doc: https://claude.ai/artifact/XRwePVo
 4. Save this whole file as `docs/BUILD_PLAN.md`.
 5. Run the milestones in **Part C** one at a time. Paste the milestone's "Prompt" block into Claude Code. Start each prompt in plan mode (Shift+Tab) so you can review the plan before any code is written.
 6. Only start the next milestone when every acceptance check on the current one passes, including the quality gates.
+7. **Added 3 Dec 2026, after M4:** enterprise milestones E1 to E12 now sit between the M milestones, in the order given at the top of Part C. M0 to M9 are unchanged. Part A below is the original CLAUDE.md. The repo's `CLAUDE.md` was updated on the same day for FDC3 3.0 and the E milestones (see `plans/CLAUDE.md`); where they differ, the repo's `CLAUDE.md` wins.
 
 The product is **Qordia**. Use `qordia` for the CLI, crate and package names, `@qordia` as the npm scope, and `Qordia` in user-facing text. A good macOS bundle id is `dev.qordia.desktop` and the sign-in URL scheme is `qordia://`. Reserve the npm org, crates.io name and GitHub org, and check the domain and trademark before a public launch.
 
@@ -102,7 +103,7 @@ Other:
 ## Tech choices
 - Rust stable, edition 2021 or newer, Tauri 2.x (pinned in Cargo.lock), serde, thiserror, tracing. tokio is used in adapters and the runtime only, never in domain crates.
 - Codegen: `typify` (or `schemars` round-trip) for Rust, `json-schema-to-typescript` for TS.
-- Auth: the `openidconnect` crate, `keyring`, and `tauri-plugin-deep-link`.
+- Auth: our own OpenID Connect client rules in `qordia-auth`, `jsonwebtoken`, `keyring-core`, and `tauri-plugin-deep-link` (ADR 0005).
 - Official Tauri plugins: single-instance, window-state, updater, notification, deep-link, global-shortcut.
 - TypeScript 5 strict, pnpm workspaces, tsup, Vite, Vitest, `@finos/fdc3` for types.
 - Quality tools: clippy (pedantic plus selected restriction lints), rustfmt, cargo-deny, cargo-machete, cargo-llvm-cov, cargo-fuzz, proptest, miri (core and domain crates), eslint (strict-type-checked), prettier, jscpd. Releases use Changesets.
@@ -223,6 +224,40 @@ Avoid: inheritance-style trait hierarchies, service locators, global registries,
 # Part C: Milestones
 
 Each milestone has a goal, the tasks, acceptance checks and a prompt to paste. Every milestone also has to pass the Part B definition of done. The effort figures are rough guesses for one engineer working with Claude Code.
+
+## Execution order (updated 3 Dec 2026, after M4)
+
+M0 to M4 are done. Enterprise milestones E1 to E12 were added after the enterprise readiness review (https://claude.ai/artifact/TpfpPRTTWPL3c4D6bifSqX). They sit below in the order they run. No M milestone was changed.
+
+| Order | Milestone | Needs first | Rough effort |
+|---|---|---|---|
+| 1 | E1: FDC3 3.0 upgrade | M4 | 1.5 to 2 weeks |
+| 2 | E8: Security response, support and LTS | nothing (process work, can run alongside others) | a few days, plus a pen test |
+| 3 | E2: Machine policy, trusted manifests and modules | M3 (module checks need M6) | 1.5 weeks |
+| 4 | E3: Corporate network and identity | M4 | 1.5 to 2 weeks |
+| 5 | E4: Audit, telemetry and diagnostics | M4 | 2 to 3 weeks |
+| 6 | M5: State and layout management | M4 | 3 weeks |
+| 7 | E12: Pluggable storage with no Rust | M5 | 2 to 3 weeks |
+| 8 | M6: Module system and first-party modules | M5 | 3 weeks |
+| 9 | E5: Theming and customisation | M6 for module parts | 2 to 3 weeks |
+| 10 | E6: Data protection, isolation and RBAC | M5, M6, E2 | 2 weeks |
+| 11 | E9: Resilience, multi-monitor, VDI and accessibility | M6 | 2 weeks |
+| 12 | M7: Local bridge and Node.js SDK | M6 | 2 weeks |
+| 13 | M8: Zero-compile CLI and templates | M7 | 2 weeks |
+| 14 | M9: Distribution, updates and docs | M8 | 2 to 3 weeks |
+| 15 | E7: Updates, supply chain and WebView2 governance | M9 (CI parts can start earlier) | 1.5 weeks |
+| After the pilot | E11: Coexistence, .NET client and procurement pack | E1, M7 | 2 weeks |
+| Only if needed | E10: Optional FDC3 2.x compatibility package | E1 | 1 week |
+
+Only E1 has to run before M5. E2 to E4 are placed before M5 because what they need is already done, but they can move later if the pilot needs M5 sooner.
+
+Rules for every E milestone:
+- **Managed by default.** Machine policy beats the manifest (E2). Any new setting is checked against policy before use.
+- **New domain crates stay pure**, like the existing ones: `qordia-policy` (E2), `qordia-audit` (E4), `qordia-theme` (E5). Each defines its ports and ships fakes.
+- **New ports:** `PolicySource` (E2), `AuditSink` and `Telemetry` (E4), `ThemeSource` (E5).
+- **One HTTP client builder** for proxies, CAs and mTLS (E3), reused by every adapter that makes network calls.
+- **Zero compile still holds.** Policy, themes, storage providers and customisation are data, config or Node packages. Nothing in an E milestone needs an app developer to install Rust.
+- An E milestone may change code that earlier milestones wrote, but never their acceptance checks: those must still pass.
 
 ## M0: Repository scaffold, quality gates and CI (about 3 to 4 days)
 
@@ -347,15 +382,204 @@ Tasks:
 - Write threat-model notes in docs/security/auth.md.
 
 Acceptance:
-- [ ] Sign-in works against the mock provider and against one real tenant (Entra ID or Okta dev).
-- [ ] An app asking for an undeclared scope gets a typed `PermissionDenied` error.
-- [ ] No refresh token appears in any webview storage, IPC payload or log (add a test).
-- [ ] Sign-out closes or locks every app window.
-- [ ] The session state machine has property tests, and no illegal transition compiles.
+- [x] Sign-in works against the mock provider and against one real tenant (Entra ID or Okta dev).
+- [x] An app asking for an undeclared scope gets a typed `PermissionDenied` error.
+- [x] No refresh token appears in any webview storage, IPC payload or log (add a test).
+- [x] Sign-out closes or locks every app window.
+- [x] The session state machine has property tests, and no illegal transition compiles.
 
 Prompt:
 ```
 Do milestone M4 (authentication). Begin with docs/security/auth.md and the qordia-auth ports and session state machine. Wait for my OK, then implement. Use well-maintained crates only and explain each choice.
+```
+
+## E1: FDC3 3.0 upgrade (run now, between M4 and M5; about 1.5 to 2 weeks)
+
+**Goal:** move the finished M2 agent and SDK from FDC3 2.2 to FDC3 3.0 now, before M5 (workspaces), M6 (modules) and M7 (bridge and Node SDK) build on them. Those milestones are then built on 3.0 from the start, with nothing to migrate later.
+
+FDC3 3.0 was released on 26 Oct 2026.
+
+### Decision: 3.0 only, no 2.2 support kept (recommended)
+
+Do not keep a 2.2 agent, a 2.2 API facade or a 2.2 conformance gate.
+
+- **Nobody runs Qordia yet.** The only code calling `window.fdc3` is our own examples and modules, and this milestone updates them.
+- **3.0 is mostly additive.** A 2.x app that only uses non-deprecated APIs should need few or no changes. What breaks is the functions deprecated since 2.0 and removed in 3.0, and code that relied on the old handler metadata shape.
+- **A facade costs forever.** It is a second API surface to test and document, and a second conformance run in CI.
+- **It can come back on demand.** If a pilot customer brings 2.x apps that call removed functions, E10 adds an optional `@qordia/fdc3-compat-2` package. The SDK split in this milestone leaves the hook for it, so dropping 2.2 now is reversible.
+
+This changes one product promise: "`window.fdc3` is pure FDC3 2.2, and existing FDC3 apps must run unchanged" becomes "`window.fdc3` is pure FDC3 3.0. FDC3 3.0 apps, and 2.x apps that use no APIs removed in 3.0, run unchanged." `CLAUDE.md` already carries the new promise (updated on 3 Dec 2026), and E1 writes `docs/adr/0006-fdc3-3.md` to record the decision.
+
+### Reference: what FDC3 3.0 changes
+
+From the v3.0 release notes and the FINOS 3.0 blog post. Items marked *verify* should be checked against the spec during the design step of this milestone.
+
+**Context metadata (biggest change)**
+- `ContextMetadata` replaces the optional `OriginatingAppMetadata` and is passed to every `ContextHandler` and `IntentHandler`.
+- The agent MUST set `source` and `timestamp`. `traceId` is required. The agent MUST forward app-supplied `traceId`, `signature`, `antiReplay` and `custom` unchanged.
+- New optional `metadata` argument (`AppProvidableContextMetadata`) on `broadcast`, `open`, `raiseIntent` and `raiseIntentForContext`. On the wire it must be omitted when absent, never sent as `{}`.
+- New `Channel.getCurrentContextWithMetadata()`, the `ContextWithMetadata` type, and `IntentResolution.getResultMetadata()`. An `IntentHandler` may return `ContextWithMetadata`.
+- `getCurrentContextResponse` invariant: context and metadata are both present or both null.
+
+**Channels**
+- `Channel.clearContext()`, the `contextCleared` event (with `channelId` in its details), and DACP `clearContextRequest`, `clearContextResponse` and `contextClearedEvent`. `getCurrentContext` returns null for a cleared type.
+- `addContextListener` accepts an array of context types. An empty array or non-string element rejects with `ChannelError.InvalidArguments`.
+- Clarified ordering of `userChannelChanged` after `joinUserChannel`, and of `PrivateChannel.disconnect()` events.
+
+**Intents and apps**
+- `newInstance` option on `raiseIntent` and `raiseIntentForContext`: `true` forces a new instance; `false` requires an existing one, else `ResolveError.TargetInstanceUnavailable`.
+- `raiseIntent` context is optional; the agent substitutes `fdc3.nothing`.
+- `addIntentListener` rejects with `ResolveError.IntentListenerConflict` for an unfiltered listener or overlapping context types.
+- New `fdc3.close()` with DACP `closeRequest` and `closeResponse`, and a `CloseError` enum.
+- `fdc3.open` always waits for FDC3 initialisation; a non-FDC3 app rejects with `OpenError.ApiTimeout`.
+- New `StartPayment` intent and `fdc3.payment` context; `classification` on `fdc3.instrument`.
+
+**App Directory**
+- AppD v1 routes and schemas removed. Records gain an `fdc3Version` semver range. *Verify* whether `name` and `customConfig` are removed or only deprecated on `BaseApplication`.
+
+**Removed**
+- API functions deprecated across 2.0 to 2.2 are removed (#1928). *Verify the exact list.* It most likely covers the old channel names (`getSystemChannels`, `joinChannel`), the string-name forms of `open` and `raiseIntent` targets, the single-argument `addContextListener(handler)`, and the 2.2-deprecated `PrivateChannel.onAddContextListener`, `onUnsubscribe` and `onDisconnect`.
+
+**Experimental (do not build into the agent core)**
+- Security and Identity: signed contexts (detached JWS in `signature` plus `antiReplay`), encrypted payloads (JWE), symmetric key exchange, the `GetUser` intent and `fdc3.security.*` contexts, and the `@finos/fdc3-security` library. The trust model treats the Desktop Agent as an untrusted intermediary that only forwards security metadata unchanged.
+- Agent Bridging 3.0 is still marked experimental.
+
+**Tooling**
+- `@finos/fdc3` and `@finos/fdc3-schema` export the DACP and WCP message types (`BrowserTypes`, `BrowserTypesValidation`, and the Bridging equivalents).
+- Versioned conformance runners per spec version, with new tests such as `ACClearContext1/2`, `UCClearContext1/2`, `fdc3.intentListenerConflict` and the `RaiseIntent…Instance…` set.
+- Node 22 or later is required by the FDC3 packages.
+- Expected in 3.1, not 3.0: a Java binding and a WebSocket Connection Protocol.
+
+### Tasks
+
+1. **Report first.** List what M2 built: hand-written or vendored message schemas, where context metadata is created, every deprecated or removed FDC3 call in our code, and which conformance tests run today.
+2. **Vendor the FINOS 3.0 schemas.** Copy the `@finos/fdc3-schema` 3.0.x JSON Schemas into `schemas/ipc/fdc3/` at a pinned version with a checksum, and replace any hand-written FDC3 message schemas. Qordia's own platform messages move to `schemas/ipc/qordia/`. Regenerate Rust and TS types.
+3. **One codec.** All mapping between wire messages and domain types lives in one module, used by the Tauri transport now and by the bridge transport in M7.
+4. **Agent features in `qordia-fdc3`:** `ContextMetadata` on every delivery; the optional `metadata` argument on `broadcast`, `open`, `raiseIntent` and `raiseIntentForContext`; `getCurrentContextWithMetadata` and `getResultMetadata`; `clearContext` and the `contextCleared` event; array context listeners; `newInstance`; optional `raiseIntent` context; intent listener conflict rules; and `close`. Routing stays one pure function `(state, message) -> (state, outgoing)`.
+5. **Metadata rules.** A `DeliveryMetadata` value in `qordia-fdc3` fills `ContextMetadata`: `source` from the window registry (never from the message), `timestamp` from the `Clock` port, and a `traceId` from the `IdGen` port when the app supplies none (*verify* in the spec). App-supplied `traceId`, `signature`, `antiReplay` and `custom` are forwarded byte-for-byte.
+6. **Remove the removed APIs.** Take out every function 3.0 removed from the agent and SDK. Update examples, templates and docs. Add an eslint rule that bans the removed names in first-party code.
+7. **SDK.** Split `@qordia/sdk-fdc3` into `core/` (calls `@qordia/protocol`) and `api/v3.ts` (builds `window.fdc3`), so a compat package can add another API shape later without touching `core/`. `getInfo()` reports 3.0. `@qordia/react`: `useFdc3Context` returns `{ context, metadata }`; add `useClearContext()`.
+8. **Testing agent.** Rebuild the WASM `qordia-fdc3` behind `@qordia/testing` for 3.0.
+9. **Caps.** Metadata counts toward the 1 MiB payload cap. Add caps for the number of types in one `addContextListener` array and for pending `close` requests, each with a boundary test.
+10. **Manifest.** App records follow AppD 3.0, including the `fdc3Version` range. *Verify* whether `name` and `customConfig` were removed or only deprecated on `BaseApplication`, and keep the manifest backward compatible for existing `qordia.json` files.
+11. **Conformance.** The FINOS 3.0 conformance runner replaces the 2.2 runner in `pnpm conformance` and CI.
+12. **Node 22 or later** for every package and the CLI, since the FDC3 3.0 packages require it.
+13. **Experimental parts stay out.** Do not build the Security and Identity features (signing, encryption, `GetUser`) into the agent. The agent only forwards their metadata unchanged. Helpers on `@finos/fdc3-security` can come later.
+14. **Docs:** "FDC3 3.0 in Qordia", including what changed for app developers coming from 2.x.
+
+### Acceptance
+- [ ] FDC3 3.0 conformance passes over Tauri IPC. Any failures are listed in `docs/conformance.md` with reasons.
+- [ ] FDC3 message types are generated from the vendored, checksummed FINOS schemas; none are hand-written.
+- [ ] Every delivered context carries `ContextMetadata`. A spoofed `source` in an incoming message is ignored (test it).
+- [ ] `signature`, `antiReplay` and `custom` are forwarded unchanged (property test).
+- [ ] `clearContext` fires `contextCleared` only to listeners on that channel.
+- [ ] Intent listener conflicts reject with `IntentListenerConflict`; `newInstance: false` with no running instance rejects with `TargetInstanceUnavailable`.
+- [ ] Every new cap has a boundary test.
+- [ ] The blotter and chart examples work on 3.0, and the eslint rule fails on a removed FDC3 call (prove it, then revert).
+- [ ] M0 to M4 acceptance checks and `cargo xtask check` still pass.
+
+### Prompt
+```
+Do enterprise milestone E1 (FDC3 3.0 upgrade) from docs/BUILD_PLAN.md. It runs between M4 and M5. We are dropping FDC3 2.2 support: there is no 2.2 agent, facade or conformance gate.
+First, without changing code:
+1) report what M2 built (schemas, where metadata is created, every deprecated or removed FDC3 call in our code, current conformance results);
+2) list every FDC3 3.0 API method and DACP message that is new, changed or removed versus 2.2 (check the FINOS v3.0 release notes and spec), and the qordia-fdc3 and SDK change for each;
+3) show the plan for vendoring @finos/fdc3-schema 3.0 into schemas/ipc/fdc3/, the codec module, the DeliveryMetadata rules and the sdk-fdc3 core/ and api/v3.ts split;
+4) draft docs/adr/0006-fdc3-3.md (0006 is the next free ADR number). CLAUDE.md already targets FDC3 3.0; do not edit it or docs/BUILD_PLAN.md.
+Wait for my OK. Then implement. Keep qordia-fdc3 pure (no Tauri, no tokio), rebuild it to WASM for @qordia/testing, and switch pnpm conformance and CI to the FDC3 3.0 runner. Do not build the experimental Security and Identity features.
+```
+
+### Later main-plan milestones
+
+Run M5 to M8 with their original prompts. The "FDC3 3.0 in later milestones" section of `CLAUDE.md` tells Claude Code what changes for each of them (workspace metadata in M5, resolver rules in M6, the bridge and Node SDK in M7, templates in M8).
+
+## E8: Security response, support and LTS (no dependency; start now)
+
+Mostly process and documents, so it can run alongside any milestone.
+
+Tasks:
+- `SECURITY.md` with a security contact and disclosure policy, GitHub private vulnerability reporting, security advisories with CVE IDs, and fix targets (proposal: critical 7 days, high 30 days, medium next minor release).
+- ADR `docs/adr/NNNN-versioning-and-support.md`, using the next free number in docs/adr/: semver for runtime and packages, an LTS line every 12 months with 18 months of security fixes (proposal), manifest schema compatibility rules, and a 2-release deprecation window. Never promise longer than Tauri, Rust and WebView2 support allows.
+- LTS branch and backport process (once M9 releases exist). Publish the support matrix on the docs site.
+- EU Cyber Resilience Act readiness runbook. Reporting has applied since 11 Sept 2026: a 24-hour early warning and a 72-hour notification for actively exploited vulnerabilities. The wider duties, including a stated support period, apply from 11 Dec 2027.
+- Whole-platform threat model in `docs/security/threat-model.md`, extending the M4 auth notes, reviewed at the end of every milestone.
+- A third-party penetration test before GA.
+
+Acceptance:
+- [ ] A test advisory runs end to end in a private fork: report, fix, CVE request, release, advisory published.
+- [ ] The support matrix page lists every supported runtime line with its end date.
+
+## E2: Machine policy, trusted manifests and modules (needs M3; module checks need M6; about 1.5 weeks)
+
+**Goal:** IT can lock down what users run through GPO, Intune or Jamf, and a `qordia://` link can no longer launch an untrusted manifest.
+
+Design:
+- New domain crate `qordia-policy` (pure). It owns the policy schema, the precedence rule and decisions such as "is this manifest origin allowed".
+- Precedence, highest first: **machine policy** > **user policy** (both from GPO or MDM) > **signed manifest** > **user settings**. A lower level can only narrow what a higher level allows.
+- `PolicySource` port with adapters: Windows registry (`HKLM\Software\Policies\Qordia`, `HKCU\…`), macOS managed preferences (`/Library/Managed Preferences/dev.qordia.desktop.plist`), Linux `/etc/qordia/policy.json`, and a fake.
+- First policy keys: `AllowedManifestOrigins`, `ManifestSigningKeys`, `RequireSignedManifest`, `AllowedRuntimeVersions`, `AllowedModuleRegistries`, `AllowedModules`, `DevToolsEnabled`, `UpdateMode` (`self`, `managed`, `off`), `UpdateChannel`, `UpdateMirrorUrl`, `TelemetryMode`, `TelemetryEndpoint`, `AuditSinks`, `BridgeEnabled`, `ProxyMode`, `CustomCAs`, `LockedSettings` (E5) and `DataProtection.*` (E6).
+- Manifest trust: accepted only from an origin in `AllowedManifestOrigins`, or with a detached signature (JWS) from a key in `ManifestSigningKeys`. With no policy at all (developer machines), any manifest opens with an "unmanaged" banner.
+- Module, extension and theme trust (after M6): entries must pin an exact version and an integrity hash (`sha512-…`, the npm format). The module host refuses a hash mismatch or a registry outside `AllowedModuleRegistries`.
+- `schemas/policy.v1.json` is the single source of truth. Codegen produces ADMX/ADML templates and a macOS `.mobileconfig` sample from it.
+- CLI: `qordia manifest sign` and `qordia validate --policy <file>`.
+
+Acceptance:
+- [ ] With `RequireSignedManifest`, an unsigned or wrongly signed manifest is refused with a clear error; a signed one opens.
+- [ ] A `qordia://` link to a non-allowed origin is refused.
+- [ ] A user setting cannot re-enable dev tools that machine policy disabled (property test on precedence).
+- [ ] The generated ADMX template imports into the Group Policy editor.
+- [ ] After M6: a module with a changed tarball fails to load.
+
+Prompt:
+```
+Do enterprise milestone E2 (policy). First show me schemas/policy.v1.json, the qordia-policy decision API, the precedence rule and the PolicySource port. Wait for my OK. Then build the adapters, manifest trust checks, qordia manifest sign, and the ADMX and mobileconfig generators from the schema. If M6 is done, add module integrity checks; otherwise leave a tracked TODO in docs/BUILD_PLAN.md.
+```
+
+## E3: Corporate network and identity (needs M4, about 1.5 to 2 weeks)
+
+**Goal:** the runtime works behind authenticated proxies with TLS inspection, and sign-in passes Entra Conditional Access.
+
+Tasks:
+- One HTTP client builder used by every adapter that makes network calls (IdP, state, updater, module fetch, telemetry): system proxy, PAC files, authenticated proxies (NTLM and Kerberos through the OS), custom root CAs from the OS store plus policy `CustomCAs`, and client certificates for mTLS (moved here from Part D).
+- Document how WebView2 and WKWebView pick up proxy and certificate settings.
+- Entra Conditional Access spike first: test the M4 loopback OIDC flow against a tenant with a device-compliance policy. If it fails, add an `IdpClient` adapter using the Windows Web Account Manager broker (WAM) and the macOS Enterprise SSO extension. Research did not confirm this either way, so the spike decides.
+- Windows integrated sign-in (Kerberos) for on-premises IdPs (moved here from Part D).
+- Map IdP group claims to Qordia roles (used by E6).
+- Offline grace period: a locked but usable session for a policy-set time when the IdP is unreachable.
+
+Acceptance:
+- [ ] Sign-in and state sync work through an authenticated proxy doing TLS inspection with a private CA (mitmproxy in CI).
+- [ ] mTLS to the state server works with a certificate from the OS store.
+- [ ] Sign-in passes an Entra policy that requires a compliant device (manual test, written up in docs).
+
+Prompt:
+```
+Do enterprise milestone E3. Start with the Entra Conditional Access spike and report the result before anything else. Then show me the shared HTTP client builder design and wait for my OK. Every adapter that makes network calls must use it; do not add a second one.
+```
+
+## E4: Audit, telemetry and diagnostics (needs M4, about 2 to 3 weeks)
+
+**Goal:** IT and security teams can see what Qordia does, feed it into their SIEM and monitoring tools, and collect diagnostics, without data going to us.
+
+Design:
+- New domain crate `qordia-audit` (pure): the audit event schema (`schemas/audit-event.v1.json`), event builders and redaction rules. `AuditSink` port with adapters for a rotating JSON-lines file, syslog (RFC 5424), OTLP logs, and HTTP (for Splunk HEC and similar).
+- First audit events: `auth.signIn`, `auth.signOut`, `auth.sessionLocked`, `permission.denied`, `app.launched`, `app.closed`, `module.loaded`, `module.rejected`, `manifest.rejected`, `policy.applied`, `bridge.connected`, `bridge.rejected`, `workspace.published`, `update.applied`, `update.rejected`. Each has time, user, machine, app identity and outcome, and never a token or context payload. Later milestones add their events to the same schema.
+- Each record carries a hash of the previous one, so edits to a local log are detectable (`qordia audit verify`).
+- `Telemetry` port with an OpenTelemetry adapter (OTLP over HTTP). Traces: a span per FDC3 broadcast, intent and open, keyed by the FDC3 `traceId` from E1; app launch timing; IPC latency. Metrics: windows, apps, memory and CPU per webview, queue depths against caps. Off by default; enabled and pointed at an endpoint by policy.
+- Crash reporting: minidumps for runtime and webview crashes, kept locally and uploaded only to a policy-set endpoint.
+- `qordia diagnostics`: one zip with logs, versions, policy, a redacted manifest and recent audit records.
+- Optional fleet heartbeat (policy): runtime version, WebView2 version, OS and update ring.
+
+Acceptance:
+- [ ] Each audit event type is emitted by a test and appears in the file, syslog and OTLP sinks.
+- [ ] No token or context payload appears in any audit record or telemetry (test it).
+- [ ] Editing one line in the audit file is caught by `qordia audit verify`.
+- [ ] In Jaeger, a broadcast from the blotter to the chart shows as one trace across both apps.
+- [ ] With telemetry off by policy, nothing is sent to any telemetry endpoint.
+
+Prompt:
+```
+Do enterprise milestone E4. First show me schemas/audit-event.v1.json, the qordia-audit API, the AuditSink and Telemetry ports and the redaction rules. Wait for my OK. Then build the sinks, the OTel adapter, crash reporting and qordia diagnostics. Reuse the M4 redaction layer; do not write a second one.
 ```
 
 ## M5: State and layout management, with central storage (about 3 weeks)
@@ -399,6 +623,79 @@ Prompt:
 Do milestone M5 (state and layout management). First show me: the workspace snapshot schema, the StateStore port, the migration design, state-api.yaml and the conflict policy. Wait for my OK. Then build qordia-workspace, then the SQLite adapter, then the HTTP adapter, then the reference server reusing the same domain crate.
 ```
 
+## E12: Pluggable storage with no Rust (needs M5; about 2 to 3 weeks)
+
+**Goal:** a company can keep layouts, window positions, app state and settings in its own database or its own API, without writing Rust. The desktop never holds database credentials and never connects to a database.
+
+### Where storage stands in the main plan
+
+- M5 defines a workspace snapshot (`schemas/workspace.v1.json`): windows, bounds, monitor id, app instances, channel membership and per-app state, with a `schemaVersion`.
+- Snapshots and shared state go through the Rust `StateStore` port. The adapters are SQLite (local, on the user's machine) and HTTP (remote, the `state-api.yaml` contract with ETag concurrency, an offline queue and optional live updates).
+- The remote side is a reference server (axum and Postgres) that reuses the Rust `qordia-workspace` crate.
+- The gap: a new backend needs either a Rust adapter (which means a custom runtime) or a server that re-implements the Rust conflict and migration rules. There is no TypeScript or Node way to plug in storage, and no ready-made connectors for other databases.
+
+### Design: the desktop only talks HTTPS; databases plug in on the server
+
+```
+Desktop runtime (no DB credentials)
+  └─ HTTPS + user's SSO access token (from the M4 token broker)
+       └─ Storage service (customer-hosted)
+            ├─ Option A: @qordia/storage-server + a provider package  → their database
+            └─ Option B: their own API implementing the Qordia Storage Protocol
+```
+
+1. **The desktop never connects to a database.** The runtime has one remote storage client, the existing HTTP `StateStore` adapter. It authenticates with the signed-in user's access token from the M4 broker, scoped to a `qordia.state` audience. There is no database driver, connection string or secret in the runtime, the manifest or any webview. Database credentials exist only on the server, in its own secret store (environment variables, Key Vault, AWS Secrets Manager, Kubernetes secrets, or a managed identity).
+2. **The server is a thin, "dumb" store.** Conflict resolution and schema migrations move to the client side, in `qordia-workspace`, which the runtime already has. The server only needs a compare-and-swap: store a document under a key, return an ETag, and refuse a write whose `If-Match` is stale. That is what makes a storage server easy to write in any language.
+3. **Qordia Storage Protocol.** `state-api.yaml` becomes a stable, versioned contract (`/v1`). The required core:
+   - `GET /v1/{scope}/{kind}/{key}` returns the document and its ETag
+   - `PUT /v1/{scope}/{kind}/{key}` with `If-Match` (or `If-None-Match: *` to create) returns the new ETag, or `412` on a conflict
+   - `DELETE` with `If-Match`
+   - `GET /v1/{scope}/{kind}?cursor=` lists keys with paging
+   - optional `GET /v1/events` (server-sent events) for live updates, advertised in `GET /v1/capabilities`
+   - `scope` is `user`, `team` or `machine`; `kind` is `workspace`, `state`, `settings` or `theme`.
+   The server works out the user and tenant from the token, never from the URL, so one user cannot read another user's data by changing a path.
+4. **Option A: Node storage server plus provider packages (the default).** `@qordia/storage-server` is a ready-made Node service, also published as a Docker image. It does everything except the database: HTTPS, JWT validation against the IdP's JWKS, user and tenant isolation, role checks for `team` scope (E6), size limits from `limits.rs` (shared through the generated schemas), schema validation, ETags, audit events (E4) and live updates. A provider is a small TypeScript interface:
+   ```ts
+   interface StorageProvider {
+     get(ns: Namespace, key: string): Promise<{ value: unknown; etag: string } | null>;
+     put(ns: Namespace, key: string, value: unknown, ifMatch: string | null): Promise<{ etag: string } | Conflict>;
+     delete(ns: Namespace, key: string, ifMatch: string): Promise<true | Conflict>;
+     list(ns: Namespace, cursor?: string): Promise<{ keys: string[]; cursor?: string }>;
+     watch?(ns: Namespace, onChange: (key: string) => void): () => void;
+   }
+   ```
+   `Namespace` carries tenant, user (or team) and kind, filled in by the server, so a provider cannot forget isolation.
+5. **Ready-made providers (npm packages, config only):** `@qordia/storage-postgres`, `@qordia/storage-sqlserver`, `@qordia/storage-mysql`, `@qordia/storage-mongodb`, `@qordia/storage-s3` (any S3-compatible store) and `@qordia/storage-azure-blob`. Each one creates its own table or collection on first run and uses the database's native compare-and-swap. A company with another database writes its own provider in about 50 to 100 lines of TypeScript, using `@qordia/storage-provider-kit`.
+6. **Option B: bring your own API.** A company that already has a service (Java, .NET, Python, anything) implements the Qordia Storage Protocol directly. `npx @qordia/storage-conformance --url <url> --token <test token>` runs the protocol test suite against it, including conflicts, isolation and limits, so they know it works before any desktop points at it.
+7. **Routing by kind.** The manifest `state.remote` section can send each kind to a different service, for example layouts to the company's own API and settings to `@qordia/storage-server`. Policy (E2) can lock these URLs so users cannot redirect their data.
+8. **Local storage stays local.** The SQLite store remains the local cache and offline queue. A policy option `state.local.mode` can be `cache` (default), `memory` (nothing written to disk, for locked-down machines) or `off`.
+9. **Moving data.** `qordia storage export` and `qordia storage import` move documents between services as JSON lines, so a company can start on the reference server and move to its own database later.
+10. **The reference Rust server stays** as one more implementation of the same protocol, and passes the same conformance suite. It is no longer the only way to host storage.
+
+### Tasks
+- Freeze `state-api.yaml` as the Qordia Storage Protocol `/v1`, with the capabilities endpoint and the token audience.
+- Move all conflict and migration decisions to the client in `qordia-workspace`, so the server needs only compare-and-swap. Update the reference server to match.
+- Build `@qordia/storage-server` (Node, framework of choice, generated validators from `schemas/`), the `StorageProvider` interface and `@qordia/storage-provider-kit` (test helpers and a reusable contract test suite for providers).
+- Build the providers: Postgres, SQL Server, MongoDB and S3 first; MySQL and Azure Blob next. Each passes the provider contract tests against the real database in Docker.
+- Build `@qordia/storage-conformance` for Option B APIs.
+- Publish a Docker image and a Helm chart for `@qordia/storage-server`, configured by environment variables (`QORDIA_STORAGE_PROVIDER`, `QORDIA_JWKS_URL`, `QORDIA_AUDIENCE`, plus the provider's own settings).
+- CLI: `qordia storage serve --provider <package>` (local dev), `qordia storage test <url>`, `qordia storage export` and `import`.
+- Docs: "Store layouts in your own database" (Option A), "Implement the storage protocol" (Option B), and a security page on why the desktop never holds database credentials.
+
+### Acceptance
+- [ ] With `@qordia/storage-sqlserver` behind `@qordia/storage-server`, a layout saved on machine A restores on machine B for the same user, with no Rust installed anywhere in the setup.
+- [ ] A scan of the runtime, manifest, webview storage and IPC traffic finds no database connection string or credential (test it).
+- [ ] A request with another user's token cannot read or overwrite this user's documents, whatever the URL says (conformance test).
+- [ ] Two writers on the same layout get a `412` for the stale write, and the client resolves it by the existing policy.
+- [ ] Every first-party provider and the reference Rust server pass the same conformance suite.
+- [ ] A sample Option B server in another language (for example a 100-line Python or .NET example) passes `@qordia/storage-conformance`.
+- [ ] With `state.local.mode = memory`, nothing is written to disk on the client.
+
+### Prompt
+```
+Do enterprise milestone E12 (pluggable storage). The desktop must never hold database credentials or connect to a database; it only calls the storage service over HTTPS with the user's token. First show me: the frozen Storage Protocol v1 (state-api.yaml diff), the change that moves conflict and migration logic fully client-side, the StorageProvider TypeScript interface, and the server's auth and isolation design. Wait for my OK. Then build @qordia/storage-server, the provider kit, the Postgres, SQL Server, MongoDB and S3 providers, and the conformance suite. Reuse the generated schemas and limits; do not hand-copy them into TypeScript.
+```
+
 ## M6: Module system and first-party modules (about 3 weeks)
 
 **Goal:** a VS Code-style module system. The dock, notification center, launcher and intent resolver are rebuilt as replaceable modules.
@@ -430,6 +727,99 @@ Prompt:
 ```
 Do milestone M6. Start with the module manifest schema, the qordia-modules API and the ModuleContext .d.ts, and get my OK. Then build the module host, then each first-party module in this order: intent-resolver, notification-center, dock, launcher, inspector. Use the same public API a third party would.
 ```
+
+## E5: Theming and customisation (needs M3; module parts need M6; about 2 to 3 weeks)
+
+**Goal:** one theme drives the runtime's own windows, every first-party module and, by choice, every app. Customers brand and customise Qordia with config and npm packages only, with no compile and no forked modules.
+
+### Design
+
+**Theme format**
+- Themes use the W3C Design Tokens Community Group format, whose first stable version (2025.10) was published on 28 Oct 2025. Tokens live in `*.tokens.json`. Light, dark and high-contrast are modes, resolved with the DTCG Resolver Module. Using the standard means designers can export tokens from DTCG-compatible tools, and Style Dictionary can build them.
+- `schemas/theme.v1.json` wraps the tokens with assets and options: product name, logos, app and tray icons, splash screen, fonts, window chrome style, and sounds for notifications.
+- Qordia defines one **token contract**: a fixed, documented set of semantic tokens (for example `color.surface`, `color.text`, `color.accent`, `color.danger`, `space.*`, `radius.*`, `font.*`, `elevation.*`, `motion.*`, `chrome.titleBar.*`). First-party modules use only these. A theme must fill every contract token, and may add its own.
+
+**Ownership**
+- New domain crate `qordia-theme` (pure) owns theme resolution: merge order, mode selection, token reference resolution, and validation (missing contract tokens, cycles, WCAG 2.2 AA contrast for text pairs). The runtime needs the theme in Rust at start-up for native chrome, splash and tray before any webview opens, so Rust is the single owner. TypeScript only consumes the resolved theme.
+- `ThemeSource` port with adapters for a local path, an installed npm package and a URL (with the E2 integrity rules).
+
+**Precedence** (lowest to highest): built-in default theme, then the theme package named in the manifest, then manifest `theme.overrides`, then user preferences if allowed. Machine policy can lock any of it (`LockedSettings`, E2), for example to force the corporate brand but allow dark mode.
+
+**Following the OS**
+- Light and dark, high contrast (`forced-colors`), accent colour and reduced motion follow the OS by default, and change live without reloading apps.
+
+**Delivery to apps**
+- The preload injects the resolved tokens as CSS custom properties (`--q-color-surface`, …) on every app webview, and updates them live. It adds no style resets, so apps that ignore the theme look exactly as before. Per app, `theme.inject` can be `vars` (default) or `off`.
+- `@qordia/platform`: `theme.get()`, `theme.onChange()`, `theme.setMode()` (if policy allows). `@qordia/react`: `useTheme()`.
+- `@qordia/theme` (generated at build, not hand-written): a CSS file of the variables, a Tailwind preset and TS types for the token contract, so apps can use the same tokens with any framework.
+
+**Native window chrome**
+- Two chrome styles from the theme: `native` (OS title bar, coloured where the OS allows) or `custom` (frameless window with a themed title bar from `modules/ui-kit`, with the channel colour, title and window buttons). Windows 11 backdrop effects (Mica or Acrylic) through Tauri's window effects where supported, falling back to a solid colour.
+- Tray icon, splash screen, about box and OS notification icons come from the theme's assets.
+
+**Themes as packages**
+- A theme is an npm package with a `qordia-theme.json` and assets, and **no JavaScript**, so it cannot run code. Example: `@acme/qordia-theme`.
+- CLI: `qordia add theme <package>`, `qordia theme new` (starter from the default theme), `qordia theme validate` (schema, contract coverage, contrast) and `qordia theme preview` (opens a gallery of every first-party module and window state in each mode).
+- The branded installer from M8 takes its name, icons and splash from the theme package, so branding is set once.
+
+### Customisation (beyond the look)
+
+- **Settings framework.** Every module already declares `contributes.settings` (M6). A new first-party `modules/settings` module renders a settings UI from those schemas: one generic form, no per-module UI code. Settings have scopes (`user`, `team`, `machine`), user settings roam through the state service `user` scope (M5), and policy can lock any setting.
+- **First-party module options** (all as settings, no code): dock position (top, left, right, floating), size, auto-hide and which items show; launcher hotkey and search sources; notification position, duration and sound; resolver layout.
+- **Keyboard shortcuts.** One shortcut registry with user overrides and conflict detection, shown in the settings UI.
+- **Replaceable surfaces.** Beyond the M6 rule that any first-party module can be swapped, add named slots for a custom title bar, sign-in screen, splash and empty-workspace screen. A slot is filled by a web module and falls back to the default.
+- **Localisation.** All first-party strings go through one i18n package with locale fallback and right-to-left support. A theme package or a separate locale package can add or override strings.
+- **Per-team defaults.** Team-scoped theme, settings and layouts can be published by an admin (uses the admin service from E6 when it exists; until then, a team defaults file referenced from the manifest).
+
+### Acceptance
+- [ ] Switching the theme package in the manifest rebrands the dock, launcher, notifications, resolver, title bars, tray icon and splash, with no rebuild.
+- [ ] Switching the OS to dark or high contrast updates every first-party module and every app that uses the variables, live, with no reload.
+- [ ] An app with `theme.inject: off` renders exactly as before (screenshot test).
+- [ ] `qordia theme validate` fails on a missing contract token and on a text pair below WCAG 2.2 AA contrast.
+- [ ] A theme package that contains a `.js` file is refused.
+- [ ] A setting locked by machine policy shows as locked in the settings UI and cannot be changed through the SDK.
+- [ ] The settings UI renders settings for a third-party module with no code in `modules/settings` for it.
+- [ ] Theme resolution is property-tested (precedence, no cycles, every contract token present after resolution).
+
+### Prompt
+```
+Do enterprise milestone E5 (theming and customisation). First show me schemas/theme.v1.json, the token contract, the qordia-theme resolution API and precedence, the ThemeSource port, and the theme and settings .d.ts for @qordia/platform. Wait for my OK. Use the W3C DTCG 2025.10 token format and resolver modules. Generate @qordia/theme outputs from the contract; do not hand-write CSS variables in more than one place. If M6 is not done yet, build only the runtime, SDK and chrome parts, and leave the settings module and slots as a tracked TODO.
+```
+
+## E6: Data protection, isolation and RBAC (needs M5, M6 and E2; about 2 weeks)
+
+Tasks:
+- **Per-app isolation:** each app gets its own WebView2 user data folder or profile and its own WKWebView data store, unless the manifest groups apps into a shared `session`.
+- **Encryption at rest:** the local SQLite store is encrypted with a key held in DPAPI or the Keychain through the `SecretStore` port.
+- **Data loss controls:** policy-driven capabilities for screen capture blocking (Windows display affinity, macOS window sharing type), clipboard rules between apps, print and downloads, each as a decision in `qordia-permissions` driven by `qordia-policy`.
+- **RBAC:** IdP group claims (E3) map to roles. The app directory, team layouts, modules and team theme are filtered by role on the client and on the state server.
+- **Admin service (moved here from Part D):** a small service next to the state server that serves signed manifests, the app directory, team layouts, team settings and theme, and fleet heartbeat data. It reuses `qordia-types`, `qordia-policy` and `qordia-workspace`.
+- **State server:** tenant isolation, retention and per-user deletion (GDPR), backups and HA guidance.
+
+Acceptance:
+- [ ] Two apps without a shared `session` cannot read each other's cookies or storage (test it).
+- [ ] The local store file is unreadable without the OS-held key.
+- [ ] With capture blocking on, a screenshot of a protected window is blank.
+- [ ] A user without the role does not see a restricted app in the launcher, and the state server refuses its team layout.
+
+Prompt:
+```
+Do enterprise milestone E6. First show me the isolation design per OS, the data-protection capabilities in qordia-permissions, the role mapping and the admin service API. Wait for my OK.
+```
+
+## E9: Resilience, multi-monitor, VDI and accessibility (needs M6, about 2 weeks)
+
+Tasks:
+- **Resilience:** runtime watchdog, automatic reload of a crashed webview with a capped retry budget, hung-app detection, and a cached last-known-good signed manifest for offline start.
+- **Multi-monitor and DPI:** tests for per-monitor DPI with mixed scaling, monitor hot-plug, sleep and resume.
+- **VDI:** test on Citrix and Azure Virtual Desktop with non-persistent profiles and no GPU; document where the WebView2 user data folder should live.
+- **Window management spike:** Tauri multi-webview for docking groups and tabs (Part D), since it is still unstable and trading users expect it.
+- **Accessibility:** first-party modules meet WCAG 2.2 AA, work with Narrator, NVDA and VoiceOver, and support high contrast (E5 provides the high-contrast theme mode). Add axe checks to CI. Prepare a VPAT.
+
+Acceptance:
+- [ ] Killing a webview process reloads the app within the retry budget.
+- [ ] The runtime starts offline from the cached signed manifest.
+- [ ] axe reports no serious issues in any first-party module.
 
 ## M7: Local bridge and Node.js SDK (about 2 weeks)
 
@@ -527,6 +917,57 @@ Prompt:
 Do milestone M9. List the secrets and certificates CI needs and where I must add them; never generate or commit real ones. Then build the release pipeline, installers, launcher version selection, updater and docs site.
 ```
 
+## E7: Updates, supply chain and WebView2 governance (needs M9; CI parts can start now; about 1.5 weeks)
+
+Tasks:
+- **Updater:** pin `tauri-plugin-updater` 2.12.0 or later and enable `requireSignedVersion`, which fixes the downgrade attack in CVE-2026-95625. Sign every release with the current Tauri CLI.
+- **Signing key:** held in an HSM or cloud KMS, with a rotation and revocation plan; each release ships the next public key.
+- **Update modes from policy:** `self`, `managed` (IT deploys MSI, MSIX or PKG through Intune, SCCM or Jamf; self-update off) and `off`. Internal mirror via `UpdateMirrorUrl`. `pilot` and `broad` rings beside stable and beta. Machine-wide installs default to `managed`.
+- **Supply chain (can start now):** SLSA build provenance with Sigstore attestations for every binary and npm package, a signed CycloneDX SBOM per artifact, npm trusted publishing instead of tokens, `cargo-vet`, `cargo-audit` and `npm audit` gates, and grouped Dependabot or Renovate updates. `qordia verify <file>` checks signature, provenance and SBOM.
+- **WebView2:** default to Evergreen as Microsoft recommends, keep Fixed Version as an option and document that the customer must then patch it. Check a minimum WebView2 version at start-up with a clear error. A weekly CI job runs smoke and conformance tests against WebView2 Beta and Dev. Document the `UpdatesSuppressed` window and the `DowngradeVersion` policy (generally available since June 2026, rolls one app back to N-1 or N-2).
+- **Platform matrix:** publish supported Windows and macOS versions and the WebView2 minimum.
+- **Group Policy and MDM files:** ship the E2 ADMX/ADML and `.mobileconfig` with the installers, with Intune, SCCM, GPO and Jamf guides.
+
+Acceptance:
+- [ ] A crafted update manifest pointing at an older signed release is refused.
+- [ ] With `UpdateMode=managed`, the runtime never contacts the update endpoint.
+- [ ] Every release artifact has a provenance attestation that `gh attestation verify` accepts.
+- [ ] A machine below the WebView2 minimum shows the clear error.
+
+Prompt:
+```
+Do enterprise milestone E7. List the keys, secrets and accounts it needs and where I must add them; never generate or commit real ones. Then show me the update modes, the key rotation plan and the CI supply-chain steps, and wait for my OK.
+```
+
+## After the pilot
+
+## E11: Coexistence, .NET client and procurement pack (needs E1 and M7; about 2 weeks)
+
+Tasks:
+- **Agent Bridging 3.0 (experimental flag):** connect Qordia to an existing Here or io.Connect desk, so customers can move one desk at a time.
+- **Migration shims** (Part D): keep as planned, after bridging.
+- **.NET client** (moved here from Part D), generated from the vendored DACP schemas. Java waits for the FDC3 3.1 Java binding.
+- **Procurement pack:** security whitepaper, data-flow diagrams, SIG Lite and CAIQ answers, VPAT (from E9), the support policy (E8) and the pen-test summary. SOC 2 Type II only if Qordia offers a hosted service.
+- **Licence:** Apache-2.0 for its patent grant, and DCO sign-off for contributors (if not already decided in M0).
+
+## E10: Optional FDC3 2.x compatibility package (only if a customer needs it; about 1 week)
+
+Run this only if a pilot customer brings FDC3 2.x apps that call functions removed in 3.0 and cannot change them. Otherwise skip it.
+
+Tasks:
+- `@qordia/fdc3-compat-2`: an `api/v2.ts` shape over the `core/` that E1 split out. It adds a per-app `fdc3.api` manifest field. It adds back the functions 3.0 removed as thin mappings onto 3.0 calls, and passes 2.x-shaped metadata to old handlers. No second agent and no logic beyond the mapping.
+- The SDK picks it per app when the manifest sets `fdc3.api: "2.2"` or the app's AppD `fdc3Version` range excludes 3.0. The compat package is only loaded for those apps.
+- Add the FINOS 2.2 conformance runner to CI, run against the facade.
+
+Acceptance:
+- [ ] FDC3 2.2 conformance passes against the facade, with no second agent in the dependency tree.
+- [ ] Apps without the setting still get the pure 3.0 API.
+
+Prompt:
+```
+Do enterprise milestone E10 (optional FDC3 2.x compatibility package). First list every function FDC3 3.0 removed and how @qordia/fdc3-compat-2 maps each onto a 3.0 call, and show how the SDK selects it per app. Wait for my OK. Do not change qordia-fdc3 or add a second agent.
+```
+
 ---
 
 # Part D: Later milestones (phase 2 and 3)
@@ -540,6 +981,7 @@ Start these only after a pilot:
 - **Admin:** a remote app directory and config server.
 - **Excel:** an Excel adapter.
 - **Migration:** shims for common Here / OpenFin and io.Connect calls, in a separate package.
+- *Note (3 Dec 2026):* some of these now have E milestones. Kerberos and client certificates are in E3, the remote app directory and config server in E6, the window management spike in E9, and the .NET client and agent bridging in E11.
 
 # Tips for running this with Claude Code
 
@@ -548,3 +990,20 @@ Start these only after a pilot:
 - After each milestone, ask: "Run all acceptance checks and `cargo xtask check` for M<n>, report pass or fail with evidence, and update docs/BUILD_PLAN.md checkboxes."
 - Use `/code-review` and `/simplify` before merging each milestone branch. `/simplify` is good at spotting duplication and over-abstraction.
 - Things Claude Code cannot do for you: signing certificates, Apple and Microsoft accounts, a real identity provider tenant, and testing on physical multi-monitor setups.
+
+---
+
+# Sources for the enterprise milestones
+
+- FDC3 v3.0 release notes: https://github.com/finos/FDC3/releases/tag/v3.0
+- FINOS blog, "FDC3 3.0: Secure by Design, Ready for AI, and Easier to Build On" (24 Jun 2026): https://www.finos.org/blog/fdc3-3.0-secure-by-design-ready-for-ai-and-easier-to-build-on
+- FDC3 Standard WG meeting, 22 Oct 2026: https://github.com/finos/FDC3/issues/2298
+- W3C Design Tokens Community Group, first stable version (28 Oct 2025): https://w3.org/community/design-tokens/2025/10/28/design-tokens-specification-reaches-first-stable-version/
+- Design Tokens Format Module 2025.10: https://www.w3.org/community/reports/design-tokens/CG-FINAL-format-20251028/
+- Design Tokens Resolver Module 2025.10: https://www.w3.org/community/reports/design-tokens/CG-FINAL-resolver-20251028/
+- Tauri security, application lifecycle: https://v2.tauri.app/security/lifecycle/
+- CVE-2026-95625 (Tauri updater downgrade): https://www.sentinelone.com/vulnerability-database/cve-2026-95625/
+- WebView2 enterprise management: https://learn.microsoft.com/microsoft-edge/webview2/concepts/enterprise
+- WebView2 Downgrade Version policy (RM561329): https://mc.merill.net/message/RM561329
+- CSA note on EU CRA reporting: https://labs.cloudsecurityalliance.org/research/csa-research-note-eu-cra-reporting-deadline-20260903-csa-sty/
+- io.Connect Desktop 10.4 changelog: https://docs.interop.io/desktop/getting-started/changelog/platform/10-4/index.md

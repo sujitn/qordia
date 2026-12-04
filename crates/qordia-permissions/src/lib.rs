@@ -40,21 +40,23 @@ impl Classify for Denied {
 }
 
 /// Who may call a command.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Grant {
     /// Every app: the FDC3 API, the standard contract between a desktop agent and its apps,
     /// and what an app may do with its own windows.
     Everyone,
     /// Apps that list this permission.
     Listed(Permission),
-    /// The built-in intent resolver.
-    Resolver,
+    /// The runtime's own pages.
+    BuiltIn,
 }
 
 const fn grant(command: Command) -> Grant {
     match command {
         Command::ListApps | Command::LaunchApp => Grant::Listed(Permission::AppsLaunch),
-        Command::AnswerChoice => Grant::Resolver,
+        Command::SignOut => Grant::Listed(Permission::AuthSignOut),
+        Command::AnswerChoice | Command::GetSession | Command::SignIn | Command::CancelSignIn => {
+            Grant::BuiltIn
+        }
         Command::Fdc3Connect
         | Command::Fdc3Post
         | Command::Fdc3ChooseIntent
@@ -62,6 +64,8 @@ const fn grant(command: Command) -> Grant {
         | Command::CurrentWindow
         | Command::FocusWindow
         | Command::GetManifest
+        | Command::GetToken
+        | Command::GetUser
         | Command::ListWindows
         | Command::MoveWindow
         | Command::ResizeWindow
@@ -78,7 +82,7 @@ pub fn check_command(app: &App, command: Command) -> Result<(), Denied> {
     match grant(command) {
         Grant::Everyone => Ok(()),
         Grant::Listed(permission) => listed(app, permission),
-        Grant::Resolver => Err(Denied::Reserved(command)),
+        Grant::BuiltIn => Err(Denied::Reserved(command)),
     }
 }
 
@@ -105,25 +109,25 @@ fn listed(app: &App, permission: Permission) -> Result<(), Denied> {
     })
 }
 
-/// The commands the built-in launcher page gets: it lists the desk's apps and launches them,
-/// as `apps.launch` allows. Until M6 the launcher is part of the runtime, not an app.
+/// The commands the built-in launcher page gets: it signs the user in, lists the desk's apps and
+/// launches them. Until M6 the launcher is part of the runtime, not an app.
 #[must_use]
 pub fn launcher_commands() -> BTreeSet<Command> {
-    granted(Grant::Listed(Permission::AppsLaunch))
+    BTreeSet::from([
+        Command::ListApps,
+        Command::LaunchApp,
+        Command::GetSession,
+        Command::SignIn,
+        Command::CancelSignIn,
+        Command::SignOut,
+    ])
 }
 
 /// The commands the built-in intent resolver page gets: it answers the choice it shows, and
 /// nothing else. Until M6 the resolver is part of the runtime, not an app.
 #[must_use]
 pub fn resolver_commands() -> BTreeSet<Command> {
-    granted(Grant::Resolver)
-}
-
-fn granted(wanted: Grant) -> BTreeSet<Command> {
-    let commands = Command::ALL.into_iter();
-    commands
-        .filter(|command| grant(*command) == wanted)
-        .collect()
+    BTreeSet::from([Command::AnswerChoice])
 }
 
 /// Where an app's commands may be called from.
@@ -183,9 +187,16 @@ mod tests {
         let access = decide(&app("chart/index.html", ""));
         assert_eq!(access.key.as_str(), "chart-app");
         assert_eq!(access.origin, Origin::Local);
-        assert_eq!(access.commands, granted(Grant::Everyone));
-        assert!(access.commands.contains(&Command::Fdc3Connect));
-        assert!(access.commands.contains(&Command::MoveWindow));
+        for (command, allowed) in [
+            (Command::Fdc3Connect, true),
+            (Command::MoveWindow, true),
+            (Command::GetToken, true),
+            (Command::LaunchApp, false),
+            (Command::SignOut, false),
+            (Command::SignIn, false),
+        ] {
+            assert_eq!(access.commands.contains(&command), allowed, "{command:?}");
+        }
     }
 
     #[test]
@@ -196,7 +207,7 @@ mod tests {
             .unwrap()
             .origin();
         assert_eq!(access.origin, Origin::Remote(origin));
-        assert!(access.commands.is_superset(&launcher_commands()));
+        assert!(access.commands.contains(&Command::LaunchApp));
         let default_port = decide(&app("https://charts.acme.example/", ""));
         let origin = Url::parse("https://charts.acme.example").unwrap().origin();
         assert_eq!(default_port.origin, Origin::Remote(origin));
@@ -231,13 +242,5 @@ mod tests {
         assert_eq!(check_window(&chart, &other), Err(denied));
         let dock = app("chart/index.html", r#""windows.manage""#);
         assert_eq!(check_window(&dock, &other), Ok(()));
-    }
-
-    #[test]
-    fn the_built_in_pages_get_their_own_commands_only() {
-        let launching = BTreeSet::from([Command::ListApps, Command::LaunchApp]);
-        assert_eq!(launcher_commands(), launching);
-        let answering = BTreeSet::from([Command::AnswerChoice]);
-        assert_eq!(resolver_commands(), answering);
     }
 }

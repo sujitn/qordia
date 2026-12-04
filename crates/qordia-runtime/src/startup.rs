@@ -9,7 +9,7 @@ use url::Url;
 /// The manifest file the runtime looks for next to its binary.
 const MANIFEST_FILE: &str = "qordia.json";
 
-/// The URL scheme of launch links.
+/// The URL scheme of links to the runtime.
 const LINK_SCHEME: &str = "qordia";
 
 const FLAG: &str = "--manifest";
@@ -86,6 +86,13 @@ pub fn manifest_source(
     Err(StartupError::NoManifest {
         dir: exe_dir.to_path_buf(),
     })
+}
+
+/// The `qordia://auth` link in `args`, which brings the browser back from a sign-in.
+#[must_use]
+pub fn sign_in_link(args: &[String]) -> Option<Url> {
+    let mut urls = args.iter().filter_map(|arg| Url::parse(arg).ok());
+    urls.find(|url| url.scheme() == LINK_SCHEME && url.host_str() == Some("auth"))
 }
 
 /// The value of `--manifest <value>` or `--manifest=<value>`, if the flag is present.
@@ -245,5 +252,19 @@ mod tests {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
         let found = manifest_source(&[], Path::new("/work"), &dir);
         assert_eq!(found, Ok(ManifestSource::File(dir.join(MANIFEST_FILE))));
+    }
+
+    #[test]
+    fn a_sign_in_link_is_told_from_a_launch_link() {
+        let link = |arg: &str| sign_in_link(&["qordia.exe".to_owned(), arg.to_owned()]);
+        for back in [
+            "qordia://auth?code=c&state=s",
+            "qordia://auth/?code=c&state=s",
+        ] {
+            assert_eq!(link(back), Url::parse(back).ok());
+        }
+        for other in ["qordia://launch?manifest=x", "https://auth/?code=c"] {
+            assert_eq!(link(other), None);
+        }
     }
 }

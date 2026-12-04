@@ -4,7 +4,8 @@
   "version": "0.0.0",
   "identifier": "dev.qordia.desktop",
   "build": {
-    "frontendDist": "../ui"
+    "frontendDist": "../ui",
+    "beforeDevCommand": "node ../../tools/sign-in/provider.mjs"
   },
   "app": {
     "security": {

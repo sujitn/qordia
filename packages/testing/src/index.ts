@@ -5,8 +5,9 @@
  * @packageDocumentation
  */
 import type { DesktopAgent } from '@finos/fdc3-standard';
-import { type Platform, type WindowEvent, createPlatform } from '@qordia/platform';
+import { type Platform, createPlatform } from '@qordia/platform';
 import {
+  type DeskEvent,
   type Ipc,
   type PlatformError,
   type PlatformManifest,
@@ -57,7 +58,7 @@ export interface DeskOptions {
 /** What the runtime did with one input. */
 interface Done {
   messages: { to: string; message: AgentMessage }[];
-  events: { to: string[]; event: WindowEvent }[];
+  events: { to: string[]; event: DeskEvent }[];
   launches: { instanceId: string; appId: string }[];
   answer?: { Ok: unknown } | { Err: PlatformError };
 }
@@ -67,7 +68,8 @@ const cancel: ChooseIntent = () => Promise.resolve();
 
 /**
  * A desk for the apps of `manifest`, the platform manifest (`qordia.json`). Relative URLs in it
- * resolve as for a manifest served over https.
+ * resolve as for a manifest served over https. If users sign in to the desk, one has, with the id
+ * `alice`, and apps get a token for any scopes they declare.
  */
 export async function createDesk(
   manifest: PlatformManifest,
@@ -75,7 +77,7 @@ export async function createDesk(
 ): Promise<TestDesk> {
   await loadRuntime();
   return new WasmDesk(
-    deskCall(() => new Desk(JSON.stringify(manifest))),
+    deskCall(() => new Desk(JSON.stringify(manifest), now())),
     options,
   );
 }

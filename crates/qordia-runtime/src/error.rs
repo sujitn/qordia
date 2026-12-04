@@ -2,6 +2,7 @@
 
 use core::fmt::Display;
 
+use qordia_auth::AuthError;
 use qordia_core::{AppId, Classify, CoreError, ErrorCode, Limit};
 use qordia_fdc3::Rejection;
 use qordia_permissions::{Command, Denied};
@@ -27,6 +28,12 @@ pub enum RuntimeError {
     /// The desktop agent refused an input, such as a malformed FDC3 message.
     #[error(transparent)]
     Agent(#[from] Rejection),
+    /// There is no token, or no sign-in.
+    #[error(transparent)]
+    Auth(#[from] AuthError),
+    /// The manifest has no `auth` section.
+    #[error("users do not sign in to this desk")]
+    NoSignIn,
     /// The caller may not do what it asked.
     #[error(transparent)]
     Denied(#[from] Denied),
@@ -50,7 +57,8 @@ pub enum RuntimeError {
 impl Classify for RuntimeError {
     fn code(&self) -> ErrorCode {
         match self {
-            Self::UnknownApp(_) => ErrorCode::NotFound,
+            Self::UnknownApp(_) | Self::NoSignIn => ErrorCode::NotFound,
+            Self::Auth(error) => error.code(),
             Self::Core(error) => error.code(),
             Self::Window(error) => error.code(),
             Self::Host(_) | Self::Starting | Self::NeverOpened => ErrorCode::Unavailable,

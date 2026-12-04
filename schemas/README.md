@@ -21,4 +21,7 @@ manifest, storage, HTTP).
 |---|---|---|
 | `error.v1.json` | `PlatformError`, `ErrorCode`: the one public error model | M0 |
 | `platform-manifest.v1.json` | `PlatformManifest`: a desk's branding, apps (FDC3 AppD v2 records plus `window`, `permissions`, `auth`), workspaces, modules, sign-in and state service | M1 |
+| `ipc/windows.v1.json` | `WindowEvent`, `WindowInfo`: app windows and what happens to them | M3 |
+| `ipc/session.v1.json` | `SessionEvent`: the user's session and when it changes | M4 |
+| `ipc/user.v1.json` | `User`: the signed-in user | M4 |
 | `fdc3/2.2/` (copied from FINOS) | `qordia_types::fdc3`: the FDC3 Desktop Agent Communication Protocol messages (Rust only; TypeScript uses `@finos/fdc3-schema`) | M2 |

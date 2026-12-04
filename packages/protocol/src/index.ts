@@ -7,6 +7,7 @@
 export type * from './generated/index';
 export {
   type Connection,
+  type DeskEvent,
   type Ipc,
   connection,
   createConnection,

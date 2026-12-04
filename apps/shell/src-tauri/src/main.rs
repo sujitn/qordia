@@ -5,34 +5,40 @@
 // Release builds are GUI apps on Windows: no console window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod logs;
+
 use std::error::Error;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::sync::mpsc::sync_channel;
+use std::thread;
 
-use qordia_adapter_http::{FETCH_TIMEOUT, HttpFetch};
+use qordia_adapter_http::{FETCH_TIMEOUT, HttpFetch, HttpIdp, SystemBrowser};
+use qordia_adapter_keyring::OsKeyring;
 use qordia_adapter_tauri::{
-    OsRandomIds, SystemClock, TauriWindowHost, confirm_link, grant, keep_running_in_tray,
+    OsPresence, OsRandom, SystemClock, TauriWindowHost, confirm_link, grant, keep_running_in_tray,
     manage_pages, plugin, report_failure, serve_bundles, show_launcher, tray,
 };
+use qordia_auth::{Report, desk_of};
 use qordia_core::Limit;
 use qordia_manifest::Manifest;
-use qordia_runtime::{ManifestSource, Ports, Runtime, load_bytes, load_manifest, manifest_source};
+use qordia_runtime::{
+    ManifestSource, Ports, Runtime, load_bytes, load_manifest, manifest_source, sign_in_link,
+};
 use tauri::image::Image;
+use tauri::plugin::TauriPlugin;
 use tauri::{App, Manager};
+use url::Url;
 
 fn main() -> ExitCode {
-    let filter = tracing_subscriber::EnvFilter::try_from_env("QORDIA_LOG")
-        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
-    let logging = tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_writer(std::io::stderr)
-        .try_init();
-    if let Err(error) = logging {
-        eprintln!("qordia: logging is off: {error}");
-    }
+    logs::start();
     let args: Vec<String> = std::env::args().skip(1).collect();
-    match start(&args) {
+    let done = match sign_in_link(&args) {
+        Some(link) => hand_over(&link),
+        None => start(&args),
+    };
+    match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             report_failure(&message);
@@ -62,10 +68,7 @@ fn start(args: &[String]) -> Result<(), String> {
         }
     );
 
-    let mut context = context();
-    // Each desk gets its own identifier beneath the runtime's (docs/adr/0002).
-    let identifier = format!("{}.{}", context.config().identifier, manifest.desk_id());
-    context.config_mut().identifier = identifier;
+    let mut context = desk_context(manifest.desk_id());
     context.config_mut().product_name = Some(manifest.platform().name.clone());
     let icon = if from_link {
         None
@@ -77,9 +80,7 @@ fn start(args: &[String]) -> Result<(), String> {
     }
     let builder = tauri::Builder::default()
         // First, so starting a desk that already runs hands over before anything else.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            show_launcher(app);
-        }))
+        .plugin(single_instance())
         .plugin(tauri_plugin_deep_link::init())
         .plugin(plugin());
     let app = serve_bundles(builder, manifest.apps())
@@ -96,6 +97,43 @@ fn start(args: &[String]) -> Result<(), String> {
         .map_err(|e| format!("cannot start: {e}"))?;
     app.run(keep_running_in_tray);
     Ok(())
+}
+
+/// Shows the launcher when the desk is started again, unless that brings a sign-in back.
+fn single_instance<R: tauri::Runtime>() -> TauriPlugin<R> {
+    tauri_plugin_single_instance::init(|app, args, _cwd| match sign_in_link(&args) {
+        Some(link) => {
+            if let Some(runtime) = app.try_state::<Arc<Runtime>>() {
+                let runtime = Arc::clone(&runtime);
+                // Off the event loop, which the runtime may be waiting for.
+                tauri::async_runtime::spawn_blocking(move || {
+                    runtime.on_auth_report(Report::Redirected(link));
+                });
+            }
+        }
+        None => show_launcher(app),
+    })
+}
+
+/// Hands a sign-in link to the desk it is for, which ends this process.
+fn hand_over(link: &Url) -> Result<(), String> {
+    let desk = desk_of(link).ok_or("the sign-in link names no desk")?;
+    let plugin = tauri_plugin_single_instance::init(|_app, _args, _cwd| {});
+    let builder = tauri::Builder::default().plugin(plugin);
+    let app = builder.build(desk_context(&desk));
+    let app = app.map_err(|error| error.to_string())?;
+    // The user may start the desk before they have closed the message.
+    tauri_plugin_single_instance::destroy(&app);
+    Err("the desk you signed in to is not running: start it, and sign in again".to_owned())
+}
+
+/// The Tauri context of a desk, which gets its own identifier beneath the runtime's
+/// (docs/adr/0002).
+fn desk_context<R: tauri::Runtime>(desk_id: &str) -> tauri::Context<R> {
+    let mut context = context();
+    let identifier = format!("{}.{desk_id}", context.config().identifier);
+    context.config_mut().identifier = identifier;
+    context
 }
 
 /// The runtime's Tauri context, expanded once for the whole binary: on macOS it embeds the
@@ -132,25 +170,35 @@ fn setup(
         icon
     };
     let pages = manage_pages(app);
+    let (reports, reported) = sync_channel(Limit::QueueDepth.max());
+    let tasks = tauri::async_runtime::handle().inner().clone();
+    let random = Arc::new(OsRandom::default());
     let ports = Ports {
         host: Arc::new(TauriWindowHost::new(app.handle().clone())),
-        ids: Arc::new(OsRandomIds::default()),
+        ids: random.clone(),
         events: pages.clone(),
         transport: pages,
         clock: Arc::new(SystemClock),
+        idp: Arc::new(HttpIdp::new(tasks.clone(), reports.clone())?),
+        browser: Arc::new(SystemBrowser::new(tasks, reports)),
+        secrets: Arc::new(OsKeyring::new()?),
+        presence: Arc::new(OsPresence),
+        entropy: random,
     };
     let runtime = Arc::new(Runtime::new(manifest, ports));
     grant(app, &runtime.access())?;
     app.manage(Arc::clone(&runtime));
-    tray(app, &runtime.manifest().platform().name, icon)?;
+    tray(app, runtime.manifest(), icon)?;
     #[cfg(any(windows, target_os = "linux"))]
     register_link_scheme(app);
-    if runtime.manifest().start_workspace().is_none() {
-        show_launcher(app.handle());
-    }
-    for error in runtime.launch_start_workspace() {
-        tracing::warn!(%error, "cannot open a start-up app");
-    }
+    runtime.start();
+    let hearing = move || {
+        for report in reported {
+            runtime.on_auth_report(report);
+        }
+    };
+    let thread = thread::Builder::new().name("qordia-sign-in".to_owned());
+    thread.spawn(hearing)?;
     Ok(())
 }
 

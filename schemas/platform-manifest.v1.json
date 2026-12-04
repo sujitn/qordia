@@ -409,6 +409,10 @@
         {
           "description": "See, control and hear from the windows of every app, not only its own.",
           "const": "windows.manage"
+        },
+        {
+          "description": "Sign the user out of the desk.",
+          "const": "auth.signOut"
         }
       ]
     },
@@ -485,20 +489,42 @@
       "required": ["issuer", "clientId"],
       "properties": {
         "issuer": {
-          "description": "The provider's issuer URL.",
-          "type": "string",
-          "format": "uri"
+          "description": "The provider's issuer URL, exactly as its discovery document has it.",
+          "type": "string"
         },
         "clientId": {
           "description": "The desk's public client id at the provider.",
           "type": "string"
         },
         "scopes": {
-          "description": "Scopes requested at sign-in.",
+          "description": "The scopes apps may use. `openid` and `offline_access` are always requested.",
           "type": "array",
           "items": {
             "type": "string"
           }
+        },
+        "redirectUri": {
+          "description": "The redirect address registered with the provider: http on localhost, on any free port unless it names one, or `qordia://auth`. `http://localhost/callback` by default.",
+          "type": "string"
+        },
+        "session": {
+          "$ref": "#/definitions/SessionPolicy"
+        }
+      }
+    },
+    "SessionPolicy": {
+      "title": "SessionPolicy",
+      "description": "When the desk locks. With any limit, the user shows credentials at every sign-in.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "idleMinutes": {
+          "description": "Lock after the user has not touched the keyboard or mouse for this long, in any program.",
+          "type": "integer"
+        },
+        "maxMinutes": {
+          "description": "Lock this long after the user signed in.",
+          "type": "integer"
         }
       }
     },

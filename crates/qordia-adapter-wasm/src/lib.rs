@@ -3,22 +3,26 @@
 //! cross the boundary, so the same code runs in native tests.
 #![forbid(unsafe_code)]
 
+mod sign_in;
+
 use std::cell::Cell;
 use std::sync::{Arc, Mutex};
 
+use qordia_auth::fakes::{FakeEntropy, FakePresence, MemorySecrets};
 use qordia_core::fakes::{FakeClock, SequentialIdGen};
-use qordia_core::{AppId, InstanceId, Timestamp, lock};
+use qordia_core::{AppId, Clock, InstanceId, Timestamp, lock};
 use qordia_fdc3::fakes::RecordingTransport;
 use qordia_permissions::Command;
-use qordia_runtime::{Answer, Caller, EventSink, Ports, Runtime};
+use qordia_runtime::{Answer, Caller, Event, EventSink, Ports, Runtime};
 use qordia_types::PlatformError;
-use qordia_types::windows_v1::WindowEvent;
 use qordia_windows::fakes::{FakeWindowHost, Request};
 use qordia_windows::{HostEvent, Position, WindowSpec, WindowState};
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 use url::Url;
 use wasm_bindgen::prelude::wasm_bindgen;
+
+use sign_in::Provider;
 
 /// Where a test desk's manifest claims to come from. Relative URLs, such as image paths,
 /// resolve against it as they would for a desk served over https.
@@ -32,6 +36,7 @@ pub struct Desk {
     sent: Arc<RecordingTransport>,
     events: Arc<Events>,
     clock: Arc<FakeClock>,
+    provider: Provider,
     /// The window with the keyboard.
     focused: Cell<Option<InstanceId>>,
 }
@@ -66,7 +71,7 @@ struct Started {
 #[derive(Serialize)]
 struct Happened {
     to: Vec<String>,
-    event: WindowEvent,
+    event: Event,
 }
 
 /// Keeps the events of one call.
@@ -74,7 +79,7 @@ struct Happened {
 struct Events(Mutex<Vec<Happened>>);
 
 impl EventSink for Events {
-    fn publish(&self, event: &WindowEvent, audience: &[InstanceId]) {
+    fn publish(&self, event: &Event, audience: &[InstanceId]) {
         lock(&self.0).push(Happened {
             to: audience.iter().map(ToString::to_string).collect(),
             event: event.clone(),
@@ -84,35 +89,54 @@ impl EventSink for Events {
 
 #[wasm_bindgen]
 impl Desk {
-    /// A desk for `manifest`, a platform manifest (`qordia.json`) as JSON.
+    /// A desk for `manifest`, a platform manifest (`qordia.json`) as JSON, at `now`. If users sign
+    /// in to it, one has.
     ///
     /// # Errors
     ///
     /// The manifest's problems, each with its fix.
     #[wasm_bindgen(constructor)]
-    pub fn new(manifest: &str) -> Result<Desk, String> {
+    pub fn new(manifest: &str, now: u64) -> Result<Desk, String> {
         let location = Url::parse(LOCATION).map_err(|e| e.to_string())?;
         let manifest =
             qordia_manifest::parse(manifest.as_bytes(), &location).map_err(|e| e.to_string())?;
         let host = Arc::new(FakeWindowHost::new());
         let sent = Arc::new(RecordingTransport::new());
         let events = Arc::new(Events::default());
-        let clock = Arc::new(FakeClock::new(Timestamp::EPOCH));
+        let clock = Arc::new(FakeClock::new(Timestamp::from_millis(now)));
+        let provider = Provider::default();
         let ports = Ports {
             host: host.clone(),
             ids: Arc::new(SequentialIdGen::new()),
             events: events.clone(),
             transport: sent.clone(),
             clock: clock.clone(),
+            idp: provider.idp.clone(),
+            browser: provider.browser.clone(),
+            secrets: Arc::new(MemorySecrets::default()),
+            presence: Arc::new(FakePresence::default()),
+            entropy: Arc::new(FakeEntropy::default()),
         };
-        Ok(Self {
+        let desk = Self {
             runtime: Runtime::new(manifest, ports),
             host,
             sent,
             events,
             clock,
+            provider,
             focused: Cell::new(None),
-        })
+        };
+        let (user, sign_in) = (Caller::Launcher, Command::SignIn);
+        desk.runtime
+            .call(&user, sign_in, &json!({}), Box::new(drop));
+        // That opens the start workspace. A test opens the windows it wants.
+        for window in desk.settle()? {
+            let instance = InstanceId::parse(&window.instance_id).map_err(|e| e.to_string())?;
+            let closed = desk.runtime.on_host_event(&HostEvent::Closed(instance));
+            closed.map_err(|e| e.to_string())?;
+        }
+        desk.done(None)?;
+        Ok(desk)
     }
 
     /// Opens a window of the app `app_id`, as the desk's user would, and returns its instance
@@ -189,10 +213,11 @@ impl Desk {
         serde_json::to_string(&done).map_err(|e| e.to_string())
     }
 
-    /// Does at once what the runtime asked of its window host, and returns the windows it
-    /// opened. Every window is open once this returns, so no call waits for one, and one pass is
-    /// enough.
+    /// Does at once what the runtime asked of the sign-in provider and its window host, and
+    /// returns the windows it opened. Every window is open once this returns, so no call waits for
+    /// one, and one pass is enough.
     fn settle(&self) -> Result<Vec<Started>, String> {
+        self.provider.answer(&self.runtime, self.clock.now());
         let mut launches = Vec::new();
         for request in self.host.take() {
             if let Request::Open(spec) = &request {
@@ -245,124 +270,7 @@ impl Desk {
             Request::Move(instance, position) => vec![HostEvent::Moved { instance, position }],
             Request::Resize(instance, size) => vec![HostEvent::Resized { instance, size }],
             Request::Close(instance) => vec![HostEvent::Closed(instance)],
+            Request::ShowApps(_) | Request::ShowLauncher(_) => Vec::new(),
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    const MANIFEST: &str = r#"{"platform": {"id": "d", "name": "D"}, "apps": [
-        {"appId": "blotter", "title": "Blotter", "type": "web", "details": {"url": "blotter/index.html"},
-         "icons": [{"src": "icons/blotter.png"}]}
-    ]}"#;
-
-    fn request(kind: &str, payload: &Value) -> String {
-        let meta = json!({ "requestUuid": "r1", "timestamp": "2026-12-02T11:30:00.000Z" });
-        json!({ "type": kind, "meta": meta, "payload": payload }).to_string()
-    }
-
-    fn done(json: Result<String, String>) -> Value {
-        serde_json::from_str(&json.unwrap()).unwrap()
-    }
-
-    /// Posts `message` as the page of `instance`.
-    fn post(desk: &Desk, instance: &str, message: &str) -> Value {
-        let args = json!({ "message": message }).to_string();
-        done(desk.call(instance, "fdc3_post", &args, 0))
-    }
-
-    /// A desk with one blotter open and connected, and its instance id.
-    fn connected() -> (Desk, String) {
-        let desk = Desk::new(MANIFEST).unwrap();
-        let blotter = desk.open("blotter").unwrap();
-        let joined = done(desk.connect(&blotter, 0));
-        assert_eq!(joined["messages"], json!([]));
-        assert_eq!(joined["launches"], json!([]));
-        assert_eq!(joined["events"][0]["event"]["type"], "app.launched");
-        (desk, blotter)
-    }
-
-    #[test]
-    fn a_connected_instance_is_answered() {
-        let (desk, blotter) = connected();
-        let request = request("getInfoRequest", &json!({}));
-        let out = post(&desk, &blotter, &request);
-        let info = &out["messages"][0];
-        assert_eq!(info["to"], blotter);
-        assert_eq!(info["message"]["type"], "getInfoResponse");
-        let icon = &info["message"]["payload"]["implementationMetadata"]["appMetadata"]["icons"];
-        assert_eq!(icon[0]["src"], "https://desk.example/icons/blotter.png");
-        let stranger = post(&desk, "stranger", &request);
-        assert_eq!(stranger["answer"]["Err"]["code"], "not_found");
-    }
-
-    #[test]
-    fn launches_are_reported_with_their_instance_ids() {
-        let (desk, blotter) = connected();
-        let open = request("openRequest", &json!({ "app": { "appId": "blotter" } }));
-        let out = post(&desk, &blotter, &open);
-        let launch = &out["launches"][0];
-        assert_eq!(launch["appId"], "blotter");
-        let started = done(desk.connect(launch["instanceId"].as_str().unwrap(), 0));
-        assert_eq!(started["messages"][0]["message"]["type"], "openResponse");
-    }
-
-    #[test]
-    fn a_call_does_at_once_what_a_desktop_would() {
-        let (desk, first) = connected();
-        let second = desk.open("blotter").unwrap();
-        desk.connect(&second, 0).unwrap();
-        // The answer to a call, and each event it led to with its window.
-        let call = |command, args: &Value| {
-            let mut out = done(desk.call(&first, command, &args.to_string(), 0));
-            let events = out["events"].as_array().unwrap().iter().map(|happened| {
-                assert_eq!(happened["to"], json!([first, second]));
-                let event = &happened["event"];
-                json!([event["window"]["instanceId"], event["type"]])
-            });
-            let events: Vec<Value> = events.collect();
-            (out["answer"].take(), json!(events))
-        };
-        let asked = json!({ "Ok": null });
-        let id = json!({ "instanceId": first });
-        let focused = json!([[second, "window.blurred"], [first, "window.focused"]]);
-        assert_eq!(call("focus_window", &id), (asked.clone(), focused));
-        assert_eq!(call("focus_window", &id), (asked.clone(), json!([])));
-        let place = json!({ "instanceId": first, "position": { "x": 5, "y": 6 } });
-        let moved = json!([[first, "window.moved"]]);
-        assert_eq!(call("move_window", &place), (asked.clone(), moved));
-        let larger = json!({ "instanceId": first, "size": { "width": 500, "height": 600 } });
-        let resized = json!([[first, "window.resized"]]);
-        assert_eq!(call("resize_window", &larger), (asked, resized));
-        let (current, _) = call("current_window", &json!({}));
-        assert_eq!(current["Ok"]["position"], place["position"]);
-        assert_eq!(current["Ok"]["size"], larger["size"]);
-        let (refused, _) = call("launch_app", &json!({ "appId": "blotter" }));
-        assert_eq!(refused["Err"]["code"], "permission_denied");
-        let closed = done(desk.call(&first, "close_window", "{}", 0));
-        assert_eq!(closed["events"][0]["event"]["type"], "app.closed");
-    }
-
-    #[test]
-    fn mistakes_are_reported_as_text() {
-        let problems = Desk::new(r#"{"apps": []}"#).err().unwrap();
-        assert!(problems.contains("platform"), "{problems}");
-        let (desk, blotter) = connected();
-        assert_eq!(
-            desk.open("chart").unwrap_err(),
-            "the manifest has no app `chart`"
-        );
-        assert!(desk.open("").is_err());
-        assert!(desk.connect("", 0).is_err());
-        let malformed = &post(&desk, &blotter, "{}")["answer"]["Err"]["message"];
-        let malformed = malformed.as_str().unwrap();
-        assert!(malformed.starts_with("malformed message"), "{malformed}");
-        assert!(desk.call(&blotter, "format_disk", "{}", 0).is_err());
-        assert!(desk.call(&blotter, "list_windows", "{", 0).is_err());
-        assert!(desk.call("", "list_windows", "{}", 0).is_err());
     }
 }

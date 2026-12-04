@@ -1,0 +1,250 @@
+//! The user's session: what asks for it, what it does to the desk's windows, and the provider,
+//! browser and secret store behind it. A desk whose manifest has no `auth` is always active.
+
+use core::time::Duration;
+use std::sync::MutexGuard;
+use std::sync::atomic::Ordering;
+
+use qordia_auth::{Action, AppScopes, AuthError, Broker, Input, Report, SecretString, Secrets};
+use qordia_core::{InstanceId, Timestamp, lock};
+use qordia_types::session_v1::{SessionEvent, SessionEventType, SessionState};
+
+use super::Runtime;
+use super::calls::{Answer, Reply};
+use crate::error::{RuntimeError, to_platform_error};
+use crate::events::Event;
+
+/// How long apps have to say goodbye once the user signs out.
+const GOODBYE: Duration = Duration::from_secs(1);
+
+impl Runtime {
+    /// Starts the desk. It goes on with the session of an earlier run, or asks the user to sign
+    /// in. The host calls this once it can open windows.
+    pub fn start(&self) {
+        if let Ok(mut broker) = self.broker() {
+            let kept = self.ports.secrets.load(broker.entry());
+            let kept = kept.inspect_err(|error| tracing::warn!(%error, "cannot read the session"));
+            self.act(&mut broker, Input::Start(kept.ok().flatten()));
+        }
+        self.arrange(true);
+    }
+
+    /// Takes what the provider or the browser reports.
+    pub fn on_auth_report(&self, report: Report) {
+        self.tell(Input::Report(report));
+    }
+
+    /// Signs the user out, if anyone is signed in.
+    pub fn sign_out(&self) {
+        self.tell(Input::SignOut);
+    }
+
+    /// Ends the sign-in under way, if there is one.
+    pub(super) fn cancel_sign_in(&self) {
+        self.tell(Input::GiveUp(AuthError::Cancelled));
+    }
+
+    /// Gives `reply` an access token.
+    pub(super) fn get_token(&self, scopes: AppScopes, reply: Reply) {
+        match self.broker() {
+            Ok(mut broker) => self.drive(&mut broker, Input::Token { scopes, reply }),
+            Err(error) => reply(Err(to_platform_error(&error))),
+        }
+    }
+
+    /// Sends the user to the provider. `reply` hears how that ends.
+    pub(super) fn sign_in(&self, reply: Reply) {
+        let prepared = self.broker().and_then(|broker| {
+            let secrets = Secrets::new(self.manifest.desk_id(), &*self.ports.entropy);
+            let secrets = secrets.map_err(AuthError::from)?;
+            let redirect = broker.auth().redirect.clone();
+            let redirect = match redirect.scheme() {
+                "http" => self.ports.browser.listen(&redirect),
+                _ => Ok(redirect),
+            };
+            Ok((broker, secrets, redirect.map_err(AuthError::from)?))
+        });
+        match prepared {
+            Ok((mut broker, secrets, redirect)) => {
+                let input = Input::SignIn {
+                    redirect,
+                    secrets,
+                    reply,
+                };
+                self.drive(&mut broker, input);
+            }
+            Err(error) => reply(Err(to_platform_error(&error))),
+        }
+    }
+
+    /// Lets time pass for the session. Once the user has signed out, apps close.
+    pub(super) fn session_tick(&self) {
+        self.tell(Input::Tick(self.ports.presence.idle_for()));
+        if let Ok(broker) = self.broker()
+            && self.uncleared.load(Ordering::Relaxed)
+        {
+            self.clear(broker.entry());
+        }
+        let (state, since) = *lock(&self.session);
+        if state == SessionState::SignedOut
+            && self.ports.clock.now().saturating_since(since) >= GOODBYE
+        {
+            self.close_apps();
+        }
+    }
+
+    /// The state of the session.
+    pub(super) fn session(&self) -> SessionState {
+        lock(&self.session).0
+    }
+
+    /// Whether apps may open.
+    ///
+    /// # Errors
+    ///
+    /// [`AuthError::NotSignedIn`] when the desk is locked or signed out.
+    pub(super) fn check_active(&self) -> Result<(), RuntimeError> {
+        match self.session() {
+            SessionState::Active => Ok(()),
+            _ => Err(AuthError::NotSignedIn.into()),
+        }
+    }
+
+    fn tell(&self, input: Input<Reply>) {
+        if let Ok(mut broker) = self.broker() {
+            self.drive(&mut broker, input);
+        }
+    }
+
+    /// Gives the held broker one input, and lets the desk know if that changes the session.
+    fn drive(&self, broker: &mut Broker<Reply>, input: Input<Reply>) {
+        let before = self.session();
+        if let Some(error) = self.act(broker, input) {
+            // No browser, so nobody comes back from it.
+            self.act(broker, Input::GiveUp(error));
+        }
+        let state = self.session();
+        if state != before {
+            let event = Event::Session(SessionEvent {
+                type_: SessionEventType::SessionChanged,
+                state,
+            });
+            self.ports.events.publish(&event, &self.instances());
+            self.arrange(before == SessionState::SignedOut);
+        }
+    }
+
+    /// Gives the held broker one input, and does what it wants. Returns why the browser did not
+    /// open, if it did not.
+    fn act(&self, broker: &mut Broker<Reply>, input: Input<Reply>) -> Option<AuthError> {
+        let now = self.ports.clock.now();
+        let actions = broker.handle(now, input);
+        self.note(broker.state(), now);
+        let mut failed = None;
+        for action in actions {
+            match action {
+                Action::Send(id, request) => self.ports.idp.send(id, broker.auth(), request),
+                Action::Revoke(token) => self.ports.idp.revoke(broker.auth(), token),
+                Action::Open(page) => failed = self.ports.browser.open(&page).err(),
+                Action::Stop => self.ports.browser.stop(),
+                Action::Save(session) => self.keep(broker.entry(), &session),
+                Action::Clear => self.clear(broker.entry()),
+                Action::Reply(reply, answer) => {
+                    let answer = answer.map(|token| token.map_or(Answer::Passed, Answer::Token));
+                    reply(answer.map_err(|error| to_platform_error(&error)));
+                }
+            }
+        }
+        failed.map(AuthError::from)
+    }
+
+    /// Notes the state of the session, before anyone who waited for it goes on.
+    fn note(&self, state: SessionState, now: Timestamp) {
+        let mut session = lock(&self.session);
+        if session.0 != state {
+            *session = (state, now);
+        }
+    }
+
+    /// Keeps the session for the next start. If that fails, the one there goes too, as its token
+    /// may have been replaced.
+    fn keep(&self, entry: &str, session: &SecretString) {
+        match self.ports.secrets.save(entry, session) {
+            Ok(()) => self.uncleared.store(false, Ordering::Relaxed),
+            Err(error) => {
+                tracing::warn!(%error, "cannot keep the session");
+                self.clear(entry);
+            }
+        }
+    }
+
+    /// Empties the secret store. Every tick tries again until that works, as the session there
+    /// would go on at the next start.
+    fn clear(&self, entry: &str) {
+        let cleared = self.ports.secrets.clear(entry);
+        let again = self.uncleared.swap(cleared.is_err(), Ordering::Relaxed);
+        if let Err(error) = cleared
+            && !again
+        {
+            tracing::warn!(%error, "cannot forget the session");
+        }
+    }
+
+    /// Shows what the session lets the user see: the desk, or the launcher, which is where they
+    /// sign in. A `new` session opens the start workspace, and nothing of the one before stays.
+    fn arrange(&self, new: bool) {
+        let active = self.session() == SessionState::Active;
+        let new = active && new;
+        if new {
+            self.close_apps();
+        }
+        self.ports.host.show_apps(active);
+        let apps = if new {
+            self.launch_start_workspace()
+        } else {
+            !self.registry().is_empty()
+        };
+        self.ports.host.show_launcher(!active || !apps);
+    }
+
+    /// Opens the start workspace. Returns whether any app opens.
+    fn launch_start_workspace(&self) -> bool {
+        let apps = self.manifest.start_workspace().map(|space| &space.apps);
+        let launched = apps.into_iter().flatten().filter(|app| {
+            let launched = self.launch_app(app);
+            launched
+                .inspect_err(|error| tracing::warn!(%error, "cannot open a start-up app"))
+                .is_ok()
+        });
+        launched.count() > 0
+    }
+
+    fn close_apps(&self) {
+        let instances = self.instances();
+        lock(&self.leaving).clone_from(&instances);
+        for instance in &instances {
+            // One that is still opening has no window yet, and closes once it has.
+            let _closing = self.ports.host.close(instance);
+        }
+    }
+
+    /// Closes the window of `instance`, which has just opened, if its session is over.
+    pub(super) fn close_if_leaving(&self, instance: &InstanceId) {
+        let leaving = lock(&self.leaving).contains(instance);
+        if leaving {
+            let _closing = self.ports.host.close(instance);
+        }
+    }
+
+    fn instances(&self) -> Vec<InstanceId> {
+        let registry = self.registry();
+        registry.instances().map(|(id, _)| id.clone()).collect()
+    }
+
+    /// The broker, held while what it wants is done, so a refresh token is never used after the
+    /// one that replaced it. No port it drives calls back. The registry may be taken while it is
+    /// held, but not the other way round, and the agent never is.
+    pub(super) fn broker(&self) -> Result<MutexGuard<'_, Broker<Reply>>, RuntimeError> {
+        self.broker.as_ref().map(lock).ok_or(RuntimeError::NoSignIn)
+    }
+}

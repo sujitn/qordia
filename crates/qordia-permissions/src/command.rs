@@ -32,11 +32,23 @@ pub enum Command {
     FocusWindow,
     /// Hear what happens to the windows the app may control.
     WatchEvents,
+    /// Get an access token for a service.
+    GetToken,
+    /// Learn who is signed in.
+    GetUser,
+    /// Read the state of the user's session.
+    GetSession,
+    /// Sign the user in.
+    SignIn,
+    /// Give up a sign-in.
+    CancelSignIn,
+    /// Sign the user out of the desk.
+    SignOut,
 }
 
 impl Command {
     /// Every command.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 20] = [
         Self::ListApps,
         Self::LaunchApp,
         Self::Fdc3Connect,
@@ -51,6 +63,12 @@ impl Command {
         Self::ResizeWindow,
         Self::FocusWindow,
         Self::WatchEvents,
+        Self::GetToken,
+        Self::GetUser,
+        Self::GetSession,
+        Self::SignIn,
+        Self::CancelSignIn,
+        Self::SignOut,
     ];
 
     /// The command's IPC name.
@@ -71,6 +89,12 @@ impl Command {
             Self::ResizeWindow => "resize_window",
             Self::FocusWindow => "focus_window",
             Self::WatchEvents => "watch_events",
+            Self::GetToken => "get_token",
+            Self::GetUser => "get_user",
+            Self::GetSession => "get_session",
+            Self::SignIn => "sign_in",
+            Self::CancelSignIn => "cancel_sign_in",
+            Self::SignOut => "sign_out",
         }
     }
 

@@ -32,8 +32,8 @@ const IO_LIBS: &[&str] = &[
     "axum",
     "rusqlite",
     "sqlx",
-    "keyring",
-    "openidconnect",
+    "keyring*",
+    "webbrowser",
 ];
 
 /// npm packages allowed to depend on `@tauri-apps/*`.

@@ -44,7 +44,8 @@ A URL must be https, or http on `localhost`, `127.0.0.1` or `[::1]` for local de
 | `platform.startWorkspace` | no | The workspace to open at start-up. Without it, the launcher opens. |
 | `apps` | yes | The desk's apps, as FDC3 App Directory v2 records (below). |
 | `workspaces` | no | Named sets of apps to open together: `{ "id", "title", "apps": [{ "appId" }] }`. |
-| `modules`, `auth`, `state` | no | Platform modules, OpenID Connect sign-in and the central state service. Accepted and checked now; they take effect in later releases. |
+| `auth` | no | How users sign in ([below](#sign-in)). Without it, nobody does. |
+| `modules`, `state` | no | Platform modules and the central state service. Accepted and checked now; they take effect in later releases. |
 
 ### Apps
 
@@ -79,7 +80,46 @@ Qordia adds three fields:
   its own origin only. It gets nothing else:
   - `apps.launch`: open windows of the desk's apps.
   - `windows.manage`: see, control and hear from the windows of every app.
-- `auth.scopes`: the OAuth scopes the app may ask the sign-in broker for.
+  - `auth.signOut`: sign the user out of the desk.
+- `auth.scopes`: the OAuth scopes the app may get access tokens for. `openid`, `profile` and `email`
+  also let it know the user's id, name and email address.
+
+### Sign-in
+
+With an `auth` section, users sign in through your OpenID Connect provider before any app opens:
+
+```json
+"auth": {
+  "issuer": "https://login.microsoftonline.com/<tenant id>/v2.0",
+  "clientId": "<client id>",
+  "scopes": ["profile", "api://trading/trades.read"],
+  "session": { "idleMinutes": 15, "maxMinutes": 600 }
+}
+```
+
+| Field | What it is |
+|---|---|
+| `issuer`, `clientId` | Your provider, and the desk's registration there. |
+| `scopes` | Every scope the apps declare, so the user signs in once for all of them. |
+| `redirectUri` | Where the browser comes back to: `http://localhost/callback` by default. |
+| `session` | `idleMinutes` locks the desk when nobody uses the computer, and `maxMinutes` that long after sign-in. |
+
+Register the desk as a public (native or desktop) client with no secret, the authorization code flow
+and refresh tokens:
+
+| Provider | Redirect address to register |
+|---|---|
+| Entra ID | `http://localhost/callback`, as "Mobile and desktop applications" |
+| Keycloak | `http://localhost/callback` |
+| Okta, Auth0, Ping | One with a port, such as `http://localhost:47800/callback`, and the same in `redirectUri` |
+| Any, where loopback is blocked | `qordia://auth`, and the same in `redirectUri`. Windows only for now |
+
+With a `session`, the provider's ID tokens must have the claim `auth_time`. In Entra ID, add it to the
+desk's registration, as an optional claim of the ID token.
+
+`pnpm --filter @qordia/shell dev:sign-in` runs a desk against a test provider. To try your own,
+copy `examples/sign-in-desk.json` to `examples/tenant.local.json`, which git ignores, put your issuer
+and client id in it, and run `dev:tenant`. [Sign-in and tokens](security/auth.md) has the details.
 
 ### Where an app loads from
 

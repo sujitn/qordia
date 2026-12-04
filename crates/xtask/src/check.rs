@@ -1,4 +1,4 @@
-//! `cargo xtask check [STEP...]`: every quality gate, in order from fast to slow. All
+//! `cargo xtask check [--except] [STEP...]`: every quality gate, in order from fast to slow. All
 //! selected steps run; the summary lists each result and the exit code is non-zero if any
 //! step failed.
 
@@ -58,9 +58,21 @@ pub(crate) fn run(root: &Path, args: &[String]) -> Result {
 }
 
 fn select(args: &[String]) -> Result<Vec<Step>> {
-    if args.is_empty() {
-        return Ok(STEPS.to_vec());
+    match args {
+        [] => Ok(STEPS.to_vec()),
+        [first, others @ ..] if first == "--except" => {
+            let others = named(others)?;
+            let other = |name| others.iter().any(|(other, _)| *other == name);
+            Ok(STEPS
+                .into_iter()
+                .filter(|(name, _)| !other(*name))
+                .collect())
+        }
+        _ => named(args),
     }
+}
+
+fn named(args: &[String]) -> Result<Vec<Step>> {
     args.iter()
         .map(|arg| {
             STEPS
@@ -118,6 +130,9 @@ mod tests {
     fn steps_are_selected_by_name() {
         let args = ["deps".to_owned(), "clippy".to_owned()];
         assert_eq!(names(&select(&args).unwrap()), ["deps", "clippy"]);
+        let args = ["--except", "test", "miri"].map(str::to_owned);
+        let left = select(&args).unwrap();
+        assert_eq!(names(&left), names(&STEPS[..8]));
         let error = select(&["nope".to_owned()]).unwrap_err().to_string();
         assert!(error.starts_with("unknown step `nope`; steps: fmt, hygiene"));
     }

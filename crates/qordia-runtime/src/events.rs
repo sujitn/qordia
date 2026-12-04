@@ -1,11 +1,23 @@
-//! What the runtime announces when something happens to an app window.
+//! What the runtime announces to apps.
 
 use qordia_core::InstanceId;
+use qordia_types::session_v1::SessionEvent;
 use qordia_types::windows_v1::WindowEvent;
+use serde::Serialize;
 
-/// The `EventSink` port: where the runtime publishes what happens to app windows.
+/// Something apps may hear of.
+#[derive(Clone, Debug, Serialize)]
+#[serde(untagged)]
+pub enum Event {
+    /// Something happened to an app window.
+    Window(WindowEvent),
+    /// The user's session changed.
+    Session(SessionEvent),
+}
+
+/// The `EventSink` port: where the runtime publishes events.
 pub trait EventSink: Send + Sync {
     /// Publishes one event to the pages of `audience`, the only instances that may hear of it.
     /// It must not block or call back into the runtime.
-    fn publish(&self, event: &WindowEvent, audience: &[InstanceId]);
+    fn publish(&self, event: &Event, audience: &[InstanceId]);
 }

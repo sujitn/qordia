@@ -12,8 +12,9 @@ publish.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-# The fakes are the test desk's ports: predictable ids, a clock the test kit sets, and records of
-# the desktop agent's messages and the windows asked for.
+# The fakes are the test desk's ports: predictable ids, a clock the test kit sets, records of
+# the desktop agent's messages and the windows asked for, and a provider that signs anyone in.
+qordia-auth = { workspace = true, features = ["fakes"] }
 qordia-core = { workspace = true, features = ["fakes"] }
 qordia-fdc3 = { workspace = true, features = ["fakes"] }
 qordia-manifest = { workspace = true }

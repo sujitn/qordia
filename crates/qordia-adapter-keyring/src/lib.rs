@@ -1,4 +1,112 @@
-//! `SecretStore` on the OS keyring.
+//! `SecretStore` on the OS keyring: Credential Manager on Windows, the login keychain on macOS.
+//! Elsewhere it keeps nothing, so users sign in at every start.
 //!
-//! Adapter crate: implements ports and holds no business rules. Stub until M4.
+//! Adapter crate: implements ports and holds no business rules.
 #![forbid(unsafe_code)]
+
+use std::sync::Arc;
+
+use keyring_core::{CredentialStore, Entry, Error};
+use qordia_auth::{ExposeSecret, SecretStore, SecretString, StoreError};
+
+/// What the keyring files Qordia's secrets under.
+const SERVICE: &str = "Qordia";
+
+/// Windows would let a secret follow its user to other computers.
+const MODIFIERS: &[(&str, &str)] = if cfg!(windows) {
+    &[("persistence", "Local")]
+} else {
+    &[]
+};
+
+/// The keyring of the OS user.
+#[derive(Debug)]
+pub struct OsKeyring {
+    store: Arc<CredentialStore>,
+}
+
+impl OsKeyring {
+    /// The keyring of this computer.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be opened.
+    pub fn new() -> Result<Self, StoreError> {
+        let store = store().map_err(|error| failed(&error))?;
+        Ok(Self { store })
+    }
+
+    fn entry(&self, entry: &str) -> Result<Entry, StoreError> {
+        let modifiers = MODIFIERS.iter().copied().collect();
+        Entry::new_in_store_with_modifiers(&self.store, SERVICE, entry, &modifiers)
+            .map_err(|error| failed(&error))
+    }
+}
+
+#[cfg(windows)]
+fn store() -> keyring_core::Result<Arc<CredentialStore>> {
+    Ok(windows_native_keyring_store::Store::new()?)
+}
+
+#[cfg(target_os = "macos")]
+fn store() -> keyring_core::Result<Arc<CredentialStore>> {
+    Ok(apple_native_keyring_store::keychain::Store::new()?)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn store() -> keyring_core::Result<Arc<CredentialStore>> {
+    Ok(keyring_core::mock::Store::new()?)
+}
+
+impl SecretStore for OsKeyring {
+    fn load(&self, entry: &str) -> Result<Option<SecretString>, StoreError> {
+        match self.entry(entry)?.get_secret() {
+            // One that is not text is not ours. The broker replaces what it cannot read.
+            Ok(secret) => Ok(Some(String::from_utf8(secret).unwrap_or_default().into())),
+            Err(Error::NoEntry) => Ok(None),
+            Err(error) => Err(failed(&error)),
+        }
+    }
+
+    fn save(&self, entry: &str, secret: &SecretString) -> Result<(), StoreError> {
+        let saved = self
+            .entry(entry)?
+            .set_secret(secret.expose_secret().as_bytes());
+        saved.map_err(|error| failed(&error))
+    }
+
+    fn clear(&self, entry: &str) -> Result<(), StoreError> {
+        match self.entry(entry)?.delete_credential() {
+            Ok(()) | Err(Error::NoEntry) => Ok(()),
+            Err(error) => Err(failed(&error)),
+        }
+    }
+}
+
+fn failed(error: &Error) -> StoreError {
+    StoreError(error.to_string())
+}
+
+// The keychain of a macOS build machine may be locked, and would ask someone to unlock it.
+#[cfg(all(test, not(target_os = "macos")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_secret_stays_until_it_is_cleared() {
+        let keyring = OsKeyring::new().unwrap();
+        let entry = format!("test-{}", std::process::id());
+        let load = || {
+            let secret = keyring.load(&entry).unwrap();
+            secret.map(|secret| secret.expose_secret().to_owned())
+        };
+        assert_eq!(load(), None);
+        for secret in ["first", "second"] {
+            keyring.save(&entry, &secret.to_owned().into()).unwrap();
+            assert_eq!(load().as_deref(), Some(secret));
+        }
+        keyring.clear(&entry).unwrap();
+        keyring.clear(&entry).unwrap();
+        assert_eq!(load(), None);
+    }
+}

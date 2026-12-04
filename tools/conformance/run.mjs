@@ -1,18 +1,14 @@
 // `pnpm conformance`: runs the FINOS FDC3 2.2 conformance suite against the Qordia runtime, in
 // real windows, and fails unless every test runs and passes. Windows only for now: it drives the
 // webviews over WebView2's DevTools protocol. See docs/conformance.md.
-import { spawn } from 'node:child_process';
-import { createWriteStream, readFileSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
+import { writeFileSync } from 'node:fs';
 
-import { evaluate, page, until } from './devtools.mjs';
-import { DIR, buildSuite, listen, run, serveSuite, writeDesk } from './suite.mjs';
+import { evaluate, page, until } from '../runtime/devtools.mjs';
+import { build, launch, printEnd } from '../runtime/launch.mjs';
+import { DIR, buildSuite, serveSuite, writeDesk } from './suite.mjs';
 
-const RUNTIME = `${process.env['CARGO_TARGET_DIR'] ?? 'target'}/debug/qordia-shell.exe`;
 const CONFORMANCE_APP = '/apps/app/index.html';
 const LOG = `${DIR}/runtime.log`;
-const WEBVIEW2_POLICY =
-  'HKLM\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments';
 /** The manual tests a user answers in the resolver; the harness picks the first app offered. */
 const RESOLVER_TESTS = [
   'fdc3.ResolveAmbiguousIntentTarget',
@@ -45,63 +41,21 @@ const COLLECT = `(() => {
 })()`;
 
 /** @typedef {{ test: string, ok: boolean, error?: string }} Result */
-/** @typedef {import('./devtools.mjs').Page} Page */
+/** @typedef {import('../runtime/devtools.mjs').Page} Page */
 
-if (process.platform !== 'win32') {
-  console.error('pnpm conformance needs WebView2, so it runs on Windows only for now.');
-  process.exit(2);
-}
-// The same build CI uploads, so this tests the runtime as shipped.
-run('pnpm', ['--filter', '@qordia/shell', 'tauri', 'build', '--debug', '--no-bundle'], '.');
+build();
 buildSuite();
 const suite = await serveSuite();
-const desk = writeDesk(suite.origin);
-const port = await freePort();
-const runtime = launch(desk, port);
+const runtime = await launch(writeDesk(suite.origin), LOG);
 try {
-  const results = await Promise.race([runAll(port), runtime.exited]);
+  const results = await Promise.race([runAll(runtime.port), runtime.exited]);
   process.exitCode = report(results);
 } catch (error) {
-  // In CI the log goes with the runner, and it says why a window did not open.
-  console.error(`The end of the runtime's log, ${LOG}:\n${logTail()}`);
+  printEnd(LOG);
   throw error;
 } finally {
   runtime.stop();
   suite.close();
-}
-
-/**
- * Starts the runtime on `desk`, with its log in the conformance folder.
- * @param {string} desk
- * @param {number} port
- */
-function launch(desk, port) {
-  const args = `--remote-debugging-port=${String(port)}`;
-  const env = { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: args, RUST_LOG: 'info' };
-  if (process.env['GITHUB_ACTIONS']) {
-    // The runner is an administrator, for whom WebView2 ignores the variable but not this policy.
-    run('reg', ['add', WEBVIEW2_POLICY, '/v', 'qordia-shell.exe', '/d', args, '/f'], '.');
-  }
-  const child = spawn(RUNTIME, ['--manifest', desk], { env, stdio: ['ignore', 'pipe', 'pipe'] });
-  const out = createWriteStream(LOG);
-  child.stdout.pipe(out);
-  child.stderr.pipe(out);
-  /** @type {Promise<never>} */
-  const exited = new Promise((_, reject) => {
-    child.once('error', reject);
-    child.once('exit', (code) => {
-      // The runtime is single-instance: a second one hands its arguments over and quits.
-      reject(new Error(`the runtime quit (${String(code)}); is another one running? See ${LOG}`));
-    });
-  });
-  exited.catch(() => undefined);
-  return {
-    exited,
-    stop: () => {
-      child.removeAllListeners('exit');
-      child.kill();
-    },
-  };
 }
 
 /**
@@ -185,21 +139,4 @@ function report(results) {
   }
   console.log('Not run: fdc3.ChannelChangedEvent, which needs a channel selector.');
   return failed.length === 0 && results.length === EXPECTED ? 0 : 1;
-}
-
-/** The last 40 lines of the runtime's log. */
-function logTail() {
-  try {
-    return readFileSync(LOG, 'utf8').trimEnd().split('\n').slice(-40).join('\n');
-  } catch {
-    return '(the runtime wrote no log)';
-  }
-}
-
-/** A port that was free a moment ago, for WebView2's DevTools protocol. */
-async function freePort() {
-  const server = createServer();
-  const port = await listen(server);
-  server.close();
-  return port;
 }

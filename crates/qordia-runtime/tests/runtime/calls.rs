@@ -174,17 +174,17 @@ fn events_reach_the_apps_that_may_control_the_window() {
     let events = desk.events.take();
     let heard: Vec<_> = events
         .iter()
-        .map(|(event, audience)| (event.type_.to_string(), audience.as_slice()))
+        .map(|(event, audience)| (event["type"].as_str().unwrap(), audience.as_slice()))
         .collect();
     let all = [blotter.clone(), dock.clone(), second];
     let rest = &all[..2];
     let expected = [
-        ("app.launched".to_owned(), &all[..]),
-        ("window.moved".to_owned(), &all[..]),
-        ("app.closed".to_owned(), rest),
+        ("app.launched", &all[..]),
+        ("window.moved", &all[..]),
+        ("app.closed", rest),
     ];
     assert_eq!(heard, expected);
-    assert_eq!(events[1].0.window.position.x, 5);
+    assert_eq!(events[1].0["window"]["position"]["x"], 5);
 }
 
 #[test]

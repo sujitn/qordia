@@ -1,5 +1,5 @@
-//! The built-in launcher: the shell's own page, which lists the desk's apps. It becomes a
-//! module in M6.
+//! The built-in launcher: the shell's own page, which lists the desk's apps, or lets the user sign
+//! in to it. It becomes a module in M6.
 
 use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindowBuilder};
 
@@ -8,9 +8,9 @@ use crate::desk;
 /// The launcher window's label.
 pub const LAUNCHER: &str = "launcher";
 
-/// Shows the launcher, opening it if needed, titled with the desk's name. Safe in event
-/// handlers: a new window is built on a worker, because building one inside a handler
-/// deadlocks on Windows.
+/// Shows the launcher, opening it if needed, titled with the desk's
+/// name. Safe in event handlers: a new window is built on a worker, because building one inside a
+/// handler deadlocks on Windows.
 pub fn show_launcher<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window(LAUNCHER) {
         let shown = window

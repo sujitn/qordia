@@ -1,5 +1,6 @@
 /**
- * What Qordia adds to FDC3: the desk's windows, its events, and the app's own manifest entry.
+ * What Qordia adds to FDC3: the desk's windows, its events, its user's sign-in, and the app's own
+ * manifest entry.
  *
  * @packageDocumentation
  */
@@ -13,12 +14,15 @@ export {
   type PlatformError,
   type Position,
   QordiaError,
+  type SessionState,
   type Size,
+  type User,
   type WindowEvent,
   type WindowInfo,
 } from '@qordia/protocol';
+export type { Auth } from './auth';
 export type { Events } from './events';
 export { type Platform, type ThisApp, createPlatform } from './platform';
 export type { Placement, Windows } from './windows';
 
-export const { windows, events, app } = createPlatform(connection);
+export const { windows, events, app, auth } = createPlatform(connection);

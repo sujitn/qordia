@@ -14,6 +14,7 @@ use qordia_windows::{Change, Content, HostEvent, Position, Size, Window, WindowE
 use super::Runtime;
 use super::calls::{Answer, Reply};
 use crate::error::{RuntimeError, to_platform_error};
+use crate::events::Event;
 
 /// How long a call waits for a window to open.
 const OPEN_TIMEOUT: Duration = Duration::from_secs(30);
@@ -45,7 +46,7 @@ impl Runtime {
         Ok(instance)
     }
 
-    /// Asks the host for the window of `instance`, reserved for `app`.
+    /// Asks the host for the window of `instance`, reserved for `app`, unless the desk is locked.
     pub(super) fn open_window(
         &self,
         app: &App,
@@ -62,12 +63,13 @@ impl Runtime {
             size: placement.size.unwrap_or(app.size),
             resizable: app.resizable,
         };
-        if let Err(error) = self.ports.host.open(spec) {
+        let asked = self.check_active();
+        let asked = asked.and_then(|()| Ok(self.ports.host.open(spec)?));
+        if asked.is_err() {
             // A refused request gets no report from the host, so free the slot here.
             self.registry().release(instance)?;
-            return Err(error.into());
         }
-        Ok(())
+        asked
     }
 
     /// The open windows `app` may control.
@@ -153,6 +155,7 @@ impl Runtime {
                 self.publish(what, &window)?;
                 if what == WindowEventType::AppLaunched {
                     let opened = window.instance.clone();
+                    self.close_if_leaving(&opened);
                     self.resume(|call| call.instance == opened, &Ok(window));
                 }
             }
@@ -171,10 +174,10 @@ impl Runtime {
 
     /// Tells every instance whose app may control `window` what happened to it.
     fn publish(&self, what: WindowEventType, window: &Window) -> Result<(), RuntimeError> {
-        let event = WindowEvent {
+        let event = Event::Window(WindowEvent {
             type_: what,
             window: self.info(window)?,
-        };
+        });
         let apps = self.manifest.apps().iter();
         let hearing = apps.filter(|app| check_window(app, &window.app).is_ok());
         let hearing: BTreeSet<&AppId> = hearing.map(|app| &app.id).collect();

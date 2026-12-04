@@ -2,8 +2,7 @@
 //! desktop agent) over the domain crates and their ports.
 //!
 //! It may do file I/O and use an async runtime, but reaches the network, the window system,
-//! app pages and the time only through ports (`Fetch`, `WindowHost`, `EventSink`,
-//! `Transport`, `Clock`).
+//! app pages, the sign-in provider and the time only through ports.
 //!
 //! It also compiles to WebAssembly, for `@qordia/testing`, without finding and loading the
 //! manifest: those need files.
@@ -18,11 +17,11 @@ mod runtime;
 mod startup;
 
 pub use error::{RuntimeError, to_platform_error};
-pub use events::EventSink;
+pub use events::{Event, EventSink};
 #[cfg(not(target_arch = "wasm32"))]
 pub use load::{
     Fetch, FetchError, Fetched, LoadError, ReadError, load_bytes, load_manifest, read_file,
 };
 pub use runtime::{Answer, AppSummary, Caller, IntentChoice, Ports, Reply, Runtime, TICK};
 #[cfg(not(target_arch = "wasm32"))]
-pub use startup::{ManifestSource, StartupError, manifest_source};
+pub use startup::{ManifestSource, StartupError, manifest_source, sign_in_link};

@@ -22,11 +22,11 @@ impl Timestamp {
         self.0
     }
 
-    /// `self + duration`, or `None` on overflow.
+    /// `self + duration`, or the last timestamp there is.
     #[must_use]
-    pub fn checked_add(self, duration: Duration) -> Option<Self> {
-        let millis = u64::try_from(duration.as_millis()).ok()?;
-        self.0.checked_add(millis).map(Self)
+    pub fn saturating_add(self, duration: Duration) -> Self {
+        let millis = u64::try_from(duration.as_millis()).unwrap_or(u64::MAX);
+        Self(self.0.saturating_add(millis))
     }
 
     /// Time elapsed since `earlier`, or zero if `earlier` is in the future.
@@ -87,14 +87,11 @@ mod tests {
     use proptest::prelude::*;
 
     #[test]
-    fn checked_add_detects_overflow() {
+    fn adding_stops_at_the_last_timestamp() {
+        let last = Timestamp::from_millis(u64::MAX);
         let late = Timestamp::from_millis(u64::MAX - 1);
-        assert_eq!(
-            late.checked_add(Duration::from_millis(1)),
-            Some(Timestamp::from_millis(u64::MAX))
-        );
-        assert_eq!(late.checked_add(Duration::from_millis(2)), None);
-        assert_eq!(Timestamp::EPOCH.checked_add(Duration::MAX), None);
+        assert_eq!(late.saturating_add(Duration::from_millis(2)), last);
+        assert_eq!(Timestamp::EPOCH.saturating_add(Duration::MAX), last);
     }
 
     #[test]
@@ -142,7 +139,7 @@ mod tests {
         #[test]
         fn adding_then_measuring_returns_the_duration(start in 0u64..1 << 62, ms in 0u64..1 << 62) {
             let t = Timestamp::from_millis(start);
-            let later = t.checked_add(Duration::from_millis(ms)).unwrap();
+            let later = t.saturating_add(Duration::from_millis(ms));
             prop_assert!(later >= t);
             prop_assert_eq!(later.saturating_since(t), Duration::from_millis(ms));
             prop_assert_eq!(later.as_millis(), start + ms);

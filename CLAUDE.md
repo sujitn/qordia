@@ -1,10 +1,10 @@
 # Qordia
 
-An open-source desktop interop platform built on Tauri 2. It runs many web apps in native windows. It shares context and intents between them through FDC3 2.2. Developers extend it with modules written in TypeScript, Rust, or any language via a local bridge.
+An open-source desktop interop platform built on Tauri 2. It runs many web apps in native windows. It shares context and intents between them through FDC3 3.0. Developers extend it with modules written in TypeScript, Rust, or any language via a local bridge.
 
 ## Product principles
 - Developer experience comes first. A web developer gets two linked apps running within 5 minutes of `npx create-qordia`.
-- Follow standards before adding our own APIs. `window.fdc3` is pure FDC3 2.2, and existing FDC3 apps must run unchanged. Our extras live in `@qordia/platform`.
+- Follow standards before adding our own APIs. `window.fdc3` is pure FDC3 3.0. FDC3 3.0 apps, and FDC3 2.x apps that use no APIs removed in 3.0, run unchanged. There is no 2.2 agent or facade unless milestone E10 is done. Our extras live in `@qordia/platform`.
 - Keep the kernel small. Everything beyond the kernel is a module on the public module API, including our own dock, notifications and launcher.
 - Secure by default. Each app gets only the permissions its manifest declares. Refresh tokens never reach a webview.
 - Windows is the first-class target, macOS second, Linux later.
@@ -74,15 +74,15 @@ Extension tiers (no tier requires recompiling the runtime):
 
 Other:
 - `modules/*`: first-party web modules (dock, notification-center, launcher, intent-resolver, inspector). They use only public packages.
-- `schemas/`: JSON Schemas for the manifest, module manifest, workspace snapshot and IPC messages. These are the single source of truth.
+- `schemas/`: JSON Schemas for the manifest, module manifest, workspace snapshot and IPC messages. These are the single source of truth. FDC3 message schemas are vendored from `@finos/fdc3-schema` 3.0 into `schemas/ipc/fdc3/` and never hand-written; Qordia's own messages live in `schemas/ipc/qordia/`.
 - `examples/*`: sample apps (blotter, chart, news) used by the tests and templates.
 
 ## Tech choices
 - Rust stable, edition 2021 or newer, Tauri 2.x (pinned in Cargo.lock), serde, thiserror, tracing. tokio is used in adapters and the runtime only, never in domain crates.
 - Codegen: `typify` (or `schemars` round-trip) for Rust, `json-schema-to-typescript` for TS.
-- Auth: the `openidconnect` crate, `keyring`, and `tauri-plugin-deep-link`.
+- Auth: our own OpenID Connect client rules in `qordia-auth`, `jsonwebtoken`, `keyring-core`, and `tauri-plugin-deep-link` (ADR 0005).
 - Official Tauri plugins: single-instance, window-state, updater, notification, deep-link, global-shortcut.
-- TypeScript 5 strict, pnpm workspaces, tsup, Vite, Vitest, `@finos/fdc3` for types.
+- TypeScript 5 strict, pnpm workspaces, tsup, Vite, Vitest, `@finos/fdc3` and `@finos/fdc3-schema` 3.0.x (pinned) for types and schemas. Node.js 22 or later for every package and the CLI.
 - Quality tools: clippy (pedantic plus selected restriction lints), rustfmt, cargo-deny, cargo-machete, cargo-llvm-cov, cargo-fuzz, proptest, miri (core and domain crates), eslint (strict-type-checked), prettier, jscpd. Releases use Changesets.
 
 ## Commands
@@ -91,10 +91,10 @@ Other:
 - `cargo xtask check`: run every quality gate (fmt, clippy, deny, machete, deps-direction, jscpd, tests, coverage thresholds)
 - `cargo xtask codegen`: regenerate Rust and TS types from `schemas/`
 - `pnpm test`: run Vitest; `cargo test --workspace` runs the Rust tests
-- `pnpm conformance`: run the FDC3 conformance suite against the shell
+- `pnpm conformance`: run the FDC3 3.0 conformance suite against the shell (and over the bridge once M7 is done)
 
 ## Working rules
-- Work milestone by milestone from docs/BUILD_PLAN.md. Finish its acceptance checks and quality gates before moving on.
+- Work milestone by milestone from docs/BUILD_PLAN.md, in the execution order at the top of its Part C. It mixes the original milestones (M0 to M9) and the enterprise milestones (E1 to E12). Finish each one's acceptance checks and quality gates before moving on.
 - Design first: show the ports (traits), schemas or .d.ts for approval before implementing.
 - Protect the zero-compile path: any feature an app developer uses must work with the prebuilt runtime and Node.js only. If a design needs a runtime rebuild for app developers, stop and write an ADR.
 - Before writing new code, search for an existing crate, port or helper that already does it. Extend it, never copy it.
@@ -104,3 +104,17 @@ Other:
 - Never commit secrets, tokens, certificates or real tenant IDs. Use `.env.example`.
 - Do not use OpenFin, Here, io.Connect or Finsemble names or copy their APIs verbatim.
 - Prefer small PR-sized commits with clear messages.
+
+## Enterprise milestones
+- Run an E milestone only when the milestones listed under "Needs" in its heading are done.
+- Before designing an M milestone, check whether an E milestone plans the same area differently, and say so in the design step.
+- Once an E milestone is done, its acceptance checks stay part of the definition of done for every later milestone.
+- Machine policy beats the manifest once E2 is done. Any new setting is checked against policy before use.
+- E milestones add new crates (`qordia-policy`, `qordia-audit`, `qordia-theme`) and packages. Add each one to the Architecture section above when its milestone is done.
+
+## FDC3 3.0 in later milestones
+- All FDC3 wire mapping goes through the one shared codec, for every transport.
+- M5: workspace snapshots store channel contexts with their FDC3 `ContextMetadata`, and restore respects cleared contexts.
+- M6: the intent-resolver module follows the FDC3 3.0 `newInstance` and intent listener conflict rules. Notification actions raise intents with metadata.
+- M7: the bridge speaks FDC3 3.0 DACP through the shared codec, the FDC3 3.0 conformance suite also runs over the bridge, and `@qordia/node` exposes the FDC3 3.0 API.
+- M8: templates and generated sample apps use only FDC3 3.0 APIs.

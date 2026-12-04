@@ -95,7 +95,7 @@ impl Desk {
 
     /// Lets `after` pass since [`NOW`], and returns what the agent sent.
     pub(crate) fn tick(&mut self, after: Duration) -> Vec<Sent> {
-        let now = NOW.checked_add(after).unwrap();
+        let now = NOW.saturating_add(after);
         sent(&self.agent.handle(now, &self.ids, Input::Tick).unwrap())
     }
 
