@@ -18,14 +18,11 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
-  build:
-    name: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [avrea-windows-latest-2-vcpu, avrea-macos-latest-8-vcpu]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+  # Quick, and the same on every OS. The slower jobs start once it passes.
+  typescript:
+    name: TypeScript
+    runs-on: avrea-ubuntu-latest-2-vcpu
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
 
@@ -41,11 +38,55 @@ jobs:
       - name: Install Rust
         run: rustup toolchain install
 
-      # The `miri` gate's pinned nightly; keep in step with crates/xtask/src/miri.rs.
-      - name: Install Miri
-        run: rustup toolchain install nightly-2026-10-03 --profile minimal --component miri,rust-src
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+
+      - name: Install JS dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Lint type-checks @qordia/testing against the agent's generated bindings.
+      - name: Build the agent for @qordia/testing
+        run: pnpm --filter @qordia/testing run build:agent
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Test
+        run: pnpm test
+
+      - name: API reference
+        run: pnpm reference
+
+  build:
+    name: ${{ matrix.os }}
+    needs: typescript
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [avrea-windows-latest-2-vcpu, avrea-macos-latest-8-vcpu]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install Rust
+        run: rustup toolchain install
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
 
       - uses: taiki-e/install-action@v2
         with:
@@ -55,20 +96,10 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Quality gates
-        run: cargo xtask check
-
-      # Lint type-checks @qordia/testing against the agent's generated bindings.
-      - name: Build the agent for @qordia/testing
-        run: pnpm --filter @qordia/testing run build:agent
-
-      - name: Lint (TypeScript)
-        run: pnpm lint
+        run: cargo xtask check --except miri
 
       - name: Test (TypeScript)
         run: pnpm test
-
-      - name: API reference
-        run: pnpm reference
 
       # Installers (MSI, NSIS, DMG) arrive with distribution in M9.
       - name: Build the shell
@@ -92,10 +123,29 @@ jobs:
             target/debug/qordia-shell.exe
           if-no-files-found: error
 
+  # Slow, and only for crates that do not depend on the OS, so it runs on one.
+  miri:
+    needs: typescript
+    runs-on: avrea-ubuntu-latest-2-vcpu
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        run: rustup toolchain install
+
+      # Keep in step with crates/xtask/src/miri.rs.
+      - name: Install Miri
+        run: rustup toolchain install nightly-2026-10-03 --profile minimal --component miri,rust-src
+
+      - name: Miri
+        run: cargo xtask check miri
+
   # A smoke run of each fuzz target (docs/adr/0002). Linux, because libFuzzer on Windows needs
   # the MSVC ASan runtime on PATH; the parsers are pure, so the OS does not matter.
   fuzz:
     name: fuzz (${{ matrix.target }})
+    needs: typescript
     runs-on: avrea-ubuntu-latest-2-vcpu
     timeout-minutes: 20
     strategy:

@@ -1,6 +1,6 @@
 //! Repo automation for Qordia.
 //!
-//! - `cargo xtask check [STEP...]` runs every quality gate (see `check.rs`).
+//! - `cargo xtask check [--except] [STEP...]` runs every quality gate (see `check.rs`).
 //! - `cargo xtask codegen` regenerates Rust and TypeScript types from `schemas/`.
 //!
 //! Output goes to stderr, like cargo's own status lines.
@@ -24,9 +24,10 @@ use std::process::ExitCode;
 const USAGE: &str = "usage: cargo xtask <command>
 
 commands:
-  check [STEP...]  run quality gates: fmt, hygiene, deps, codegen, clippy, machete, deny,
-                   jscpd, test, miri (all of them when no step is named)
-  codegen          regenerate Rust and TypeScript types from schemas/";
+  check [--except] [STEP...]
+           run quality gates: fmt, hygiene, deps, codegen, clippy, machete, deny, jscpd, test,
+           miri (all of them when no step is named, or all but those after --except)
+  codegen  regenerate Rust and TypeScript types from schemas/";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
