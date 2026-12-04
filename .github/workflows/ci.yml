@@ -141,6 +141,37 @@ jobs:
       - name: Miri
         run: cargo xtask check miri
 
+  # The state service: its store on a real database, and its image.
+  state-service:
+    name: State service
+    needs: typescript
+    runs-on: avrea-ubuntu-latest-2-vcpu
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Test on Postgres
+        run: cargo test -p qordia-adapter-postgres -- --include-ignored
+        env:
+          QORDIA_TEST_DATABASE: postgres://postgres:test@127.0.0.1/postgres
+
+      # Slow, as it compiles everything again.
+      - name: Build the image
+        if: github.event_name != 'pull_request'
+        run: docker build -f services/state-server/Dockerfile .
+
   # A smoke run of each fuzz target (docs/adr/0002). Linux, because libFuzzer on Windows needs
   # the MSVC ASan runtime on PATH; the parsers are pure, so the OS does not matter.
   fuzz:

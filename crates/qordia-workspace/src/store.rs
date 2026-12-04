@@ -1,6 +1,8 @@
 //! The `StateStore` port, and the documents it keeps.
 
-use qordia_core::{Classify, CoreError, ErrorCode, Limit, json_length};
+use core::error::Error;
+
+use qordia_core::{Classify, CoreError, ErrorCode, Limit, describe, json_length};
 use qordia_types::state_v1::StateDocument;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -139,6 +141,14 @@ pub enum StoreError {
     /// The store holds or sent something that is no document.
     #[error("the store has a malformed document: {0}")]
     Invalid(String),
+}
+
+impl StoreError {
+    /// The store cannot be reached, because of `error`.
+    #[must_use]
+    pub fn unavailable(error: &(dyn Error + 'static)) -> Self {
+        Self::Unavailable(describe(error))
+    }
 }
 
 impl Classify for StoreError {

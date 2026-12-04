@@ -6,7 +6,7 @@ use qordia_core::{Limit, Timestamp};
 use qordia_types::state_v1::StateDocument;
 use serde_json::Value;
 
-use crate::place::{Key, Kind, Owner, Place, SyncedKind};
+use crate::place::{Key, Kind, Place, SyncedKind};
 use crate::revision::{next_revision, schema_version};
 use crate::store::{Etag, Expected, StateStore, StoreError, Stored};
 use crate::sync::{check_queue, entries};
@@ -94,11 +94,7 @@ impl Documents {
         key: &Key,
         mut change: impl FnMut(Option<Stored>) -> Result<(), StoreError>,
     ) -> Result<(), StoreError> {
-        if place.owner == Owner::Team {
-            return Err(StoreError::Denied(
-                "the team's documents are read-only".to_owned(),
-            ));
-        }
+        place.check_writable()?;
         for _ in 0..TRIES {
             let old = self.store.read(place, key)?;
             if self.synced {

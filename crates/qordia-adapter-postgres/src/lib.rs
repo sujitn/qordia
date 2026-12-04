@@ -3,11 +3,8 @@
 //! Adapter crate: implements ports and holds no business rules.
 #![forbid(unsafe_code)]
 
-use std::error::Error;
-
 use native_tls::TlsConnector;
 use postgres_native_tls::MakeTlsConnector;
-use qordia_core::describe;
 use qordia_types::state_v1::StateDocument;
 use qordia_workspace::{Etag, Expected, Key, Page, Place, StateStore, StoreError, Stored, encode};
 use r2d2_postgres::PostgresConnectionManager;
@@ -15,15 +12,20 @@ use r2d2_postgres::r2d2::{Pool, PooledConnection};
 
 type Manager = PostgresConnectionManager<MakeTlsConnector>;
 
-/// Creates the table. Keys sort by their bytes, as the port asks.
-const TABLE: &str = r#"
+/// Creates the tables. Keys sort by their bytes, as the port asks. `service` has one row.
+const TABLES: &str = r#"
     CREATE TABLE IF NOT EXISTS documents (
         place text COLLATE "C" NOT NULL,
         key text COLLATE "C" NOT NULL,
         etag text NOT NULL,
         document text NOT NULL,
         PRIMARY KEY (place, key)
-    )"#;
+    );
+    CREATE TABLE IF NOT EXISTS service (
+        row boolean PRIMARY KEY DEFAULT true CHECK (row),
+        id text NOT NULL DEFAULT gen_random_uuid()
+    );
+    INSERT INTO service DEFAULT VALUES ON CONFLICT DO NOTHING"#;
 
 /// Documents in a Postgres database.
 #[derive(Clone)]
@@ -34,24 +36,35 @@ impl PostgresStore {
     ///
     /// # Errors
     ///
-    /// [`StoreError::Unavailable`] when the database cannot be reached, or the table not made.
+    /// [`StoreError::Unavailable`] when the database cannot be reached, or the tables not made.
     pub fn open(url: &str) -> Result<Self, StoreError> {
-        let config = url.parse().map_err(|error| unavailable(&error))?;
-        let tls = TlsConnector::new().map_err(|error| unavailable(&error))?;
+        let config = url
+            .parse()
+            .map_err(|error| StoreError::unavailable(&error))?;
+        let tls = TlsConnector::new().map_err(|error| StoreError::unavailable(&error))?;
         let manager = Manager::new(config, MakeTlsConnector::new(tls));
-        let store = Self(Pool::new(manager).map_err(|error| unavailable(&error))?);
-        let made = store.connection()?.batch_execute(TABLE);
-        made.map_err(|error| unavailable(&error))?;
+        let store = Self(Pool::new(manager).map_err(|error| StoreError::unavailable(&error))?);
+        let made = store.connection()?.batch_execute(TABLES);
+        made.map_err(|error| StoreError::unavailable(&error))?;
         Ok(store)
     }
 
-    fn connection(&self) -> Result<PooledConnection<Manager>, StoreError> {
-        self.0.get().map_err(|error| unavailable(&error))
+    /// Names the documents in the database. Whoever restores a backup of it deletes the row of
+    /// `service`, so that they get a new name.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Unavailable`] when the database cannot be reached.
+    pub fn id(&self) -> Result<String, StoreError> {
+        let row = self.connection()?.query_one("SELECT id FROM service", &[]);
+        Ok(row.map_err(|error| StoreError::unavailable(&error))?.get(0))
     }
-}
 
-fn unavailable(error: &(dyn Error + 'static)) -> StoreError {
-    StoreError::Unavailable(describe(error))
+    fn connection(&self) -> Result<PooledConnection<Manager>, StoreError> {
+        self.0
+            .get()
+            .map_err(|error| StoreError::unavailable(&error))
+    }
 }
 
 impl StateStore for PostgresStore {
@@ -77,7 +90,7 @@ impl StateStore for PostgresStore {
                 connection.query_opt(REPLACE, &[&place, &key.as_str(), &document, etag])
             }
         };
-        let row = row.map_err(|error| unavailable(&error))?;
+        let row = row.map_err(|error| StoreError::unavailable(&error))?;
         let etag = row.map(|row| Etag(row.get(0)));
         etag.ok_or(StoreError::Stale)
     }
@@ -87,7 +100,7 @@ impl StateStore for PostgresStore {
         let row = self
             .connection()?
             .query_opt(SQL, &[&place.to_string(), &key.as_str()])
-            .map_err(|error| unavailable(&error))?;
+            .map_err(|error| StoreError::unavailable(&error))?;
         row.map(|row| Stored::read(Etag(row.get(0)), row.get::<_, &str>(1).as_bytes()))
             .transpose()
     }
@@ -97,7 +110,7 @@ impl StateStore for PostgresStore {
         let removed = self
             .connection()?
             .execute(SQL, &[&place.to_string(), &key.as_str(), &expected.0])
-            .map_err(|error| unavailable(&error))?;
+            .map_err(|error| StoreError::unavailable(&error))?;
         if removed == 0 {
             return Err(StoreError::Stale);
         }
@@ -111,7 +124,7 @@ impl StateStore for PostgresStore {
         let rows = self
             .connection()?
             .query(SQL, &[&place.to_string(), &after, &Page::rows()])
-            .map_err(|error| unavailable(&error))?;
+            .map_err(|error| StoreError::unavailable(&error))?;
         let entries = rows
             .iter()
             .map(|row| Ok((Key::stored(row.get(0))?, Etag(row.get(1)))));
@@ -138,6 +151,8 @@ mod tests {
             .batch_execute("DELETE FROM documents WHERE place LIKE 'test/%'")
             .unwrap();
         check_store(&store, &PlatformId::parse("test").unwrap()).unwrap();
+        let again = PostgresStore::open(&url).unwrap();
+        assert_eq!(store.id().unwrap(), again.id().unwrap());
     }
 
     #[test]

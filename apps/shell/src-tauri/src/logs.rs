@@ -2,7 +2,7 @@
 
 use std::io::{self, Write};
 
-use qordia_core::redact;
+use qordia_core::Clean;
 use tracing::Subscriber;
 use tracing_subscriber::EnvFilter;
 
@@ -24,22 +24,6 @@ fn log<W: Write + 'static>(
         .with_env_filter(filter)
         .with_writer(clean)
         .finish()
-}
-
-/// Writes lines without the secrets in them.
-struct Clean<W>(W);
-
-impl<W: Write> Write for Clean<W> {
-    /// The subscriber writes each line at once, so no secret is split.
-    fn write(&mut self, line: &[u8]) -> io::Result<usize> {
-        let clean = redact(&String::from_utf8_lossy(line));
-        self.0.write_all(clean.as_bytes())?;
-        Ok(line.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        self.0.flush()
-    }
 }
 
 #[cfg(test)]

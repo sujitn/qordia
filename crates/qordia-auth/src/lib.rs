@@ -21,11 +21,11 @@ mod tokens;
 
 pub use attempt::{Attempt, Secrets, desk_of};
 pub use broker::{Action, Broker, Input};
-pub use claims::Claims;
+pub use claims::{Bearer, Claims};
 pub use error::AuthError;
 pub use ports::{
     Browser, BrowserError, Entropy, ExchangeId, IdpAnswer, IdpClient, IdpError, IdpRequest,
-    NoEntropy, Presence, Report, SecretStore, StoreError,
+    NoEntropy, Presence, Report, SecretStore, StoreError, TokenError,
 };
 pub use provider::Provider;
 pub use scopes::{AppScopes, check_scopes};

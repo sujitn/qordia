@@ -118,6 +118,33 @@ impl Place {
         }
     }
 
+    /// The place of `user` with this scope and kind in the protocol: the inverse of
+    /// [`Self::synced`].
+    #[must_use]
+    pub fn at(desk: PlatformId, user: UserKey, scope: &str, kind: &str) -> Option<Self> {
+        let owner = match scope {
+            "user" => Owner::User(user),
+            "team" => Owner::Team,
+            _ => return None,
+        };
+        let kind = SyncedKind::ALL.into_iter().find(|it| it.name() == kind)?;
+        let kind = Kind::Synced(kind);
+        Some(Self { desk, owner, kind })
+    }
+
+    /// Checks that users may change what is in this place.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Denied`] for the team's.
+    pub fn check_writable(&self) -> Result<(), StoreError> {
+        if self.owner == Owner::Team {
+            let why = "the team's documents are read-only";
+            return Err(StoreError::Denied(why.to_owned()));
+        }
+        Ok(())
+    }
+
     /// Where the marks for this place are, if it syncs.
     pub(crate) fn marks(&self) -> Option<Self> {
         let (_, kind) = self.synced()?;
@@ -263,6 +290,24 @@ mod tests {
         ] {
             assert_eq!(place("trading", owner, kind).synced(), None);
         }
+    }
+
+    #[test]
+    fn a_place_is_where_its_scope_and_kind_say() {
+        let alice = UserKey::of("https://login.example", "alice");
+        let at = |scope, kind| {
+            let desk = PlatformId::parse("trading").unwrap();
+            Place::at(desk, alice.clone(), scope, kind)
+        };
+        for kind in SyncedKind::ALL {
+            for owner in [Owner::User(alice.clone()), Owner::Team] {
+                let place = place("trading", owner, Kind::Synced(kind));
+                let (scope, kind) = place.synced().unwrap();
+                assert_eq!(at(scope, kind.name()), Some(place));
+            }
+        }
+        assert_eq!(at("machine", "state"), None);
+        assert_eq!(at("user", "sensitive"), None);
     }
 
     #[test]

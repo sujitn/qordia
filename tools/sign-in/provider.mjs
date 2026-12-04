@@ -5,6 +5,8 @@ import { pathToFileURL } from 'node:url';
 import { Provider } from 'oidc-provider';
 
 const PORT = 47801;
+/** Names the state service. */
+const STATE = 'urn:qordia:state';
 
 /**
  * A provider for desks with the client id `desk`, to listen at `issuer`.
@@ -25,7 +27,23 @@ export function createProvider(issuer, knows = () => true) {
     scopes: ['openid', 'offline_access', 'profile', 'trades.read', 'prices.read'],
     claims: { profile: ['name'] },
     rotateRefreshToken: true,
-    features: { revocation: { enabled: true } },
+    features: {
+      revocation: { enabled: true },
+      resourceIndicators: {
+        enabled: true,
+        // A sign-in is for both. A token with the scope `state` is for the state service, and others
+        // are for no one in particular.
+        defaultResource: (context, _client, oneOf) => {
+          const state = context.oidc.requestParamScopes.has('state');
+          return oneOf ? (state ? STATE : undefined) : [STATE, 'urn:qordia:apps'];
+        },
+        getResourceServerInfo: () => ({
+          scope: 'state',
+          audience: 'state',
+          accessTokenFormat: 'jwt',
+        }),
+      },
+    },
     findAccount: (_context, id) => {
       const claims = { sub: id, name: `Test user ${id}` };
       return knows(id) ? { accountId: id, claims: () => claims } : undefined;

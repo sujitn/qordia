@@ -11,7 +11,6 @@ publish.workspace = true
 [dependencies]
 native-tls = { workspace = true }
 postgres-native-tls = { workspace = true }
-qordia-core = { workspace = true }
 qordia-types = { workspace = true }
 qordia-workspace = { workspace = true }
 r2d2_postgres = { workspace = true }

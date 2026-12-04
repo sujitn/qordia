@@ -3,13 +3,12 @@
 //! Adapter crate: implements ports and holds no business rules.
 #![forbid(unsafe_code)]
 
-use std::error::Error;
 use std::fs;
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use qordia_core::{describe, lock};
+use qordia_core::lock;
 use qordia_types::state_v1::StateDocument;
 use qordia_workspace::{Etag, Expected, Key, Page, Place, StateStore, StoreError, Stored, encode};
 use rusqlite::{Connection, ErrorCode, OptionalExtension, Row, params};
@@ -40,19 +39,19 @@ impl SqliteStore {
     /// [`StoreError::Unavailable`] when the file cannot be opened or made.
     pub fn open(path: &Path) -> Result<Self, StoreError> {
         if let Some(folder) = path.parent() {
-            fs::create_dir_all(folder).map_err(|error| unavailable(&error))?;
+            fs::create_dir_all(folder).map_err(|error| StoreError::unavailable(&error))?;
         }
         let connection = match connect(path) {
             Err(error) if is_damaged(&error) => {
                 let aside = path.with_extension("damaged");
                 tracing::warn!(%error, ?aside, "the saved state is damaged, and is set aside");
-                fs::rename(path, aside).map_err(|error| unavailable(&error))?;
+                fs::rename(path, aside).map_err(|error| StoreError::unavailable(&error))?;
                 connect(path)
             }
             opened => opened,
         };
         Ok(Self(Mutex::new(
-            connection.map_err(|error| unavailable(&error))?,
+            connection.map_err(|error| StoreError::unavailable(&error))?,
         )))
     }
 }
@@ -74,10 +73,6 @@ fn is_damaged(error: &rusqlite::Error) -> bool {
     )
 }
 
-fn unavailable(error: &(dyn Error + 'static)) -> StoreError {
-    StoreError::Unavailable(describe(error))
-}
-
 fn etag(row: &Row<'_>) -> rusqlite::Result<Etag> {
     row.get(0).map(Etag)
 }
@@ -90,7 +85,7 @@ impl StateStore for SqliteStore {
                 Ok((etag(row)?, row.get::<_, String>(1)?))
             })
             .optional()
-            .map_err(|error| unavailable(&error))?;
+            .map_err(|error| StoreError::unavailable(&error))?;
         let stored = row.map(|(etag, document)| Stored::read(etag, document.as_bytes()));
         stored.transpose()
     }
@@ -121,7 +116,9 @@ impl StateStore for SqliteStore {
                 connection.query_row(REPLACE, row, etag)
             }
         };
-        let written = written.optional().map_err(|error| unavailable(&error))?;
+        let written = written
+            .optional()
+            .map_err(|error| StoreError::unavailable(&error))?;
         written.ok_or(StoreError::Stale)
     }
 
@@ -130,7 +127,7 @@ impl StateStore for SqliteStore {
         let row = params![place.to_string(), key.as_str(), expected.0];
         let removed = lock(&self.0)
             .execute(SQL, row)
-            .map_err(|error| unavailable(&error))?;
+            .map_err(|error| StoreError::unavailable(&error))?;
         if removed == 0 {
             Err(StoreError::Stale)
         } else {
@@ -145,14 +142,14 @@ impl StateStore for SqliteStore {
         let connection = lock(&self.0);
         let mut select = connection
             .prepare_cached(SQL)
-            .map_err(|error| unavailable(&error))?;
+            .map_err(|error| StoreError::unavailable(&error))?;
         let rows = select
             .query_map(params![place.to_string(), after, Page::rows()], |row| {
                 Ok((etag(row)?, row.get::<_, String>(1)?))
             })
-            .map_err(|error| unavailable(&error))?;
+            .map_err(|error| StoreError::unavailable(&error))?;
         let entries = rows.map(|row| {
-            let (etag, key) = row.map_err(|error| unavailable(&error))?;
+            let (etag, key) = row.map_err(|error| StoreError::unavailable(&error))?;
             Ok((Key::stored(&key)?, etag))
         });
         Ok(Page::cut(entries.collect::<Result<_, StoreError>>()?))

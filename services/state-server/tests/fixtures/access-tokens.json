@@ -1,0 +1,35 @@
+{
+  "keys": {
+    "keys": [
+      {
+        "kty": "EC",
+        "x": "D3gXk2h3TRBD2lBS95J1BdwXSWvX6QG7Xb73D1I16pc",
+        "y": "CMoN86mErVx898xNVNXj_hIru2VLO1QaO9T2nleQFqk",
+        "crv": "P-256",
+        "kid": "ec"
+      }
+    ]
+  },
+  "tokens": {
+    "alice": [
+      "eyJhbGciOiJFUzI1NiIsImtpZCI6ImVjIiwidHlwIjoiYXQrand0In0",
+      "eyJpc3MiOiJodHRwczovL2xvZ2luLmFjbWUuZXhhbXBsZSIsImF1ZCI6InN0YXRlIiwiaWF0IjoxNzk2Mzg1NjAwLCJleHAiOjE3OTYzODkyMDAsInN1YiI6ImFsaWNlIn0",
+      "Rjnzxw1NAhiC46yeSUoio38sGG7OKpWeynCjGiAqH45DXkDP3yImPM7qeW3mkxqKhiQ1BrNvR8PfECHAVfeVSA"
+    ],
+    "bob": [
+      "eyJhbGciOiJFUzI1NiIsImtpZCI6ImVjIiwidHlwIjoiYXQrand0In0",
+      "eyJpc3MiOiJodHRwczovL2xvZ2luLmFjbWUuZXhhbXBsZSIsImF1ZCI6InN0YXRlIiwiaWF0IjoxNzk2Mzg1NjAwLCJleHAiOjE3OTYzODkyMDAsInN1YiI6ImJvYiJ9",
+      "Ql8WWnXRvJiaGqppuRAb_M28Srq-2qDEj0OMMYuCRPJpq08ffZFgfbqIGCuA59xDBngNzV_MWvLXk1zUcwoSfQ"
+    ],
+    "other audience": [
+      "eyJhbGciOiJFUzI1NiIsImtpZCI6ImVjIiwidHlwIjoiYXQrand0In0",
+      "eyJpc3MiOiJodHRwczovL2xvZ2luLmFjbWUuZXhhbXBsZSIsImF1ZCI6ImRlc2siLCJpYXQiOjE3OTYzODU2MDAsImV4cCI6MTc5NjM4OTIwMCwic3ViIjoiYWxpY2UifQ",
+      "SNWzBWy2_H4lz-NZLNisWz1duoPv7w-9OOcwtyFwdr_g-QFND-Wdgr1v3f8mzhVd5-hDspb3AfbR83kqzBYIqw"
+    ],
+    "other issuer": [
+      "eyJhbGciOiJFUzI1NiIsImtpZCI6ImVjIiwidHlwIjoiYXQrand0In0",
+      "eyJpc3MiOiJodHRwczovL2xvZ2luLm90aGVyLmV4YW1wbGUiLCJhdWQiOiJzdGF0ZSIsImlhdCI6MTc5NjM4NTYwMCwiZXhwIjoxNzk2Mzg5MjAwLCJzdWIiOiJhbGljZSJ9",
+      "UrVdiaZaTOerbAbpjzvv7mdEZUVIHleV9ObOZz9eWcSnWnFcTB7bFPVH6DKrSRztDcZzUoVnLE92dQkJihbCkA"
+    ]
+  }
+}

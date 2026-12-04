@@ -1,16 +1,20 @@
-//! The signature of an ID token. `qordia-auth` checks what it says.
+//! The signature of a token. `qordia-auth` checks what it says.
 
 use jsonwebtoken::jwk::JwkSet;
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header};
-use qordia_auth::{Claims, IdpError};
+use qordia_auth::{Claims, TokenError};
 
 /// The algorithms a provider may sign with. All use a key pair, so nobody can sign with what the
 /// provider publishes.
 const ALLOWED: [Algorithm; 3] = [Algorithm::RS256, Algorithm::PS256, Algorithm::ES256];
 
 /// The claims of `token`, if one of the provider's `keys`, a JWKS document, signed it.
-pub(crate) fn verify(token: &str, keys: &[u8]) -> Result<Claims, IdpError> {
-    let invalid = |why: String| IdpError::Invalid(format!("the ID token cannot be trusted: {why}"));
+///
+/// # Errors
+///
+/// [`TokenError`] for any other token.
+pub fn verify(token: &str, keys: &[u8]) -> Result<Claims, TokenError> {
+    let invalid = |why: String| TokenError(format!("the token cannot be trusted: {why}"));
     let header = decode_header(token).map_err(|error| invalid(error.to_string()))?;
     if !ALLOWED.contains(&header.alg) {
         return Err(invalid(format!("it is signed with {:?}", header.alg)));
