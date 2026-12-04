@@ -28,13 +28,13 @@ const PUBLISHED = 'https://fdc3.finos.org/toolbox/fdc3-conformance/';
 
 /** Fetches the suite at the pinned commit, installs its dependencies once, and builds it. */
 export function buildSuite() {
-  if (!existsSync(`${CHECKOUT}/.git`)) {
+  if (head() !== FDC3_COMMIT) {
+    // Always, as CI's cache keeps the folders of `target` without their files. In an empty `.git`,
+    // git would take the repository around it, which is ours, and check FDC3 out over it.
     run('git', ['init', '--quiet', CHECKOUT], '.');
     // The suite's tsconfig extends the repository's root one.
     const paths = ['/toolbox/fdc3-conformance/', '/tsconfig.root.json'];
     run('git', ['sparse-checkout', 'set', '--no-cone', ...paths], CHECKOUT);
-  }
-  if (head() !== FDC3_COMMIT) {
     const fetch = ['fetch', '--quiet', '--depth=1', '--filter=blob:none', FDC3_REPO, FDC3_COMMIT];
     run('git', fetch, CHECKOUT);
     run('git', ['checkout', '--quiet', '--force', 'FETCH_HEAD'], CHECKOUT);
@@ -50,7 +50,8 @@ export function buildSuite() {
 /** @returns {string} */
 function head() {
   try {
-    return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: CHECKOUT, encoding: 'utf8' }).trim();
+    const args = ['--git-dir=.git', 'rev-parse', 'HEAD'];
+    return execFileSync('git', args, { cwd: CHECKOUT, encoding: 'utf8' }).trim();
   } catch {
     return '';
   }
