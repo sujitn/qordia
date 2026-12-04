@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [avrea-windows-latest-2-vcpu, avrea-macos-latest-8-vcpu]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -96,7 +96,7 @@ jobs:
   # the MSVC ASan runtime on PATH; the parsers are pure, so the OS does not matter.
   fuzz:
     name: fuzz (${{ matrix.target }})
-    runs-on: ubuntu-latest
+    runs-on: avrea-ubuntu-latest-2-vcpu
     timeout-minutes: 20
     strategy:
       matrix:
