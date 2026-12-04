@@ -1,6 +1,6 @@
 //! `codegen`: JSON Schemas in `schemas/` become Rust types in `qordia-types` (typify) and
 //! TypeScript types in `@qordia/protocol` (json-schema-to-typescript). The FDC3 message
-//! schemas in `schemas/fdc3/` become one Rust module (see `dacp`); TypeScript gets the same
+//! schemas in `schemas/ipc/fdc3/` become one Rust module (see `dacp`); TypeScript gets the same
 //! types from `@finos/fdc3-schema`. It also bundles the `window.fdc3` preload from
 //! `@qordia/sdk-fdc3` into the Tauri adapter, so building the runtime needs no Node. The output is
 //! committed; `cargo xtask check codegen` fails when it no longer matches its sources, or when the
@@ -147,7 +147,7 @@ fn node(root: &Path, args: &[&str]) -> Result<String> {
     Ok(process::capture("node", args, root)?.replace("\r\n", "\n"))
 }
 
-/// `schemas/ipc/open.v1.json` becomes `ipc_open_v1`.
+/// `schemas/ipc/qordia/open.v1.json` becomes `ipc_qordia_open_v1`.
 fn module_name(schema: &str) -> String {
     let stem = schema.strip_prefix("schemas/").unwrap_or(schema);
     let stem = stem.strip_suffix(".json").unwrap_or(stem);
@@ -252,10 +252,13 @@ let x = \"y (e.g. z etc.)\";
     fn module_names_follow_the_schema_path() {
         assert_eq!(module_name("schemas/error.v1.json"), "error_v1");
         assert_eq!(
-            module_name("schemas/ipc/open-app.v1.json"),
-            "ipc_open_app_v1"
+            module_name("schemas/ipc/qordia/open-app.v1.json"),
+            "ipc_qordia_open_app_v1"
         );
-        assert_eq!(ts_file_stem("ipc_open_app_v1"), "ipc-open-app-v1");
+        assert_eq!(
+            ts_file_stem("ipc_qordia_open_app_v1"),
+            "ipc-qordia-open-app-v1"
+        );
     }
 
     #[test]

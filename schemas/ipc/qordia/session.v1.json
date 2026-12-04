@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://qordia.dev/schemas/ipc/session.v1.json",
+  "$id": "https://qordia.dev/schemas/ipc/qordia/session.v1.json",
   "title": "SessionEvent",
   "description": "The user's session on the desk changed.",
   "type": "object",

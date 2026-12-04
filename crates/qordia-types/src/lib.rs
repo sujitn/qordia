@@ -7,8 +7,8 @@
 pub mod generated;
 
 pub use generated::error_v1::{ErrorCode, PlatformError};
-pub use generated::fdc3_2_2 as fdc3;
-pub use generated::ipc_session_v1 as session_v1;
-pub use generated::ipc_user_v1::User;
-pub use generated::ipc_windows_v1 as windows_v1;
+pub use generated::fdc3;
+pub use generated::ipc_qordia_session_v1 as session_v1;
+pub use generated::ipc_qordia_user_v1::User;
+pub use generated::ipc_qordia_windows_v1 as windows_v1;
 pub use generated::platform_manifest_v1 as manifest_v1;

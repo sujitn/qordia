@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://qordia.dev/schemas/ipc/windows.v1.json",
+  "$id": "https://qordia.dev/schemas/ipc/qordia/windows.v1.json",
   "title": "WindowEvent",
   "description": "Something that happened to an app window, with the window as it is now (or was, once closed).",
   "type": "object",

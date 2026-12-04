@@ -1,14 +1,14 @@
-//! The FDC3 2.2 message schemas in `schemas/fdc3/2.2/`, copied verbatim from FINOS, as one
-//! schema typify can read. Every file's definitions move into one `definitions` map. Each
+//! The FDC3 message schemas in `schemas/ipc/fdc3/`, copied verbatim from FINOS, as one schema
+//! typify can read. Every file's definitions move into one `definitions` map. Each
 //! message becomes one object made from its base and its own fields, inside the union of its
 //! base: `AppRequest`, `AgentResponse` or `AgentEvent`. The unions are tagged by `type`, so a
 //! message is read by its tag, not by trying every variant. Contexts become
 //! `serde_json::Value`, so the agent passes them on untouched.
 
+mod copies;
 mod refs;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
 use std::path::Path;
 
 use serde_json::{Map, Value, json};
@@ -16,23 +16,13 @@ use serde_json::{Map, Value, json};
 use crate::failure::{Context, Failure, Result};
 use crate::repo;
 
+pub(crate) use copies::drift;
+
 /// Where the copies live, repo-relative.
-pub(crate) const DIR: &str = "schemas/fdc3/2.2";
+pub(crate) const DIR: &str = "schemas/ipc/fdc3";
 
 /// The generated Rust module.
-pub(crate) const MODULE: &str = "fdc3_2_2";
-
-/// Where `pnpm install` puts the published files the copies must equal.
-const PUBLISHED: [(&str, &str); 2] = [
-    (
-        "api",
-        "packages/sdk-fdc3/node_modules/@finos/fdc3-schema/dist/schemas/api",
-    ),
-    (
-        "context",
-        "packages/sdk-fdc3/node_modules/@finos/fdc3-context/dist/schemas/context",
-    ),
-];
+pub(crate) const MODULE: &str = "fdc3";
 
 /// Each message base, and the union its messages form.
 const UNIONS: [(&str, &str); 3] = [
@@ -92,29 +82,6 @@ pub(crate) fn bundle(root: &Path, files: &[String]) -> Result<Value> {
     ]));
     refs::rewrite(&mut schema)?;
     Ok(schema)
-}
-
-/// Violations when a copy among `files` differs from the published file, or has none.
-pub(crate) fn drift(root: &Path, files: &[String]) -> Result<Vec<String>> {
-    let mut violations = Vec::new();
-    for (folder, published) in PUBLISHED {
-        let prefix = format!("{DIR}/{folder}/");
-        for (path, name) in files
-            .iter()
-            .filter_map(|f| Some((f, f.strip_prefix(&prefix)?)))
-        {
-            let copy = repo::read(root, path)?;
-            let original = format!("{published}/{name}");
-            match fs::read_to_string(root.join(&original)) {
-                Ok(text) if text == copy => {}
-                Ok(_) => violations.push(format!("{path} differs from {original}")),
-                Err(_) => violations.push(format!(
-                    "{path} has no published original {original}; run `pnpm install`"
-                )),
-            }
-        }
-    }
-    Ok(violations)
 }
 
 /// The message schemas among `files`, by file name.

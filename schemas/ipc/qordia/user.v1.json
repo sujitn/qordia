@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://qordia.dev/schemas/ipc/user.v1.json",
+  "$id": "https://qordia.dev/schemas/ipc/qordia/user.v1.json",
   "title": "User",
   "description": "The signed-in user, as far as the app's scopes cover.",
   "type": "object",
