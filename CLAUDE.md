@@ -46,6 +46,7 @@ Rust (`crates/`):
   - `qordia-adapter-tauri`: `WindowHost` and `Transport` over Tauri IPC
   - `qordia-adapter-sqlite`: `StateStore`
   - `qordia-adapter-http`: remote `StateStore` and `IdpClient`
+  - `qordia-adapter-postgres`: `StateStore` for the state service
   - `qordia-adapter-keyring`: `SecretStore`
   - `qordia-adapter-bridge`: `Transport` over a local authenticated WebSocket (FDC3 Desktop Agent Communication Protocol), used by `@qordia/node` and out-of-process extensions
 - `qordia-plugin-*`: thin Tauri plugins for features built into the official runtime (snapping, hotkeys, tray). Third parties do not need these; see "extension tiers" below.
