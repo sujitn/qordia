@@ -1,7 +1,7 @@
 // The second half of `pnpm test:state`: a layout saved on one computer opens on another, edits made
 // offline sync later, and sensitive state never leaves the computer. It uses the runtime the first
 // half built.
-import { deepEqual, equal, ok } from 'node:assert/strict';
+import { deepEqual, equal, match, ok } from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { call, closed, info, openApp, page, poll } from '../runtime/devtools.mjs';
@@ -81,6 +81,8 @@ async function atTheOffice(port) {
   const sent = service.requests.join('\n');
   ok(sent.includes('app%2F') && sent.includes('"dark"'), 'the record has what desks send');
   ok(!sent.includes(SECRET), 'a sensitive key left the computer');
+  const [, claims = ''] = /Bearer [\w-]+\.([\w-]+)/.exec(sent) ?? [];
+  match(Buffer.from(claims, 'base64url').toString(), /"aud":"state"/);
 }
 
 /** @param {string} value */

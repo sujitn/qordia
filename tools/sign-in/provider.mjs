@@ -31,12 +31,9 @@ export function createProvider(issuer, knows = () => true) {
       revocation: { enabled: true },
       resourceIndicators: {
         enabled: true,
-        // A sign-in is for both. A token with the scope `state` is for the state service, and others
-        // are for no one in particular.
-        defaultResource: (context, _client, oneOf) => {
-          const state = context.oidc.requestParamScopes.has('state');
-          return oneOf ? (state ? STATE : undefined) : [STATE, 'urn:qordia:apps'];
-        },
+        defaultResource: () => STATE,
+        // Only a token with the scope `state` is for the state service.
+        useGrantedResource: (context) => context.oidc.requestParamScopes.has('state'),
         getResourceServerInfo: () => ({
           scope: 'state',
           audience: 'state',
