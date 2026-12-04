@@ -7,6 +7,18 @@ import tseslint from 'typescript-eslint';
 
 import noRecursion from './tools/eslint-rules/no-recursion.js';
 
+/**
+ * What FDC3 3.0 removed, and what to use instead. TypeScript catches the calls it changed, such as
+ * `open('Chart')`.
+ */
+const REMOVED_FROM_FDC3 = {
+  getSystemChannels: 'getUserChannels()',
+  joinChannel: 'joinUserChannel()',
+  onAddContextListener: "addEventListener('addContextListener', …)",
+  onUnsubscribe: "addEventListener('unsubscribe', …)",
+  onDisconnect: "addEventListener('disconnect', …)",
+};
+
 export default defineConfig(
   {
     ignores: [
@@ -36,6 +48,13 @@ export default defineConfig(
       complexity: ['error', 10],
       'max-depth': ['error', 4],
       'qordia/no-recursion': 'error',
+      'no-restricted-properties': [
+        'error',
+        ...Object.entries(REMOVED_FROM_FDC3).map(([property, instead]) => ({
+          property,
+          message: `FDC3 3.0 removed it. Use ${instead}.`,
+        })),
+      ],
       'no-restricted-imports': [
         'error',
         {
@@ -49,6 +68,11 @@ export default defineConfig(
   {
     files: ['packages/protocol/**'],
     rules: { 'no-restricted-imports': 'off' },
+  },
+  {
+    // The example apps in plain JavaScript, as a page loads them.
+    files: ['examples/**/*.js'],
+    extends: [tseslint.configs.disableTypeChecked],
   },
   {
     files: ['*.{js,ts}', 'tools/**'],

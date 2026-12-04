@@ -8,11 +8,7 @@ import {
 } from '@finos/fdc3-agent-proxy';
 import { type ChannelSelector, type IntentResolver, LogLevel } from '@finos/fdc3-standard';
 
-/**
- * Picks the app or instance to handle an intent when the desktop agent leaves the choice to the
- * user, or nothing when the user cancels.
- */
-export type ChooseIntent = IntentResolver['chooseIntent'];
+import type { ChooseIntent } from '../core/install';
 
 /** How long a request may wait for its answer. */
 const EXCHANGE_TIMEOUT_MS = 10_000;

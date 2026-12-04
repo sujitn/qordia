@@ -40,6 +40,25 @@ describe('intents', () => {
 
     expect(resolution.source.appId).toBe('chart');
     expect(await resolution.getResult()).toEqual({ ...instrument('AAPL'), name: 'Apple' });
+    const { source, timestamp } = await resolution.getResultMetadata();
+    expect(source).toEqual(resolution.source);
+    expect(timestamp).toBeInstanceOf(Date);
+  });
+
+  it('may be raised at running windows only, and with no context', async () => {
+    const desk = await createDesk(manifest);
+    const { fdc3: blotter } = await desk.connect('blotter');
+    const raise = () => blotter.raiseIntent('ShowDesk', null, { appId: 'chart' }, false);
+    await expect(raise()).rejects.toThrow();
+
+    const { fdc3: chart } = await desk.connect('chart');
+    const handler = vi.fn();
+    await chart.addIntentListener('ShowDesk', handler);
+    await raise();
+
+    await vi.waitFor(() => {
+      expect(handler).toHaveBeenCalledWith({ type: 'fdc3.nothing' }, expect.anything());
+    });
   });
 });
 

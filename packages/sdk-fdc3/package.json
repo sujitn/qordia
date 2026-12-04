@@ -9,6 +9,9 @@
     "directory": "packages/sdk-fdc3"
   },
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
   "sideEffects": false,
   "exports": {
     ".": {

@@ -9,6 +9,9 @@
     "directory": "packages/module"
   },
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
   "sideEffects": false,
   "exports": {
     ".": {

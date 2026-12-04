@@ -2,6 +2,7 @@ import type { DesktopAgent } from '@finos/fdc3-standard';
 import type { Ipc } from '@qordia/protocol';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { createDesktopAgent } from '../api/v3';
 import { answer } from './agent.fixture';
 import { type Target, askUser, install } from './install';
 
@@ -69,7 +70,8 @@ function fakeRuntime(answers: Record<string, unknown> = {}) {
 function installed(loaded: Promise<unknown> = Promise.resolve()) {
   const runtime = fakeRuntime();
   const target = new FakeWindow();
-  const fdc3 = install(target, { appId: 'chart', instanceId: 'c1' }, runtime.ipc, loaded);
+  const chart = { appId: 'chart', instanceId: 'c1' };
+  const fdc3 = install(target, chart, runtime.ipc, loaded, createDesktopAgent);
   return { runtime, target, fdc3 };
 }
 

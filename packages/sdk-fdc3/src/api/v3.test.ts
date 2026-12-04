@@ -1,9 +1,9 @@
 import type { Context } from '@finos/fdc3-context';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createDesktopAgent } from './agent';
-import { answer } from './agent.fixture';
-import { QordiaMessaging } from './messaging';
+import { answer } from '../core/agent.fixture';
+import { QordiaMessaging } from '../core/messaging';
+import { createDesktopAgent } from './v3';
 
 const INSTRUMENT = { type: 'fdc3.instrument', id: { ticker: 'AAPL' } };
 
@@ -74,7 +74,7 @@ describe('delivery from the agent', () => {
   it('still flows when the timers were faked before the SDK loaded', async () => {
     vi.useFakeTimers();
     vi.resetModules();
-    const sdk = { ...(await import('./messaging')), ...(await import('./agent')) };
+    const sdk = { ...(await import('../core/messaging')), ...(await import('./v3')) };
     expect(await listenOnTrades(sdk)).toEqual([INSTRUMENT]);
   });
 });

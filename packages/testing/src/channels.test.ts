@@ -122,6 +122,50 @@ describe('app channels', () => {
     expect(await receiving.getCurrentContext('fdc3.contact')).toEqual(contact);
     expect(await receiving.getCurrentContext('fdc3.order')).toBeNull();
   });
+
+  it('says who sent each context and when, with what the sender added', async () => {
+    const { blotter, chart } = await twoApps();
+    const { appMetadata } = await blotter.getInfo();
+    const source = { appId: 'blotter', instanceId: appMetadata.instanceId };
+    const received = await chart.getOrCreateChannel('trades');
+    const handler = vi.fn();
+    await received.addContextListener(['fdc3.instrument', 'fdc3.contact'], handler);
+    const added = { traceId: 't1', custom: { desk: 'FX' } };
+    const sent = await blotter.getOrCreateChannel('trades');
+
+    // FDC3's types leave `source` to the agent, but an app may pass on metadata it was given.
+    await sent.broadcast(instrument('IBM'), { ...added, source: { appId: 'chart' } } as object);
+
+    const metadata = { ...added, source, timestamp: expect.any(Date) as Date };
+    await vi.waitFor(() => {
+      expect(handler).toHaveBeenCalledWith(instrument('IBM'), metadata);
+    });
+    const current = await received.getCurrentContextWithMetadata();
+    expect(current).toEqual({ context: instrument('IBM'), metadata });
+  });
+
+  it('can be cleared, which its listeners hear of', async () => {
+    const { blotter, chart } = await twoApps();
+    const trades = await blotter.getOrCreateChannel('trades');
+    const cleared = vi.fn();
+    await (await chart.getOrCreateChannel('trades')).addEventListener('contextCleared', cleared);
+    await (
+      await chart.getOrCreateChannel('news')
+    ).addEventListener('contextCleared', () => {
+      throw new Error('another channel');
+    });
+    await trades.broadcast(instrument('IBM'));
+
+    await trades.clearContext('fdc3.instrument');
+
+    expect(await trades.getCurrentContext()).toBeNull();
+    await vi.waitFor(() => {
+      expect(cleared).toHaveBeenCalledTimes(1);
+    });
+    expect(cleared.mock.calls[0]?.[0]).toMatchObject({
+      details: { channelId: 'trades', contextType: 'fdc3.instrument' },
+    });
+  });
 });
 
 describe('private channels', () => {

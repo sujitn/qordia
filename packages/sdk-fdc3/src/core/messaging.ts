@@ -38,6 +38,23 @@ function taskQueue(): (task: () => void) => void {
 export type Send = (json: string) => void | Promise<void>;
 
 /**
+ * The metadata of the context that `message` brings, if any. Apps get its time as a `Date`, which
+ * the message, being JSON, gives as text.
+ */
+function contextMetadata(message: AgentMessage): { timestamp: Date } | null | undefined {
+  switch (message.type) {
+    case 'broadcastEvent':
+    case 'intentEvent':
+    case 'getCurrentContextResponse':
+      return message.payload.metadata;
+    case 'raiseIntentResultResponse':
+      return message.payload.resultMetadata;
+    default:
+      return undefined;
+  }
+}
+
+/**
  * The FDC3 proxy's connection to the desktop agent over one transport. Messages go out one
  * after another in the order the app made its calls, and each message from the agent goes to
  * every listener that wants it.
@@ -93,6 +110,10 @@ export class QordiaMessaging extends AbstractMessaging {
 
   /** Delivers one message from the desktop agent, in a task of its own (see ADR 0003). */
   receive(message: AgentMessage): void {
+    const metadata = contextMetadata(message);
+    if (metadata) {
+      metadata.timestamp = new Date(metadata.timestamp);
+    }
     this.#later(() => {
       this.#dispatch(message);
     });

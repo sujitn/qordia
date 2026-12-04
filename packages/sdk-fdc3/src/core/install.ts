@@ -1,8 +1,25 @@
-import type { AppIdentifier, DesktopAgent, IntentResolutionChoice } from '@finos/fdc3-standard';
+import type { Messaging } from '@finos/fdc3-agent-proxy';
+import type {
+  AppIdentifier,
+  DesktopAgent,
+  IntentResolutionChoice,
+  IntentResolver,
+} from '@finos/fdc3-standard';
 import type { Ipc } from '@qordia/protocol';
 
-import { type ChooseIntent, createDesktopAgent } from './agent';
 import { type AgentMessage, QordiaMessaging } from './messaging';
+
+/**
+ * Picks the app or instance to handle an intent when the desktop agent leaves the choice to the
+ * user, or nothing when the user cancels.
+ */
+export type ChooseIntent = IntentResolver['chooseIntent'];
+
+/** Builds the `window.fdc3` of one version of FDC3 over `messaging`. */
+export type Api = (
+  messaging: Messaging,
+  chooseIntent: ChooseIntent,
+) => DesktopAgent & { connect(): Promise<void> };
 
 /** The window the desktop agent is installed in. */
 export interface Target extends EventTarget {
@@ -11,7 +28,7 @@ export interface Target extends EventTarget {
 }
 
 /**
- * Installs a standard `window.fdc3` in `target`, the window of the app instance `identity`:
+ * Installs `api` as `window.fdc3` in `target`, the window of the app instance `identity`:
  * sets it at once, joins the desktop agent once `loaded` settles, then fires `fdc3Ready`. Calls
  * made before it joins wait for it. `window.close()`, which does nothing in a Tauri webview,
  * closes the window.
@@ -23,6 +40,7 @@ export function install(
   identity: AppIdentifier,
   ipc: Ipc,
   loaded: Promise<unknown>,
+  api: Api,
 ): DesktopAgent {
   // The runtime sends nothing down the channel before `fdc3_connect` returns, which is after
   // this function has run.
@@ -33,7 +51,7 @@ export function install(
   const messaging = new QordiaMessaging(identity, (json) =>
     connected.then(() => ipc.invoke('fdc3_post', { message: json })),
   );
-  const fdc3 = createDesktopAgent(messaging, askUser(ipc));
+  const fdc3 = api(messaging, askUser(ipc));
   target.fdc3 = fdc3;
   target.close = () => {
     ipc.invoke('close_window').catch((error: unknown) => {
