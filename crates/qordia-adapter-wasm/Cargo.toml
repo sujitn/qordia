@@ -22,6 +22,7 @@ qordia-permissions = { workspace = true }
 qordia-runtime = { workspace = true }
 qordia-types = { workspace = true }
 qordia-windows = { workspace = true, features = ["fakes"] }
+qordia-workspace = { workspace = true, features = ["fakes"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 url = { workspace = true }

@@ -16,6 +16,7 @@ use std::thread;
 
 use qordia_adapter_http::{FETCH_TIMEOUT, HttpFetch, HttpIdp, SystemBrowser};
 use qordia_adapter_keyring::OsKeyring;
+use qordia_adapter_sqlite::SqliteStore;
 use qordia_adapter_tauri::{
     OsPresence, OsRandom, SystemClock, TauriWindowHost, confirm_link, grant, keep_running_in_tray,
     manage_pages, plugin, report_failure, serve_bundles, show_launcher, tray,
@@ -173,6 +174,8 @@ fn setup(
     let (reports, reported) = sync_channel(Limit::QueueDepth.max());
     let tasks = tauri::async_runtime::handle().inner().clone();
     let random = Arc::new(OsRandom::default());
+    // Not the roaming folder, as Windows copies that to the user's other computers.
+    let state = app.path().app_local_data_dir()?.join("state.db");
     let ports = Ports {
         host: Arc::new(TauriWindowHost::new(app.handle().clone())),
         ids: random.clone(),
@@ -184,6 +187,7 @@ fn setup(
         secrets: Arc::new(OsKeyring::new()?),
         presence: Arc::new(OsPresence),
         entropy: random,
+        state: Arc::new(SqliteStore::open(&state)?),
     };
     let runtime = Arc::new(Runtime::new(manifest, ports));
     grant(app, &runtime.access())?;

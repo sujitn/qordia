@@ -8,8 +8,8 @@ use serde_json::Value;
 
 use crate::place::{Kind, SyncedKind};
 
-/// The revision of a save at `now` on the machine `by`. It is newer than the one it `replaces`,
-/// even when this machine's clock is behind.
+/// The revision of a save at `now` by the desk `by`. It is newer than the one it `replaces`,
+/// even when this computer's clock is behind.
 pub(crate) fn next_revision(replaces: Option<&Revision>, now: Timestamp, by: &str) -> Revision {
     let now = i64::try_from(now.as_millis()).unwrap_or(i64::MAX);
     let after = replaces.map_or(i64::MIN, |replaced| replaced.at.saturating_add(1));

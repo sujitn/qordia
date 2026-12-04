@@ -147,7 +147,7 @@ fn images_resolve_to_urls_other_apps_can_load() {
 
 #[test]
 fn a_full_manifest_becomes_typed_apps_and_workspaces() {
-    const TOP: &str = r#", "workspaces": [{"id": "trading", "title": "Trading", "apps": [{"appId": "blotter"}, {"appId": "chart"}]}], "modules": [{"source": "@qordia/dock"}], "auth": {"issuer": "https://login.acme.example", "clientId": "desk"}, "state": {"url": "https://state.acme.example"}"#;
+    const TOP: &str = r#", "workspaces": [{"id": "trading", "title": "Trading", "apps": [{"appId": "blotter"}, {"appId": "chart"}]}], "modules": [{"source": "@qordia/dock"}], "auth": {"issuer": "https://login.acme.example", "clientId": "desk"}, "state": {"defaults": {"workspace": "Morning"}}"#;
     let extra = r#", "icon": "branding/icon.png", "startWorkspace": "trading""#;
     let text = manifest(&format!("{BLOTTER}, {CHART}"), extra, TOP);
     let parsed = parse(text.as_bytes(), &local()).unwrap();
@@ -171,6 +171,8 @@ fn a_full_manifest_becomes_typed_apps_and_workspaces() {
         ["blotter", "chart"]
     );
     assert_eq!(parsed.workspaces().len(), 1);
+    let workspace = parsed.state().workspace.as_ref().unwrap();
+    assert_eq!(workspace.as_str(), "Morning");
 }
 
 #[test]

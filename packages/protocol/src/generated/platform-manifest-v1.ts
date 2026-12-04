@@ -7,7 +7,7 @@ export type AppType = 'web';
 /**
  * A platform feature an app may use.
  */
-export type Permission = 'apps.launch' | 'windows.manage' | 'auth.signOut';
+export type Permission = 'apps.launch' | 'windows.manage' | 'state.shared' | 'auth.signOut';
 
 /**
  * A Qordia desk: its branding, apps, workspaces, modules, sign-in and state service. The runtime reads it at start-up, so the same runtime binary runs any desk. Relative paths and URLs in it resolve against the manifest's own location.
@@ -375,11 +375,45 @@ export interface SessionPolicy {
   maxMinutes?: number;
 }
 /**
- * The central state service that stores layouts and app state.
+ * How layouts and app state are kept.
  */
 export interface State {
+  local?: LocalState;
+  remote?: RemoteState;
+  defaults?: StateDefaults;
+}
+/**
+ * What is kept on the user's computer.
+ */
+export interface LocalState {
   /**
-   * Base URL of the state service.
+   * How often the open windows are saved for the next start, in seconds: 5 or more, and 30 by default.
+   */
+  autosaveSeconds?: number;
+}
+/**
+ * The state service, which keeps layouts and state for the user's other computers.
+ */
+export interface RemoteState {
+  /**
+   * The service's URL.
    */
   url: string;
+  /**
+   * The scopes of an access token for the service, all of them in `auth.scopes`. No app may have them.
+   */
+  scopes: string[];
+  /**
+   * Whether changes made elsewhere arrive at once, if the service can tell. `true` by default.
+   */
+  live?: boolean;
+}
+/**
+ * What users start with.
+ */
+export interface StateDefaults {
+  /**
+   * The team's saved workspace for users who have no last session and no default of their own.
+   */
+  workspace?: string;
 }

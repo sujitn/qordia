@@ -95,13 +95,15 @@ impl Issues {
         result.map_err(|issue| self.push(issue)).ok()
     }
 
-    /// `value` when no issue was found.
-    pub(crate) fn finish<T>(self, value: T) -> Result<T, ManifestError> {
-        if self.0.is_empty() {
-            return Ok(value);
+    /// `value` when no issue was found. There is a value then.
+    pub(crate) fn finish<T>(self, value: Option<T>) -> Result<T, ManifestError> {
+        match value {
+            Some(value) if self.0.is_empty() => Ok(value),
+            _ => {
+                debug_assert!((1..=Limit::ManifestIssues.max()).contains(&self.0.len()));
+                Err(ManifestError { issues: self.0 })
+            }
         }
-        debug_assert!(self.0.len() <= Limit::ManifestIssues.max());
-        Err(ManifestError { issues: self.0 })
     }
 }
 
@@ -126,13 +128,13 @@ mod tests {
         for n in 0..max + 5 {
             issues.push(Issue::new(format!("apps[{n}]"), "bad", "fix"));
         }
-        let error = issues.finish(()).unwrap_err();
+        let error = issues.finish(Some(())).unwrap_err();
         assert_eq!(error.issues().len(), max);
         assert!(
             error
                 .to_string()
                 .starts_with("the manifest has 20 problems\n")
         );
-        assert_eq!(Issues::default().finish(7), Ok(7));
+        assert_eq!(Issues::default().finish(Some(7)), Ok(7));
     }
 }

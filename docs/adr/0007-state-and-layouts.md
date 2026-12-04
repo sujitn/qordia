@@ -36,7 +36,7 @@ network never holds up a page.
 
 ### Newer wins, and no edit is lost to a delete
 
-Each document has a revision: when it was saved, and the machine that saved it. The time is always
+Each document has a revision: when it was saved, and the desk that saved it. The time is always
 later than that of the save it replaces, even if the machine's clock is behind. Of two edits made
 apart, the newer one wins whole. Layouts and state keys are documents alike, so both follow this one
 rule. A delete loses to an edit it had not seen.

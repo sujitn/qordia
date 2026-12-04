@@ -20,7 +20,7 @@ export interface Revision {
    */
   at: number;
   /**
-   * The machine that saved it: a random id.
+   * The desk that saved it: a random id.
    */
   by: string;
   [k: string]: unknown;

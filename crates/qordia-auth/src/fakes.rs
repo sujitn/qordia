@@ -19,17 +19,24 @@ use crate::ports::{
 };
 use crate::secret::{AccessToken, RefreshToken};
 
-/// What comes back at once from a provider and a browser where alice signs in and apps get every
+/// What comes back at once from a provider and a browser where `user` signs in and apps get every
 /// token they ask for: the answers to what `idp` and `browser` were asked since the last call.
-pub fn reports(auth: &Auth, idp: &FakeIdp, browser: &FakeBrowser, now: Timestamp) -> Vec<Report> {
+pub fn reports(
+    auth: &Auth,
+    user: &str,
+    idp: &FakeIdp,
+    browser: &FakeBrowser,
+    now: Timestamp,
+) -> Vec<Report> {
     let pages = browser.take().into_iter();
     let redirects = pages.map(|page| Report::Redirected(signed_in_on(&page)));
     let sent = idp.take().into_iter();
-    let answers = sent.map(|(id, request)| Report::Answered(id, Ok(answer(auth, request, now))));
+    let answers =
+        sent.map(|(id, request)| Report::Answered(id, Ok(answer(auth, user, request, now))));
     redirects.chain(answers).collect()
 }
 
-/// Where `page` sends alice's browser back to. Its nonce serves as the code.
+/// Where `page` sends the user's browser back to. Its nonce serves as the code.
 fn signed_in_on(page: &Url) -> Url {
     let field = |name| field(page, name).unwrap_or_default();
     let redirect = page.join(&field("redirect_uri"));
@@ -40,12 +47,12 @@ fn signed_in_on(page: &Url) -> Url {
     back
 }
 
-fn answer(auth: &Auth, request: IdpRequest, now: Timestamp) -> IdpAnswer {
+fn answer(auth: &Auth, user: &str, request: IdpRequest, now: Timestamp) -> IdpAnswer {
     match request {
         // No browser opens the page, so any will do.
         IdpRequest::Discover => IdpAnswer::Discovered(auth.redirect.clone()),
         IdpRequest::Redeem { code, .. } => {
-            let claims = serde_json::from_value(id_token(auth, code.expose_secret(), now));
+            let claims = serde_json::from_value(id_token(auth, user, code.expose_secret(), now));
             IdpAnswer::Redeemed {
                 claims: claims.map_err(|error| IdpError::Invalid(error.to_string())),
                 refresh: Some(RefreshToken::new("refresh-token".to_owned())),
@@ -59,14 +66,14 @@ fn answer(auth: &Auth, request: IdpRequest, now: Timestamp) -> IdpAnswer {
     }
 }
 
-/// The claims of an ID token for alice at `now`, as JSON a test can change.
+/// The claims of an ID token for `user` at `now`, as JSON a test can change.
 #[must_use]
-pub fn id_token(auth: &Auth, nonce: &str, now: Timestamp) -> Value {
+pub fn id_token(auth: &Auth, user: &str, nonce: &str, now: Timestamp) -> Value {
     let seconds = now.as_millis() / 1000;
     json!({
         "iss": auth.issuer, "aud": auth.client_id, "nonce": nonce,
         "iat": seconds, "exp": seconds + 3600, "auth_time": seconds,
-        "sub": "alice", "name": "Alice", "email": "alice@acme.example",
+        "sub": user, "name": "Alice", "email": "alice@acme.example",
     })
 }
 

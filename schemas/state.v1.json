@@ -28,7 +28,7 @@
           "type": "integer"
         },
         "by": {
-          "description": "The machine that saved it: a random id.",
+          "description": "The desk that saved it: a random id.",
           "type": "string"
         }
       }

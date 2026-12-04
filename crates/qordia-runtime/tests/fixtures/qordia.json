@@ -13,7 +13,7 @@
       "title": "Chart",
       "type": "web",
       "details": { "url": "https://charts.example/" },
-      "permissions": ["apps.launch"],
+      "permissions": ["apps.launch", "state.shared"],
       "interop": {
         "intents": {
           "listensFor": {
@@ -40,7 +40,7 @@
       "title": "Dock",
       "type": "web",
       "details": { "url": "dock/index.html" },
-      "permissions": ["windows.manage"]
+      "permissions": ["windows.manage", "state.shared"]
     }
   ],
   "workspaces": [

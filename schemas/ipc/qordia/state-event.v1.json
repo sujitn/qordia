@@ -1,0 +1,39 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://qordia.dev/schemas/ipc/qordia/state-event.v1.json",
+  "title": "StateEvent",
+  "description": "The value of a state key changed, in this app, another one or on another computer.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type", "scope", "key"],
+  "properties": {
+    "type": {
+      "$ref": "#/definitions/StateEventType"
+    },
+    "scope": {
+      "$ref": "#/definitions/StateScope"
+    },
+    "key": {
+      "description": "The state key.",
+      "type": "string"
+    },
+    "value": {
+      "description": "Its value now, as any JSON. Missing once it is deleted.",
+      "tsType": "unknown"
+    }
+  },
+  "definitions": {
+    "StateEventType": {
+      "title": "StateEventType",
+      "description": "What happened.",
+      "type": "string",
+      "enum": ["state.changed"]
+    },
+    "StateScope": {
+      "title": "StateScope",
+      "description": "Who shares a state key: only the `app`, for this user, every app of the `user`, everyone in the `team`, or every user of this `machine` who has the same computer account.",
+      "type": "string",
+      "enum": ["app", "user", "team", "machine"]
+    }
+  }
+}

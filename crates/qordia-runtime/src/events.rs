@@ -2,6 +2,7 @@
 
 use qordia_core::InstanceId;
 use qordia_types::session_v1::SessionEvent;
+use qordia_types::state_event_v1::StateEvent;
 use qordia_types::windows_v1::WindowEvent;
 use serde::Serialize;
 
@@ -13,6 +14,8 @@ pub enum Event {
     Window(WindowEvent),
     /// The user's session changed.
     Session(SessionEvent),
+    /// The value of a state key changed.
+    State(StateEvent),
 }
 
 /// The `EventSink` port: where the runtime publishes events.

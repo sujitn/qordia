@@ -132,6 +132,13 @@ impl<W> Broker<W> {
         self.session.state()
     }
 
+    /// The provider's id for the user, while they are signed in. Apps get theirs from
+    /// [`Self::user`].
+    #[must_use]
+    pub fn subject(&self) -> Option<&str> {
+        self.session.live().map(|live| live.user.id.as_str())
+    }
+
     /// What `app` may know of the user: their id with `openid`, their name with `profile`, and
     /// their email address with `email`.
     ///

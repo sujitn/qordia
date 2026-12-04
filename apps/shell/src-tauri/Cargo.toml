@@ -15,6 +15,7 @@ tauri-build = { workspace = true }
 qordia-adapter-http = { workspace = true }
 qordia-adapter-tauri = { workspace = true }
 qordia-adapter-keyring = { workspace = true }
+qordia-adapter-sqlite = { workspace = true }
 qordia-auth = { workspace = true }
 qordia-core = { workspace = true }
 qordia-manifest = { workspace = true }
@@ -31,6 +32,7 @@ url = { workspace = true }
 qordia-auth = { workspace = true, features = ["fakes"] }
 qordia-core = { workspace = true, features = ["fakes"] }
 qordia-windows = { workspace = true, features = ["fakes"] }
+qordia-workspace = { workspace = true, features = ["fakes"] }
 tauri = { workspace = true, features = ["test"] }
 
 [lints]

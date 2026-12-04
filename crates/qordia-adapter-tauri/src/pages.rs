@@ -111,6 +111,7 @@ impl EventSink for Pages {
                 }
             }
             Event::Session(event) => tracing::info!(state = %event.state, "{}", event.type_),
+            Event::State(_) => {}
         }
         let Some(json) = json(event) else { return };
         for instance in audience {

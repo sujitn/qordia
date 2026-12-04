@@ -44,6 +44,8 @@ pub enum Answer {
     User(User),
     /// `get_session`.
     Session(SessionState),
+    /// `get_state`: `null` for a key without a value.
+    Value(Option<Value>),
 }
 
 /// Writes a token, for the app that asked for it.
@@ -64,7 +66,7 @@ pub struct AppSummary {
 /// Takes the answer to a call.
 pub type Reply = Box<dyn FnOnce(Result<Answer, PlatformError>) + Send>;
 
-/// The arguments of every call. Each command needs some of them.
+/// The arguments of every call, except those about state. Each command needs some of them.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Args {
@@ -74,6 +76,11 @@ struct Args {
     size: Option<wire::Size>,
     message: Option<String>,
     scopes: Option<Vec<String>>,
+}
+
+/// Reads what a call has in `args`.
+pub(super) fn read<'a, T: Deserialize<'a>>(args: &'a Value) -> Result<T, RuntimeError> {
+    T::deserialize(args).map_err(|error| RuntimeError::BadCall(error.to_string()))
 }
 
 /// What is left of a call once it has run.
@@ -108,7 +115,8 @@ impl Runtime {
         if let Some((_, app)) = me {
             check_command(app, command)?;
         }
-        let args = Args::deserialize(args).map_err(|e| RuntimeError::BadCall(e.to_string()))?;
+        let all = args;
+        let args: Args = read(all)?;
         match (command, me) {
             (Command::ListApps, _) => {
                 let apps = self.manifest.apps().iter().map(|app| AppSummary {
@@ -141,6 +149,11 @@ impl Runtime {
             }
             (Command::GetUser, Some((_, app))) => {
                 Ok(Next::Answer(Answer::User(self.broker()?.user(app)?)))
+            }
+            (Command::GetState, Some((me, app))) => self.get_state(me, app, all).map(Next::Answer),
+            (Command::SetState, Some((me, app))) => self.set_state(me, app, all).map(Next::Answer),
+            (Command::DeleteState, Some((me, app))) => {
+                self.delete_state(me, app, all).map(Next::Answer)
             }
             (Command::CurrentWindow, Some((me, _))) => Ok(Next::Describe(me.clone())),
             (_, Some((me, app))) => self.run_for(me, app, command, args).map(Next::Answer),
@@ -184,7 +197,7 @@ impl Runtime {
     /// windows of a locked desk, so no app can bring one back. No page learns an
     /// id before the native window exists, so the host has it even if it is yet to say so.
     fn target(&self, app: &App, id: Option<String>) -> Result<InstanceId, RuntimeError> {
-        self.check_active()?;
+        self.user()?;
         let id = need(id, "instanceId")?;
         let target = InstanceId::parse(&id)?;
         check_window(app, &self.app_of(&target)?.id)?;

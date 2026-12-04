@@ -8,6 +8,7 @@ mod place;
 mod revision;
 mod save;
 mod snapshot;
+mod state;
 mod store;
 mod sync;
 
@@ -17,6 +18,7 @@ pub mod fakes;
 pub use place::{Key, Kind, Owner, Place, PlatformId, PlatformKind, SyncedKind, UserKey};
 pub use save::{Documents, put};
 pub use snapshot::{SnapshotError, fit, open};
+pub use state::StateKey;
 pub use store::{
     Etag, Expected, Page, StateStore, StoreError, Stored, check_value, decode, encode,
 };

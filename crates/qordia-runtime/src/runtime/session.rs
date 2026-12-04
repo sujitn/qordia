@@ -8,6 +8,7 @@ use std::sync::atomic::Ordering;
 use qordia_auth::{Action, AppScopes, AuthError, Broker, Input, Report, SecretString, Secrets};
 use qordia_core::{InstanceId, Timestamp, lock};
 use qordia_types::session_v1::{SessionEvent, SessionEventType, SessionState};
+use qordia_workspace::UserKey;
 
 use super::Runtime;
 use super::calls::{Answer, Reply};
@@ -16,6 +17,25 @@ use crate::events::Event;
 
 /// How long apps have to say goodbye once the user signs out.
 const GOODBYE: Duration = Duration::from_secs(1);
+
+/// The user's session, as the rest of the desk sees it.
+pub(super) struct Session {
+    state: SessionState,
+    since: Timestamp,
+    /// Whose it is, or was last.
+    user: UserKey,
+}
+
+impl Session {
+    /// The session of a desk that has just started, which `broker` drives if users sign in.
+    pub(super) fn new(broker: Option<&Broker<Reply>>) -> Self {
+        Self {
+            state: broker.map_or(SessionState::Active, Broker::state),
+            since: Timestamp::EPOCH,
+            user: UserKey::anyone(),
+        }
+    }
+}
 
 impl Runtime {
     /// Starts the desk. It goes on with the session of an earlier run, or asks the user to sign
@@ -85,7 +105,7 @@ impl Runtime {
         {
             self.clear(broker.entry());
         }
-        let (state, since) = *lock(&self.session);
+        let Session { state, since, .. } = *lock(&self.session);
         if state == SessionState::SignedOut
             && self.ports.clock.now().saturating_since(since) >= GOODBYE
         {
@@ -95,17 +115,18 @@ impl Runtime {
 
     /// The state of the session.
     pub(super) fn session(&self) -> SessionState {
-        lock(&self.session).0
+        lock(&self.session).state
     }
 
-    /// Whether apps may open.
+    /// The user, whose apps may open.
     ///
     /// # Errors
     ///
     /// [`AuthError::NotSignedIn`] when the desk is locked or signed out.
-    pub(super) fn check_active(&self) -> Result<(), RuntimeError> {
-        match self.session() {
-            SessionState::Active => Ok(()),
+    pub(super) fn user(&self) -> Result<UserKey, RuntimeError> {
+        let session = lock(&self.session);
+        match session.state {
+            SessionState::Active => Ok(session.user.clone()),
             _ => Err(AuthError::NotSignedIn.into()),
         }
     }
@@ -129,7 +150,9 @@ impl Runtime {
                 type_: SessionEventType::SessionChanged,
                 state,
             });
-            self.ports.events.publish(&event, &self.instances());
+            self.ports
+                .events
+                .publish(&event, &self.instances_of(|_| true));
             self.arrange(before == SessionState::SignedOut);
         }
     }
@@ -139,7 +162,7 @@ impl Runtime {
     fn act(&self, broker: &mut Broker<Reply>, input: Input<Reply>) -> Option<AuthError> {
         let now = self.ports.clock.now();
         let actions = broker.handle(now, input);
-        self.note(broker.state(), now);
+        self.note(broker, now);
         let mut failed = None;
         for action in actions {
             match action {
@@ -159,10 +182,15 @@ impl Runtime {
     }
 
     /// Notes the state of the session, before anyone who waited for it goes on.
-    fn note(&self, state: SessionState, now: Timestamp) {
+    fn note(&self, broker: &Broker<Reply>, now: Timestamp) {
+        let state = broker.state();
         let mut session = lock(&self.session);
-        if session.0 != state {
-            *session = (state, now);
+        if session.state == state {
+            return;
+        }
+        (session.state, session.since) = (state, now);
+        if let Some(subject) = broker.subject() {
+            session.user = UserKey::of(&broker.auth().issuer, subject);
         }
     }
 
@@ -220,7 +248,7 @@ impl Runtime {
     }
 
     fn close_apps(&self) {
-        let instances = self.instances();
+        let instances = self.instances_of(|_| true);
         lock(&self.leaving).clone_from(&instances);
         for instance in &instances {
             // One that is still opening has no window yet, and closes once it has.
@@ -234,11 +262,6 @@ impl Runtime {
         if leaving {
             let _closing = self.ports.host.close(instance);
         }
-    }
-
-    fn instances(&self) -> Vec<InstanceId> {
-        let registry = self.registry();
-        registry.instances().map(|(id, _)| id.clone()).collect()
     }
 
     /// The broker, held while what it wants is done, so a refresh token is never used after the

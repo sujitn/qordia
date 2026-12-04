@@ -8,6 +8,7 @@ use qordia_fdc3::Rejection;
 use qordia_permissions::{Command, Denied};
 use qordia_types::PlatformError;
 use qordia_windows::{HostError, WindowError};
+use qordia_workspace::StoreError;
 
 /// Why a runtime command failed.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -31,6 +32,9 @@ pub enum RuntimeError {
     /// There is no token, or no sign-in.
     #[error(transparent)]
     Auth(#[from] AuthError),
+    /// State or a layout cannot be read or saved.
+    #[error(transparent)]
+    Store(#[from] StoreError),
     /// The manifest has no `auth` section.
     #[error("users do not sign in to this desk")]
     NoSignIn,
@@ -60,6 +64,7 @@ impl Classify for RuntimeError {
             Self::UnknownApp(_) | Self::NoSignIn => ErrorCode::NotFound,
             Self::Auth(error) => error.code(),
             Self::Core(error) => error.code(),
+            Self::Store(error) => error.code(),
             Self::Window(error) => error.code(),
             Self::Host(_) | Self::Starting | Self::NeverOpened => ErrorCode::Unavailable,
             Self::Agent(rejection) => rejection.code(),

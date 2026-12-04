@@ -47,7 +47,7 @@ impl Runtime {
     /// signed in.
     #[must_use]
     pub fn intent_choices(&self, options: &[AppIntent]) -> Vec<IntentChoice> {
-        if self.check_active().is_err() {
+        if self.user().is_err() {
             return Vec::new();
         }
         let offered = options.iter().flat_map(|option| {

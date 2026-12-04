@@ -5,6 +5,7 @@
 pub mod error_v1;
 pub mod fdc3;
 pub mod ipc_qordia_session_v1;
+pub mod ipc_qordia_state_event_v1;
 pub mod ipc_qordia_user_v1;
 pub mod ipc_qordia_windows_v1;
 pub mod platform_manifest_v1;

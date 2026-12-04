@@ -93,7 +93,7 @@ impl Desk {
         Self {
             documents: Documents {
                 store: Arc::new(MemoryStore::new()),
-                machine: machine.into(),
+                by: machine.into(),
                 synced: true,
             },
             skew,
@@ -298,7 +298,7 @@ fn a_desk_always_takes_the_teams_documents() {
     };
     let key = Key::parse("layout").unwrap();
     let saved = desk.documents.save(&team, &key, json!(1), Timestamp::EPOCH);
-    assert!(matches!(saved, Err(StoreError::Denied(_))));
+    assert_eq!(saved, Err(StoreError::ReadOnly));
     // What a crash leaves: the document, newer than the service's, without its mark.
     let mut newer = document(1);
     newer.revision.at = 10;

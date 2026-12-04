@@ -63,10 +63,13 @@ impl Runtime {
             size: placement.size.unwrap_or(app.size),
             resizable: app.resizable,
         };
-        let asked = self.check_active();
-        let asked = asked.and_then(|()| Ok(self.ports.host.open(spec)?));
+        let asked = self.user().and_then(|user| {
+            lock(&self.users).insert(instance.clone(), user);
+            Ok(self.ports.host.open(spec)?)
+        });
         if asked.is_err() {
             // A refused request gets no report from the host, so free the slot here.
+            lock(&self.users).remove(instance);
             self.registry().release(instance)?;
         }
         asked
@@ -150,7 +153,7 @@ impl Runtime {
         match change {
             Change::Event(what, window) => {
                 if what == WindowEventType::AppClosed {
-                    self.fdc3_gone(&window.instance);
+                    self.gone(&window.instance);
                 }
                 self.publish(what, &window)?;
                 if what == WindowEventType::AppLaunched {
@@ -160,7 +163,7 @@ impl Runtime {
                 }
             }
             Change::Failed(instance) => {
-                self.fdc3_gone(&instance);
+                self.gone(&instance);
                 let error = match event {
                     HostEvent::OpenFailed { reason, .. } => reason.clone().into(),
                     _ => RuntimeError::NeverOpened,
@@ -172,24 +175,30 @@ impl Runtime {
         Ok(())
     }
 
+    /// The window of `instance` has closed, or never opened.
+    fn gone(&self, instance: &InstanceId) {
+        lock(&self.users).remove(instance);
+        self.fdc3_gone(instance);
+    }
+
     /// Tells every instance whose app may control `window` what happened to it.
     fn publish(&self, what: WindowEventType, window: &Window) -> Result<(), RuntimeError> {
         let event = Event::Window(WindowEvent {
             type_: what,
             window: self.info(window)?,
         });
-        let apps = self.manifest.apps().iter();
-        let hearing = apps.filter(|app| check_window(app, &window.app).is_ok());
-        let hearing: BTreeSet<&AppId> = hearing.map(|app| &app.id).collect();
-        let audience: Vec<InstanceId> = {
-            let registry = self.registry();
-            let instances = registry
-                .instances()
-                .filter(|(_, app)| hearing.contains(app));
-            instances.map(|(instance, _)| instance.clone()).collect()
-        };
+        let audience = self.instances_of(|app| check_window(app, &window.app).is_ok());
         self.ports.events.publish(&event, &audience);
         Ok(())
+    }
+
+    /// Every instance of the apps that `picks` accepts.
+    pub(super) fn instances_of(&self, picks: impl Fn(&App) -> bool) -> Vec<InstanceId> {
+        let apps = self.manifest.apps().iter().filter(|app| picks(app));
+        let picked: BTreeSet<&AppId> = apps.map(|app| &app.id).collect();
+        let registry = self.registry();
+        let instances = registry.instances().filter(|(_, app)| picked.contains(app));
+        instances.map(|(instance, _)| instance.clone()).collect()
     }
 
     /// The calls waiting for a window to open. The registry may be read while they are held,

@@ -136,11 +136,10 @@ impl Place {
     ///
     /// # Errors
     ///
-    /// [`StoreError::Denied`] for the team's.
+    /// [`StoreError::ReadOnly`] for the team's.
     pub fn check_writable(&self) -> Result<(), StoreError> {
         if self.owner == Owner::Team {
-            let why = "the team's documents are read-only";
-            return Err(StoreError::Denied(why.to_owned()));
+            return Err(StoreError::ReadOnly);
         }
         Ok(())
     }
@@ -213,6 +212,12 @@ impl Key {
     /// As [`Self::parse`].
     pub fn shared(name: &str) -> Result<Self, CoreError> {
         Self::within("shared/", name)
+    }
+
+    /// The app whose own state this is the key of, if it is.
+    pub(crate) fn app(&self) -> Option<&str> {
+        let (app, _) = self.0.strip_prefix("app/")?.split_once('/')?;
+        Some(app)
     }
 
     /// The key that a store or a state service gave.

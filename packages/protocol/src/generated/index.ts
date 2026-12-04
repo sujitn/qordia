@@ -2,6 +2,7 @@
 
 export type * from './error-v1';
 export type * from './ipc-qordia-session-v1';
+export type * from './ipc-qordia-state-event-v1';
 export type * from './ipc-qordia-user-v1';
 export type * from './ipc-qordia-windows-v1';
 export type * from './platform-manifest-v1';

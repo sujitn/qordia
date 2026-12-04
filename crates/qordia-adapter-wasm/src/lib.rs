@@ -17,6 +17,7 @@ use qordia_runtime::{Answer, Caller, Event, EventSink, Ports, Runtime};
 use qordia_types::PlatformError;
 use qordia_windows::fakes::{FakeWindowHost, Request};
 use qordia_windows::{HostEvent, Position, WindowSpec, WindowState};
+use qordia_workspace::fakes::MemoryStore;
 use serde::Serialize;
 use serde_json::{Value, json};
 use url::Url;
@@ -116,6 +117,7 @@ impl Desk {
             secrets: Arc::new(MemorySecrets::default()),
             presence: Arc::new(FakePresence::default()),
             entropy: Arc::new(FakeEntropy::default()),
+            state: Arc::new(MemoryStore::new()),
         };
         let desk = Self {
             runtime: Runtime::new(manifest, ports),

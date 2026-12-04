@@ -11,6 +11,7 @@ use qordia_core::fakes::SequentialIdGen;
 use qordia_core::{AppId, AppKey};
 use qordia_runtime::{ManifestSource, Ports, Runtime, manifest_source};
 use qordia_windows::fakes::FakeWindowHost;
+use qordia_workspace::fakes::MemoryStore;
 use serde_json::{Value, json};
 use tauri::ipc::{CallbackFn, InvokeBody};
 use tauri::test::{INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder};
@@ -63,6 +64,7 @@ fn desk() -> App<MockRuntime> {
     let pages = manage_pages(&app);
     let ports = Ports {
         host: Arc::new(FakeWindowHost::new()),
+        state: Arc::new(MemoryStore::new()),
         ids: Arc::new(SequentialIdGen::new()),
         events: pages.clone(),
         transport: pages,

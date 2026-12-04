@@ -88,6 +88,8 @@ pub enum Limit {
     StateBytes,
     /// Most levels of arrays and objects in such a value.
     StateDepth,
+    /// Most state keys an app has of its own for one user.
+    KeysPerApp,
     /// Most levels of arrays and objects in what a document holds, such as the values of apps in a
     /// workspace. JSON parsers stop at 127.
     DocumentDepth,
@@ -101,7 +103,7 @@ pub enum Limit {
 
 impl Limit {
     /// Every limit, so tests can hit each one.
-    pub const ALL: [Self; 43] = [
+    pub const ALL: [Self; 44] = [
         Self::ContextPayloadBytes,
         Self::ListenersPerChannel,
         Self::WindowsPerApp,
@@ -140,6 +142,7 @@ impl Limit {
         Self::DocumentKeyBytes,
         Self::DocumentBytes,
         Self::StateBytes,
+        Self::KeysPerApp,
         Self::StateDepth,
         Self::DocumentDepth,
         Self::DocumentsPerPlace,
@@ -176,6 +179,7 @@ impl Limit {
             | Self::IntentsPerApp
             | Self::PendingDeliveries
             | Self::Scopes
+            | Self::KeysPerApp
             | Self::CachedTokens
             | Self::PendingTokens => 64,
             Self::ProviderBytes => 256 * 1024,
@@ -235,6 +239,7 @@ impl Limit {
             Self::DocumentKeyBytes => "document_key_bytes",
             Self::DocumentBytes => "document_bytes",
             Self::StateBytes => "state_bytes",
+            Self::KeysPerApp => "keys_per_app",
             Self::StateDepth => "state_depth",
             Self::DocumentDepth => "document_depth",
             Self::DocumentsPerPlace => "documents_per_place",

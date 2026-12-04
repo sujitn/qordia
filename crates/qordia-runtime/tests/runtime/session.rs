@@ -3,52 +3,12 @@
 use core::time::Duration;
 
 use qordia_auth::SecretStore;
-use qordia_auth::fakes::reports;
 use qordia_permissions::Command;
-use qordia_runtime::Caller;
 use qordia_types::ErrorCode;
 use qordia_windows::fakes::Request;
 use serde_json::{Value, json};
 
-use crate::support::{Answered, Desk, app, desk, desk_with_sign_in};
-
-/// The launcher's page calls `command`.
-fn launcher(desk: &Desk, command: Command) -> Answered {
-    desk.call_as(&Caller::Launcher, command, &json!({}))
-}
-
-/// The provider and the browser do once what they were asked.
-fn respond(desk: &Desk) {
-    let auth = desk.runtime.manifest().auth().unwrap();
-    let now = desk.clock.advance(Duration::ZERO);
-    for report in reports(auth, &desk.idp, &desk.browser, now) {
-        desk.runtime.on_auth_report(report);
-    }
-}
-
-/// Signs alice in, and returns the answer the launcher got.
-fn sign_in(desk: &Desk) -> Answered {
-    let answer = launcher(desk, Command::SignIn);
-    // The sign-in page's address, the page itself, and the code.
-    for _ in 0..3 {
-        respond(desk);
-    }
-    answer
-}
-
-/// A desk where alice has signed in, with her start workspace open.
-fn signed_in() -> Desk {
-    let desk = desk_with_sign_in();
-    desk.runtime.start();
-    sign_in(&desk);
-    for request in desk.host.take() {
-        if let Request::Open(spec) = request {
-            desk.opened(&spec.instance);
-        }
-    }
-    desk.events.take();
-    desk
-}
+use crate::support::{app, desk, desk_with_sign_in, launcher, respond, sign_in, signed_in};
 
 #[test]
 fn apps_open_once_the_user_has_signed_in() {

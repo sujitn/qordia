@@ -126,9 +126,15 @@ pub enum StoreError {
     /// A newer version of Qordia saved the workspace.
     #[error("a newer version of Qordia saved this workspace")]
     Newer,
+    /// The key has a value that may leave this computer.
+    #[error("this key has a value that is not sensitive: delete it first, or use another key")]
+    NotSensitive,
     /// A cap was reached.
     #[error(transparent)]
     Limit(#[from] CoreError),
+    /// Users may not change the team's documents.
+    #[error("the team's documents are read-only")]
+    ReadOnly,
     /// The user may not do that.
     #[error("the state service refused: {0}")]
     Denied(String),
@@ -154,9 +160,9 @@ impl StoreError {
 impl Classify for StoreError {
     fn code(&self) -> ErrorCode {
         match self {
-            Self::Stale | Self::Newer => ErrorCode::Conflict,
+            Self::Stale | Self::Newer | Self::NotSensitive => ErrorCode::Conflict,
             Self::Limit(error) => error.code(),
-            Self::Denied(_) => ErrorCode::PermissionDenied,
+            Self::ReadOnly | Self::Denied(_) => ErrorCode::PermissionDenied,
             Self::Unauthenticated(_) => ErrorCode::Unauthenticated,
             Self::Unavailable(_) => ErrorCode::Unavailable,
             Self::Invalid(_) => ErrorCode::Internal,

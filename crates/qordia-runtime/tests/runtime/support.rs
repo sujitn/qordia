@@ -7,8 +7,9 @@ use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
+use std::time::Duration;
 
-use qordia_auth::fakes::{FakeBrowser, FakeEntropy, FakeIdp, FakePresence, MemorySecrets};
+use qordia_auth::fakes::{FakeBrowser, FakeEntropy, FakeIdp, FakePresence, MemorySecrets, reports};
 use qordia_core::fakes::{FakeClock, SequentialIdGen};
 use qordia_core::{AppId, InstanceId, Timestamp, lock};
 use qordia_fdc3::fakes::RecordingTransport;
@@ -19,8 +20,9 @@ use qordia_runtime::{
     load_manifest,
 };
 use qordia_types::{ErrorCode, PlatformError};
-use qordia_windows::fakes::FakeWindowHost;
+use qordia_windows::fakes::{FakeWindowHost, Request};
 use qordia_windows::{HostEvent, Position, Size, WindowState};
+use qordia_workspace::fakes::MemoryStore;
 use serde_json::{Value, json};
 use url::Url;
 
@@ -116,6 +118,8 @@ pub(crate) struct Desk {
     pub(crate) secrets: Arc<MemorySecrets>,
     pub(crate) presence: Arc<FakePresence>,
     pub(crate) entropy: Arc<FakeEntropy>,
+    /// Who signs in.
+    pub(crate) user: Cell<&'static str>,
     posted: Cell<u32>,
 }
 
@@ -233,6 +237,7 @@ fn desk_for(manifest: Manifest) -> Desk {
         secrets: secrets.clone(),
         presence: presence.clone(),
         entropy: entropy.clone(),
+        state: Arc::new(MemoryStore::new()),
     };
     Desk {
         runtime: Runtime::new(manifest, ports),
@@ -245,8 +250,47 @@ fn desk_for(manifest: Manifest) -> Desk {
         secrets,
         presence,
         entropy,
+        user: Cell::new("alice"),
         posted: Cell::new(0),
     }
+}
+
+/// The launcher's page calls `command`.
+pub(crate) fn launcher(desk: &Desk, command: Command) -> Answered {
+    desk.call_as(&Caller::Launcher, command, &json!({}))
+}
+
+/// The provider and the browser do once what they were asked.
+pub(crate) fn respond(desk: &Desk) {
+    let auth = desk.runtime.manifest().auth().unwrap();
+    let now = desk.clock.advance(Duration::ZERO);
+    for report in reports(auth, desk.user.get(), &desk.idp, &desk.browser, now) {
+        desk.runtime.on_auth_report(report);
+    }
+}
+
+/// Signs the user in, and returns the answer the launcher got.
+pub(crate) fn sign_in(desk: &Desk) -> Answered {
+    let answer = launcher(desk, Command::SignIn);
+    // The sign-in page's address, the page itself, and the code.
+    for _ in 0..3 {
+        respond(desk);
+    }
+    answer
+}
+
+/// A desk where alice has signed in, with her start workspace open.
+pub(crate) fn signed_in() -> Desk {
+    let desk = desk_with_sign_in();
+    desk.runtime.start();
+    sign_in(&desk);
+    for request in desk.host.take() {
+        if let Request::Open(spec) = request {
+            desk.opened(&spec.instance);
+        }
+    }
+    desk.events.take();
+    desk
 }
 
 pub(crate) fn app(id: &str) -> AppId {

@@ -38,7 +38,7 @@ pub struct DocumentPage {
 pub struct Revision {
     ///When it was saved, in milliseconds since 1970. Always later than the save it replaces.
     pub at: i64,
-    ///The machine that saved it: a random id.
+    ///The desk that saved it: a random id.
     pub by: ::std::string::String,
 }
 ///One saved thing, such as a workspace or the value of a state key. Stores keep it whole and read only its revision.

@@ -24,6 +24,7 @@ manifest, storage, HTTP).
 | `ipc/qordia/windows.v1.json` | `WindowEvent`, `WindowInfo`: app windows and what happens to them | M3 |
 | `ipc/qordia/session.v1.json` | `SessionEvent`: the user's session and when it changes | M4 |
 | `ipc/qordia/user.v1.json` | `User`: the signed-in user | M4 |
+| `ipc/qordia/state-event.v1.json` | `StateEvent`: the value of a state key changed | M5 |
 | `workspace.v1.json` | `WorkspaceSnapshot`: a saved workspace | M5 |
 | `state.v1.json` | `StateDocument`: a saved document, and what the state service answers | M5 |
 | `state-api.yaml` | Nothing: the OpenAPI description of the state service's protocol | M5 |

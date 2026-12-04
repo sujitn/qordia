@@ -32,35 +32,42 @@ pub struct SqliteStore(Mutex<Connection>);
 
 impl SqliteStore {
     /// The store in the file at `path`, which is made if it is not there. A damaged file is set
-    /// aside, as `.damaged`, so the desk starts with an empty store rather than not at all.
+    /// aside, as `.damaged`. A file that cannot be used, such as on a full disk, leaves a store that
+    /// lasts as long as the desk runs, so its apps open all the same.
     ///
     /// # Errors
     ///
-    /// [`StoreError::Unavailable`] when the file cannot be opened or made.
+    /// [`StoreError::Unavailable`] when SQLite does not even work in memory.
     pub fn open(path: &Path) -> Result<Self, StoreError> {
-        if let Some(folder) = path.parent() {
-            fs::create_dir_all(folder).map_err(|error| StoreError::unavailable(&error))?;
-        }
-        let connection = match connect(path) {
-            Err(error) if is_damaged(&error) => {
-                let aside = path.with_extension("damaged");
-                tracing::warn!(%error, ?aside, "the saved state is damaged, and is set aside");
-                fs::rename(path, aside).map_err(|error| StoreError::unavailable(&error))?;
-                connect(path)
-            }
-            opened => opened,
-        };
-        Ok(Self(Mutex::new(
-            connection.map_err(|error| StoreError::unavailable(&error))?,
-        )))
+        let opened = open_file(path).or_else(|error| {
+            tracing::error!(%error, "the desk forgets its layouts and state when it quits");
+            Connection::open_in_memory().and_then(connect)
+        });
+        let connection = opened.map_err(|error| StoreError::unavailable(&error))?;
+        Ok(Self(Mutex::new(connection)))
     }
 }
 
-fn connect(path: &Path) -> rusqlite::Result<Connection> {
-    let connection = Connection::open(path)?;
+fn open_file(path: &Path) -> rusqlite::Result<Connection> {
+    // What goes wrong with the folder or the old file shows when the file is opened.
+    let _made = path.parent().map(fs::create_dir_all);
+    match Connection::open(path).and_then(connect) {
+        Err(error) if is_damaged(&error) => {
+            let aside = path.with_extension("damaged");
+            tracing::warn!(%error, ?aside, "the saved state is damaged, and is set aside");
+            let _moved = fs::rename(path, aside);
+            Connection::open(path).and_then(connect)
+        }
+        opened => opened,
+    }
+}
+
+fn connect(connection: Connection) -> rusqlite::Result<Connection> {
     connection.busy_timeout(BUSY)?;
-    // Readers and the writer do not wait for each other, and a crash loses no committed write.
+    // Readers and the writer do not wait for each other, and neither waits for the disk. A crash of
+    // the desk loses nothing, and a power cut only the last changes.
     connection.pragma_update(None, "journal_mode", "WAL")?;
+    connection.pragma_update(None, "synchronous", "NORMAL")?;
     connection.execute_batch(TABLE)?;
     Ok(connection)
 }
@@ -202,6 +209,17 @@ mod tests {
     }
 
     #[test]
+    fn a_desk_without_a_usable_file_still_has_a_store() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("file");
+        fs::write(&file, "").unwrap();
+        for path in [folder.path(), &file.join("state.db")] {
+            let store = SqliteStore::open(path).unwrap();
+            check_store(&store, &PlatformId::parse("trading").unwrap()).unwrap();
+        }
+    }
+
+    #[test]
     fn a_damaged_file_is_set_aside() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("state.db");
@@ -227,14 +245,5 @@ mod tests {
             .write(&place, &key, &document(3), &Expected::Absent)
             .unwrap();
         assert!(path.with_extension("damaged").exists());
-    }
-
-    #[test]
-    fn a_folder_that_cannot_be_made_is_an_error() {
-        let folder = tempfile::tempdir().unwrap();
-        let file = folder.path().join("file");
-        fs::write(&file, "").unwrap();
-        let error = SqliteStore::open(&file.join("state.db")).unwrap_err();
-        assert!(matches!(error, StoreError::Unavailable(_)));
     }
 }

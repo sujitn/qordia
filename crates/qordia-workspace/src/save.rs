@@ -36,8 +36,8 @@ pub fn put(
 pub struct Documents {
     /// Where they are.
     pub store: Arc<dyn StateStore>,
-    /// Names this computer: a random id.
-    pub machine: Box<str>,
+    /// Names this desk in revisions: a random id.
+    pub by: Box<str>,
     /// Whether a state service has them too.
     pub synced: bool,
 }
@@ -47,7 +47,7 @@ impl Documents {
     ///
     /// # Errors
     ///
-    /// [`StoreError::Denied`] for a document of the team, [`StoreError::Newer`] for a workspace that
+    /// [`StoreError::ReadOnly`] for a document of the team, [`StoreError::Newer`] for a workspace that
     /// only a newer runtime can read, [`StoreError::Limit`] when there are too many documents or
     /// unsynced changes, and another [`StoreError`] when the store fails.
     pub fn save(
@@ -60,7 +60,7 @@ impl Documents {
         let workspace = place.kind == Kind::Synced(SyncedKind::Workspace);
         let version = schema_version(&value);
         let mut document = StateDocument {
-            revision: next_revision(None, now, &self.machine),
+            revision: next_revision(None, now, &self.by),
             value,
         };
         self.change(place, key, |old| {
@@ -69,7 +69,7 @@ impl Documents {
                 return Err(StoreError::Newer);
             }
             let replaced = replaced.map(|old| &old.revision);
-            document.revision = next_revision(replaced, now, &self.machine);
+            document.revision = next_revision(replaced, now, &self.by);
             let expected = Expected::from(old.map(|old| old.etag));
             put(&*self.store, place, key, &document, &expected).map(drop)
         })

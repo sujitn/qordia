@@ -32,6 +32,12 @@ pub enum Command {
     FocusWindow,
     /// Hear what happens to the windows the app may control.
     WatchEvents,
+    /// Read the value of a state key.
+    GetState,
+    /// Change the value of a state key.
+    SetState,
+    /// Delete the value of a state key.
+    DeleteState,
     /// Get an access token for a service.
     GetToken,
     /// Learn who is signed in.
@@ -48,7 +54,7 @@ pub enum Command {
 
 impl Command {
     /// Every command.
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 23] = [
         Self::ListApps,
         Self::LaunchApp,
         Self::Fdc3Connect,
@@ -63,6 +69,9 @@ impl Command {
         Self::ResizeWindow,
         Self::FocusWindow,
         Self::WatchEvents,
+        Self::GetState,
+        Self::SetState,
+        Self::DeleteState,
         Self::GetToken,
         Self::GetUser,
         Self::GetSession,
@@ -89,6 +98,9 @@ impl Command {
             Self::ResizeWindow => "resize_window",
             Self::FocusWindow => "focus_window",
             Self::WatchEvents => "watch_events",
+            Self::GetState => "get_state",
+            Self::SetState => "set_state",
+            Self::DeleteState => "delete_state",
             Self::GetToken => "get_token",
             Self::GetUser => "get_user",
             Self::GetSession => "get_session",

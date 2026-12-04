@@ -15,13 +15,15 @@ mod intents;
 mod listing;
 mod location;
 mod model;
+mod state;
 
 use url::Url;
 
 pub use error::{Issue, ManifestError};
 pub use location::{NetworkRefusal, check_network, is_desk_id};
 pub use model::{
-    App, AppSource, Auth, Listing, Manifest, Platform, Workspace, WorkspaceId, WorkspaceKind,
+    App, AppSource, Auth, Listing, Manifest, Platform, RemoteState, State, Workspace, WorkspaceId,
+    WorkspaceKind,
 };
 pub use qordia_types::manifest_v1::Permission;
 
