@@ -77,7 +77,7 @@ export interface App {
    */
   version?: string;
   /**
-   * FDC3 versions the app supports, as an npm-style range such as `^2.2`. Checked and not used yet.
+   * FDC3 versions the app supports, as an npm-style range such as `^2.2`. Accepted and not used yet.
    */
   fdc3Version?: string;
   /**

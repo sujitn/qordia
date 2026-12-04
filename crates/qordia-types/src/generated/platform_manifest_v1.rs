@@ -30,7 +30,7 @@ pub struct App {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub description: ::std::option::Option<::std::string::String>,
     pub details: WebAppDetails,
-    ///FDC3 versions the app supports, as an npm-style range such as `^2.2`. Checked and not used yet.
+    ///FDC3 versions the app supports, as an npm-style range such as `^2.2`. Accepted and not used yet.
     #[serde(
         rename = "fdc3Version",
         skip_serializing_if = "::std::option::Option::is_none"

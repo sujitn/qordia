@@ -55,9 +55,6 @@ field is accepted with its AppD name, so an existing AppD record works unchanged
 `name` and `customConfig`, which FDC3 3.0 removed. The only exception is a plain-http URL to a
 remote host, which Qordia refuses.
 
-`fdc3Version` says which FDC3 versions the app supports, as a range such as `^2.2` or `>=2.2 <4.0`.
-Qordia checks that it is a range, and does not use it yet.
-
 Other FDC3 apps see `title`, `version`, `tooltip`, `description`, `icons` and `screenshots`
 as the app's FDC3 metadata. Other apps load the images, so each `src` must be an https URL
 (or http on localhost), or a path relative to a manifest that came from such a URL. An app

@@ -71,11 +71,6 @@ fn app(
         "give the app a display title",
         issues,
     );
-    if let Some(range) = record.fdc3_version.as_ref().filter(|r| !is_fdc3_range(r)) {
-        let problem = format!("`{range}` is not a range of FDC3 versions");
-        let fix = "give each version as two numbers, such as `3.0`, `^2.2` or `>=2.2 <4.0`";
-        issues.push(Issue::new(at("fdc3Version"), problem, fix));
-    }
     let source = issues.keep(base.resolve(&record.details.url, &at("details.url")));
     let window = record.window.clone().unwrap_or_default();
     let size = issues.keep(size(&window, &at("window")));
@@ -95,18 +90,6 @@ fn app(
         intents,
         record: record.clone(),
     })
-}
-
-/// Whether `range` is a range of FDC3 versions, each with two numbers, such as `^2.2`.
-fn is_fdc3_range(range: &str) -> bool {
-    let is_number = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
-    let is_version = |version: &str| {
-        let parts = version.split_once('.');
-        parts.is_some_and(|(major, minor)| is_number(major) && is_number(minor))
-    };
-    let versions = range.split([' ', '\t', '<', '>', '=', '~', '^', '|', '-']);
-    let mut versions = versions.filter(|part| !part.is_empty()).peekable();
-    versions.peek().is_some() && versions.all(is_version)
 }
 
 fn size(window: &record::WindowOptions, path: &str) -> Result<Size, Issue> {
@@ -209,27 +192,6 @@ mod tests {
         );
         let (_, issues) = check(&[record("x.", "a.html")]);
         assert_eq!(issues[0].fix, key_fix());
-    }
-
-    #[test]
-    fn fdc3_versions_are_ranges_of_two_numbers() {
-        // Ranges from the FDC3 3.0 App Directory, then its other forms.
-        for range in [
-            "^2.2",
-            ">=2.2",
-            "2.2",
-            "<= 2.3",
-            "2.0 - 3.0",
-            "~2.2 || >=3.0 <4.0",
-        ] {
-            assert!(is_fdc3_range(range), "{range}");
-        }
-        let mut bad = record("a", "a.html");
-        for range in ["", "3", "3.0.1", "v3.0", "latest", "3.x", ">="] {
-            bad.fdc3_version = Some(range.to_owned());
-            let (_, issues) = check(&[bad.clone()]);
-            assert_eq!(issues[0].path, "apps[0].fdc3Version", "{range}");
-        }
     }
 
     #[test]
