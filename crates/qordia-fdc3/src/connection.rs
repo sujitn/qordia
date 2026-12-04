@@ -5,14 +5,16 @@ use std::collections::BTreeMap;
 use qordia_core::Limit;
 use qordia_types::fdc3::{AppMetadata, ChannelError, PrivateChannelEventType};
 
+use crate::context_types::ContextTypes;
+
 /// What a listener listens for.
 #[derive(Debug)]
 pub(crate) enum Listener {
-    /// Contexts of one type, or of all when `None`, broadcast on a channel, or on the
-    /// instance's user channel when `channel` is `None`.
+    /// Contexts of some types broadcast on a channel, or on the instance's user channel when
+    /// `channel` is `None`.
     Context {
         channel: Option<String>,
-        context_type: Option<String>,
+        types: ContextTypes,
     },
     /// Another member's events of one kind, or of all when `None`, on a private channel.
     Private {
@@ -66,9 +68,9 @@ impl Connection {
         }
     }
 
-    /// Removes every listener on the private channel `id`, and gives the context type of each
+    /// Removes every listener on the private channel `id`, and gives the context types of each
     /// context listener among them.
-    pub(crate) fn drop_channel(&mut self, id: &str) -> Vec<Option<String>> {
+    pub(crate) fn drop_channel(&mut self, id: &str) -> Vec<ContextTypes> {
         let on = |_: &String, listener: &mut Listener| match listener {
             Listener::Context { channel, .. } => channel.as_deref() == Some(id),
             Listener::Private { channel, .. } => channel == id,
@@ -78,25 +80,25 @@ impl Connection {
             .listeners
             .extract_if(.., on)
             .map(|(_, listener)| listener);
-        let context_type = |listener| match listener {
-            Listener::Context { context_type, .. } => Some(context_type),
+        let types = |listener| match listener {
+            Listener::Context { types, .. } => Some(types),
             Listener::Private { .. } | Listener::ChannelChanged | Listener::Intent { .. } => None,
         };
-        dropped.filter_map(context_type).collect()
+        dropped.filter_map(types).collect()
     }
 
-    /// The context type of each of its context listeners that names the channel `id`.
+    /// The context types of each of its context listeners that names the channel `id`.
     pub(crate) fn context_types_on<'a>(
         &'a self,
         id: &'a str,
-    ) -> impl Iterator<Item = Option<&'a str>> + 'a {
+    ) -> impl Iterator<Item = &'a ContextTypes> + 'a {
         self.listeners
             .values()
             .filter_map(move |listener| match listener {
                 Listener::Context {
                     channel: Some(channel),
-                    context_type,
-                } if channel == id => Some(context_type.as_deref()),
+                    types,
+                } if channel == id => Some(types),
                 Listener::Context { .. }
                 | Listener::Private { .. }
                 | Listener::ChannelChanged
@@ -113,12 +115,8 @@ impl Connection {
     pub(crate) fn listens(&self, channel: &str, context_type: &str) -> bool {
         let user_channel = self.user_channel.as_deref();
         self.listeners.values().any(|listener| match listener {
-            Listener::Context {
-                channel: on,
-                context_type: wants,
-            } => {
-                on.as_deref().or(user_channel) == Some(channel)
-                    && wants.as_deref().is_none_or(|wanted| wanted == context_type)
+            Listener::Context { channel: on, types } => {
+                on.as_deref().or(user_channel) == Some(channel) && types.take(context_type)
             }
             Listener::Private { .. } | Listener::ChannelChanged | Listener::Intent { .. } => false,
         })
@@ -131,8 +129,8 @@ impl Connection {
         self.listeners.values().any(|listener| match listener {
             Listener::Context {
                 channel: None,
-                context_type: wants,
-            } => wants.as_deref().is_none_or(|wanted| wanted == context_type),
+                types,
+            } => types.take(context_type),
             Listener::Context { .. }
             | Listener::Private { .. }
             | Listener::ChannelChanged

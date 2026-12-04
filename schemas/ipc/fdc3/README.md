@@ -1,6 +1,6 @@
-# FDC3 2.2 message schemas
+# FDC3 3.0 message schemas
 
-These files are copied verbatim from the published FINOS packages, version 2.2.3:
+These files are copied verbatim from the published FINOS packages, version 3.0.0:
 
 - `api/`: from `@finos/fdc3-schema`, `dist/schemas/api/`. The Desktop Agent
   Communication Protocol (DACP) messages, their bases and the shared definitions. Not the
@@ -20,4 +20,4 @@ the new files, run `sha256sum --text api/* context/* > SHA256SUMS` in this folde
 
 `cargo xtask codegen` bundles them into one schema (`crates/xtask/src/dacp.rs`) and generates
 `qordia_types::fdc3`. TypeScript uses the types `@finos/fdc3-schema` generates from the same
-files. See docs/adr/0003-fdc3-agent-and-wire-protocol.md.
+files. See docs/adr/0003-fdc3-agent-and-wire-protocol.md and docs/adr/0006-fdc3-3.md.

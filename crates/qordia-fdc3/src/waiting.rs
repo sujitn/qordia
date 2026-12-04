@@ -13,22 +13,20 @@ use qordia_types::fdc3::{
 };
 
 use crate::agent::Agent;
-use crate::channel::Checked;
+use crate::delivery::Delivery;
 use crate::directory;
 use crate::raise::Raised;
-use crate::wire::Turn;
+use crate::turn::Turn;
 
 /// How long an instance has to connect, and to listen for what it was opened or raised with.
 /// Shorter than the proxy's wait for a launch, so the app sees the agent's error.
 const DELIVERY_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// The instance owed an answer, the request it answers, and the instance as others see it
-/// (`originatingApp`).
+/// The instance owed an answer, and the request it answers.
 #[derive(Debug)]
 pub(crate) struct Asker {
     pub(crate) from: InstanceId,
     pub(crate) request: AppRequestMeta,
-    pub(crate) origin: AppIdentifier,
     /// Whether its page has gone, closed or reloaded, so that nothing answers it.
     pub(crate) gone: bool,
 }
@@ -37,7 +35,7 @@ pub(crate) struct Asker {
 #[derive(Debug)]
 pub(crate) enum Awaits {
     /// An `open`, with the context it opened the app with.
-    Open(Option<Checked>),
+    Open(Option<Delivery>),
     /// A raised intent, for the instance to handle.
     Intent(Raised),
 }
@@ -140,9 +138,9 @@ impl Agent {
     fn ready(&self, waiting: &Waiting) -> Option<AppIdentifier> {
         let connection = self.connections.get(&waiting.instance)?;
         let ready = match &waiting.awaits {
-            Awaits::Open(context) => {
-                let context = context.as_ref();
-                context.is_none_or(|c| connection.listens_anywhere(&c.context_type))
+            Awaits::Open(delivery) => {
+                let delivery = delivery.as_ref();
+                delivery.is_none_or(|d| connection.listens_anywhere(&d.context_type))
             }
             Awaits::Intent(raised) => connection.listens_for_intent(&raised.intent),
         };
@@ -151,22 +149,22 @@ impl Agent {
 
     fn deliver(&mut self, turn: &mut Turn<'_>, waiting: Waiting, ready: AppIdentifier) {
         let asker = waiting.asker;
-        let context = match waiting.awaits {
+        let delivery = match waiting.awaits {
             Awaits::Intent(raised) => {
                 return self.hand_over(turn, &asker, &waiting.instance, raised);
             }
-            Awaits::Open(context) => context,
+            Awaits::Open(delivery) => delivery,
         };
         if !asker.gone {
             self.answer_open(turn, &asker.from, &asker.request, Ok(ready));
         }
-        let Some(context) = context else {
+        let Some(delivery) = delivery else {
             return;
         };
         let payload = BroadcastEventPayload {
             channel_id: None,
-            context: context.context,
-            originating_app: Some(asker.origin),
+            context: delivery.context,
+            metadata: delivery.metadata,
         };
         let event = AgentEvent::BroadcastEvent {
             meta: turn.event_meta(),

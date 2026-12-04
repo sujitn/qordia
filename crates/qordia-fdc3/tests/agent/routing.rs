@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use proptest::prelude::*;
+use proptest::sample::subsequence;
 use qordia_core::InstanceId;
 use qordia_fdc3::Rejection;
 use serde_json::{Value, json};
@@ -27,7 +28,8 @@ enum Op {
     Close(usize),
     Join(usize, usize),
     Leave(usize),
-    Listen(usize, Option<usize>, Option<usize>),
+    /// Listens on a channel, or on its user channel, for some types, or for all when empty.
+    Listen(usize, Option<usize>, Vec<&'static str>),
     Unsubscribe(usize, usize),
     Broadcast(usize, usize, usize),
 }
@@ -41,7 +43,7 @@ fn op() -> impl Strategy<Value = Op> {
         1 => at.clone().prop_map(Op::Close),
         2 => (at.clone(), 0..USER_CHANNELS).prop_map(|(i, c)| Op::Join(i, c)),
         1 => at.clone().prop_map(Op::Leave),
-        3 => (at.clone(), proptest::option::of(channel.clone()), proptest::option::of(context_type.clone()))
+        3 => (at.clone(), proptest::option::of(channel.clone()), subsequence(&TYPES, 0..=TYPES.len()))
             .prop_map(|(i, c, t)| Op::Listen(i, c, t)),
         1 => (at.clone(), 0..8_usize).prop_map(|(i, n)| Op::Unsubscribe(i, n)),
         4 => (at, channel, context_type).prop_map(|(i, c, t)| Op::Broadcast(i, c, t)),
@@ -52,14 +54,15 @@ fn op() -> impl Strategy<Value = Op> {
 #[derive(Default)]
 struct Known {
     user_channel: Option<&'static str>,
-    /// Listener UUID, channel (`None` to follow the user channel) and context type.
-    listeners: Vec<(String, Option<&'static str>, Option<&'static str>)>,
+    /// Listener UUID, channel (`None` to follow the user channel) and context types.
+    listeners: Vec<(String, Option<&'static str>, Vec<&'static str>)>,
 }
 
 impl Known {
     fn hears(&self, channel: &str, context_type: &str) -> bool {
         self.listeners.iter().any(|(_, on, wants)| {
-            on.or(self.user_channel) == Some(channel) && wants.is_none_or(|t| t == context_type)
+            on.or(self.user_channel) == Some(channel)
+                && (wants.is_empty() || wants.contains(&context_type))
         })
     }
 }
@@ -98,8 +101,8 @@ impl Run {
         Some(sent(&outcome.unwrap()))
     }
 
-    fn apply(&mut self, op: &Op) {
-        match *op {
+    fn apply(&mut self, op: Op) {
+        match op {
             Op::Connect(at) => {
                 let app = if at % 2 == 0 { "blotter" } else { "chart" };
                 self.desk.connect(INSTANCES[at], app);
@@ -111,7 +114,7 @@ impl Run {
             }
             Op::Join(at, channel) => self.switch(at, Some(CHANNELS[channel])),
             Op::Leave(at) => self.switch(at, None),
-            Op::Listen(at, channel, context_type) => self.listen(at, channel, context_type),
+            Op::Listen(at, channel, types) => self.listen(at, channel.map(|c| CHANNELS[c]), types),
             Op::Unsubscribe(at, n) => self.unsubscribe(at, n),
             Op::Broadcast(from, channel, context_type) => {
                 self.broadcast(from, channel, context_type);
@@ -141,10 +144,12 @@ impl Run {
         }
     }
 
-    fn listen(&mut self, at: usize, channel: Option<usize>, context_type: Option<usize>) {
-        let (channel, context_type) =
-            (channel.map(|c| CHANNELS[c]), context_type.map(|t| TYPES[t]));
-        let payload = json!({ "channelId": channel, "contextType": context_type });
+    fn listen(&mut self, at: usize, channel: Option<&'static str>, types: Vec<&'static str>) {
+        let payload = match types[..] {
+            [] => json!({ "channelId": channel, "contextType": null }),
+            [one] => json!({ "channelId": channel, "contextType": one }),
+            _ => json!({ "channelId": channel, "contextTypes": types }),
+        };
         let Some(sent) = self.post(at, "addContextListenerRequest", &payload) else {
             return;
         };
@@ -157,7 +162,7 @@ impl Run {
             .unwrap()
             .to_owned();
         if let Some(known) = self.known.get_mut(&at) {
-            known.listeners.push((uuid, channel, context_type));
+            known.listeners.push((uuid, channel, types));
         }
     }
 
@@ -206,7 +211,7 @@ impl Run {
             assert_eq!(event["payload"]["channelId"], channel);
             assert_eq!(event["payload"]["context"], context);
             assert_eq!(
-                event["payload"]["originatingApp"]["instanceId"],
+                event["payload"]["metadata"]["source"]["instanceId"],
                 INSTANCES[from]
             );
         }
@@ -221,7 +226,7 @@ proptest! {
     #[test]
     fn broadcasts_reach_exactly_the_listening_instances(ops in proptest::collection::vec(op(), 0..MAX_OPS)) {
         let mut run = Run::new();
-        for op in &ops {
+        for op in ops {
             run.apply(op);
         }
     }

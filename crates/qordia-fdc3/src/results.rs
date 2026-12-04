@@ -6,12 +6,14 @@ use core::time::Duration;
 use qordia_core::{InstanceId, Limit, Timestamp};
 use qordia_types::fdc3::{
     AgentResponse, AppRequestMeta, ChannelType, IntentResult, IntentResultRequestPayload,
-    RaiseIntentResultErrorResponsePayload, RaiseIntentResultSuccessResponsePayload, ResultError,
+    RaiseIntentResultErrorResponsePayload, RaiseIntentResultResponsePayload,
+    RaiseIntentResultSuccessResponsePayload, ResultError,
 };
 
 use crate::agent::Agent;
+use crate::codec::{self, empty};
+use crate::turn::Turn;
 use crate::waiting::Asker;
-use crate::wire::{Turn, empty};
 
 /// How long a handler has to return its result. FDC3 sets no limit, and conformance needs
 /// more than a minute.
@@ -70,7 +72,13 @@ impl Agent {
             {
                 self.channels.admit(&channel.id, owed.raiser.clone());
             }
-            self.pay(turn, &owed, Ok(payload.intent_result));
+            let handler = self.identify(from);
+            let said = payload.metadata;
+            let result = RaiseIntentResultSuccessResponsePayload {
+                intent_result: payload.intent_result,
+                result_metadata: handler.map(|from| codec::context_metadata(turn, from, said)),
+            };
+            self.pay(turn, &owed, result.into());
         }
         let meta = self.reply(turn, from, request);
         let response = AgentResponse::IntentResultResponse {
@@ -105,19 +113,14 @@ impl Agent {
         let failed = self.results.extract_if(.., |_, owed| picked(owed));
         let failed: Vec<Owed> = failed.map(|(_, owed)| owed).collect();
         for owed in failed {
-            self.pay(turn, &owed, Err(ResultError::NoResultReturned));
+            let error = ResultError::NoResultReturned.into();
+            let failure = RaiseIntentResultErrorResponsePayload { error };
+            self.pay(turn, &owed, failure.into());
         }
     }
 
     /// Sends the raiser its result.
-    fn pay(&self, turn: &mut Turn<'_>, owed: &Owed, result: Result<IntentResult, ResultError>) {
-        let payload = match result {
-            Ok(intent_result) => RaiseIntentResultSuccessResponsePayload { intent_result }.into(),
-            Err(error) => RaiseIntentResultErrorResponsePayload {
-                error: error.into(),
-            }
-            .into(),
-        };
+    fn pay(&self, turn: &mut Turn<'_>, owed: &Owed, payload: RaiseIntentResultResponsePayload) {
         let response = |meta| AgentResponse::RaiseIntentResultResponse { meta, payload };
         self.answer_later(turn, &owed.raiser, &owed.request, response);
     }

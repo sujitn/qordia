@@ -25,7 +25,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@finos/fdc3-standard": "2.2.3",
+    "@finos/fdc3-standard": "3.0.0",
     "@qordia/protocol": "workspace:*"
   }
 }

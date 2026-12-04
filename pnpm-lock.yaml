@@ -114,8 +114,8 @@ importers:
   packages/platform:
     dependencies:
       '@finos/fdc3-standard':
-        specifier: 2.2.3
-        version: 2.2.3
+        specifier: 3.0.0
+        version: 3.0.0
       '@qordia/protocol':
         specifier: workspace:*
         version: link:../protocol
@@ -129,11 +129,11 @@ importers:
   packages/react:
     dependencies:
       '@finos/fdc3-context':
-        specifier: 2.2.3
-        version: 2.2.3
+        specifier: 3.0.0
+        version: 3.0.0
       '@finos/fdc3-standard':
-        specifier: 2.2.3
-        version: 2.2.3
+        specifier: 3.0.0
+        version: 3.0.0
       '@qordia/platform':
         specifier: workspace:*
         version: link:../platform
@@ -157,26 +157,29 @@ importers:
   packages/sdk-fdc3:
     dependencies:
       '@finos/fdc3-agent-proxy':
-        specifier: 2.2.3
-        version: 2.2.3
+        specifier: 3.0.0
+        version: 3.0.0
       '@finos/fdc3-context':
-        specifier: 2.2.3
-        version: 2.2.3
+        specifier: 3.0.0
+        version: 3.0.0
       '@finos/fdc3-schema':
-        specifier: 2.2.3
-        version: 2.2.3
+        specifier: 3.0.0
+        version: 3.0.0
       '@finos/fdc3-standard':
-        specifier: 2.2.3
-        version: 2.2.3
+        specifier: 3.0.0
+        version: 3.0.0
       '@qordia/protocol':
         specifier: workspace:*
         version: link:../protocol
+      uuid:
+        specifier: ^14.0.3
+        version: 14.0.3
 
   packages/testing:
     dependencies:
       '@finos/fdc3-standard':
-        specifier: 2.2.3
-        version: 2.2.3
+        specifier: 3.0.0
+        version: 3.0.0
       '@qordia/platform':
         specifier: workspace:*
         version: link:../platform
@@ -501,17 +504,21 @@ packages:
       '@noble/hashes':
         optional: true
 
-  '@finos/fdc3-agent-proxy@2.2.3':
-    resolution: {integrity: sha512-ZmePfQaPqBpPaD7KY9GsGhzjNARNvqo58qSD+yqZIgQAIirSZ7xlHfvdZuG76Bfz05XG4e1ai5RNJm22Mb1x+w==}
+  '@finos/fdc3-agent-proxy@3.0.0':
+    resolution: {integrity: sha512-Y9k/ZCipyDAHljtgVHNGyN3j7HTDdvHebej3nBExQiRMcsAucKiTBi3PF/sq2+ZkJomZVptHFhkrfplHG9lMJQ==}
+    engines: {node: '>=22'}
 
-  '@finos/fdc3-context@2.2.3':
-    resolution: {integrity: sha512-GTWDRUB1dw130KHe7Sz/mLFL/VMMv/sJgOmJmFANECdqcOlusqhHbpxZOAS0yq+yvOgXf908sipVVBL+8WukZA==}
+  '@finos/fdc3-context@3.0.0':
+    resolution: {integrity: sha512-WEphk3fVQPr2eVADvWHQK56cHyqbjyQXGy/4LBLoaA/vYvkfEwLsWAfnFwPazkIRO1L669Fjb1YU0B6OuRMztQ==}
+    engines: {node: '>=22'}
 
-  '@finos/fdc3-schema@2.2.3':
-    resolution: {integrity: sha512-ICBEyX88A18CxaYSJrhuDAxj5hDLCpVZmMMl5xWKjYheppmuDVRq3KKVWp2W+fI1Omo8PPa8Clb3Czdjm7KiRA==}
+  '@finos/fdc3-schema@3.0.0':
+    resolution: {integrity: sha512-oc9Q6ZWiW45EE3j2eLItHTkuU6R1bV/T48Fm9JjnlwieD7Sbc3Xc0hZ86orsmfWHoQHUGpAHf/LG03yUh9rQnQ==}
+    engines: {node: '>=22'}
 
-  '@finos/fdc3-standard@2.2.3':
-    resolution: {integrity: sha512-mFOzJtFv1MgUooW4b36uIXH7qYmevSQLDYNydftwHOn17rrAnMh+8diCx7H6EHgCpa43IiRX1V5uKQEHK2sxgg==}
+  '@finos/fdc3-standard@3.0.0':
+    resolution: {integrity: sha512-cbd1i86SDF5aktrHBV11IUSCtlXlrRiAauU0R/FAZFKJlUdXWmeaeswk7K3o2D5aP5QOzBcndFqiePa/IrkQYQ==}
+    engines: {node: '>=22'}
 
   '@gerrit0/mini-shiki@3.23.0':
     resolution: {integrity: sha512-bEMORlG0cqdjVyCEuU0cDQbORWX+kYCeo0kV1lbxF5bt4r7SID2l9bqsxJEM0zndaxpOUT7riCyIVEuqq/Ynxg==}
@@ -2126,6 +2133,10 @@ packages:
   uri-js@4.4.1:
     resolution: {integrity: sha512-7rKUyy33Q1yc98pQ1DAmLtwX109F7TIfWlW1Ydo8Wl1ii1SeHieeh0HHfPeL2fMXK6z0s8ecKs9frCuLJvndBg==}
 
+  uuid@14.0.3:
+    resolution: {integrity: sha512-Sc5u1VVln93y1Xnz4R+CunOZc7R9LUcTmhj7Rc7Eg3HVcf7rVn2FOoa812fe0W8p3jD7xeoGSYbfqCGGH2B6xw==}
+    hasBin: true
+
   vary@1.1.2:
     resolution: {integrity: sha512-BNGbWLfd0eUPabhkXUVm0j8uuvREyTh5ovRa/dyow/BqAbZJyC+5fU+IzQOzmAKzYqYRAISoRhdQr3eIZ/PXqg==}
     engines: {node: '>= 0.8'}
@@ -2552,18 +2563,18 @@ snapshots:
   '@exodus/bytes@1.16.0':
     optional: true
 
-  '@finos/fdc3-agent-proxy@2.2.3':
+  '@finos/fdc3-agent-proxy@3.0.0':
     dependencies:
-      '@finos/fdc3-standard': 2.2.3
+      '@finos/fdc3-schema': 3.0.0
+      '@finos/fdc3-standard': 3.0.0
 
-  '@finos/fdc3-context@2.2.3': {}
+  '@finos/fdc3-context@3.0.0': {}
 
-  '@finos/fdc3-schema@2.2.3': {}
+  '@finos/fdc3-schema@3.0.0': {}
 
-  '@finos/fdc3-standard@2.2.3':
+  '@finos/fdc3-standard@3.0.0':
     dependencies:
-      '@finos/fdc3-context': 2.2.3
-      '@finos/fdc3-schema': 2.2.3
+      '@finos/fdc3-context': 3.0.0
 
   '@gerrit0/mini-shiki@3.23.0':
     dependencies:
@@ -4091,6 +4102,8 @@ snapshots:
   uri-js@4.4.1:
     dependencies:
       punycode: 2.3.1
+
+  uuid@14.0.3: {}
 
   vary@1.1.2: {}
 

@@ -6,7 +6,7 @@ use qordia_core::{AppId, InstanceId, Limit};
 use qordia_fdc3::{Input, Launch, Rejection};
 use serde_json::{Value, json};
 
-use crate::support::{Desk, INSTRUMENT, NOBODY, Sent, instrument, kinds};
+use crate::support::{Desk, INSTRUMENT, NOBODY, Sent, instrument, kinds, metadata};
 
 fn chart(context: Option<Value>) -> Value {
     let mut payload = json!({ "app": { "appId": "chart" } });
@@ -126,10 +126,11 @@ fn an_open_context_goes_to_the_first_listener_that_takes_it() {
         (to, "broadcastEvent"),
     ];
     assert_eq!(kinds(&taken), expected);
-    let origin = json!({ "appId": "blotter", "instanceId": "b1" });
-    let event =
-        json!({ "channelId": null, "context": instrument("AAPL"), "originatingApp": origin });
-    assert_eq!(taken[2].1["payload"], event);
+    let event = &taken[2].1["payload"];
+    let metadata = metadata("blotter", "b1", event);
+    let expected =
+        json!({ "channelId": null, "context": instrument("AAPL"), "metadata": metadata });
+    assert_eq!(*event, expected);
     // It goes once.
     assert_eq!(
         listen(&mut desk, &opened, &Value::Null, &Value::Null).len(),

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { answer } from './agent.fixture';
 import { type Target, askUser, install } from './install';
 
-const implementationMetadata = { fdc3Version: '2.2', provider: 'Qordia' };
+const implementationMetadata = { fdc3Version: '3.0', provider: 'Qordia' };
 
 /** What the desktop agent answers each request the proxy makes here with. */
 const PAYLOADS = {

@@ -3,7 +3,7 @@
 use qordia_core::{InstanceId, Limit};
 use serde_json::{Value, json};
 
-use crate::support::{Desk, INSTRUMENT, NOBODY, Sent, instrument, kinds};
+use crate::support::{Desk, INSTRUMENT, NOBODY, Sent, instrument, kinds, metadata};
 
 fn join(desk: &mut Desk, instance: &InstanceId, channel: &str) -> Vec<Sent> {
     desk.post(
@@ -110,14 +110,13 @@ fn a_broadcast_reaches_each_other_listening_instance_once() {
         kinds(&sent),
         [("c1", "broadcastEvent"), ("b1", "broadcastResponse")]
     );
-    assert_eq!(
-        sent[0].1["payload"],
-        json!({
-            "channelId": "fdc3.channel.1",
-            "context": instrument("AAPL"),
-            "originatingApp": { "appId": "blotter", "instanceId": "b1" }
-        })
-    );
+    let event = &sent[0].1["payload"];
+    let expected = json!({
+        "channelId": "fdc3.channel.1",
+        "context": instrument("AAPL"),
+        "metadata": metadata("blotter", "b1", event),
+    });
+    assert_eq!(*event, expected);
     assert!(sent[0].1["meta"]["eventUuid"].is_string());
 }
 
@@ -199,26 +198,20 @@ fn the_current_context_is_the_latest_of_each_type_or_null() {
     let blotter = desk.connect("b1", "blotter");
     let current = |desk: &mut Desk, context_type: Value| {
         let payload = json!({ "channelId": "fdc3.channel.1", "contextType": context_type });
-        desk.ask(&blotter, "getCurrentContextRequest", &payload)["payload"].clone()
+        let answer = desk.answer(&blotter, "getCurrentContextRequest", &payload);
+        // FDC3 wants both or neither.
+        assert_eq!(answer["context"].is_null(), answer["metadata"].is_null());
+        answer["context"].clone()
     };
-    assert_eq!(current(&mut desk, Value::Null), json!({ "context": null }));
+    assert_eq!(current(&mut desk, Value::Null), Value::Null);
     let contact = json!({ "type": "fdc3.contact", "name": "Ada" });
     broadcast(&mut desk, &blotter, "fdc3.channel.1", &instrument("A"));
     broadcast(&mut desk, &blotter, "fdc3.channel.1", &contact);
     broadcast(&mut desk, &blotter, "fdc3.channel.1", &instrument("B"));
-    assert_eq!(
-        current(&mut desk, Value::Null),
-        json!({ "context": instrument("B") })
-    );
-    assert_eq!(
-        current(&mut desk, json!("fdc3.contact")),
-        json!({ "context": contact })
-    );
-    assert_eq!(
-        current(&mut desk, json!("fdc3.order")),
-        json!({ "context": null })
-    );
-    assert_eq!(current(&mut desk, json!("")), json!({ "context": null }));
+    assert_eq!(current(&mut desk, Value::Null), instrument("B"));
+    assert_eq!(current(&mut desk, json!("fdc3.contact")), contact);
+    assert_eq!(current(&mut desk, json!("fdc3.order")), Value::Null);
+    assert_eq!(current(&mut desk, json!("")), Value::Null);
 }
 
 #[test]
@@ -240,6 +233,25 @@ fn unknown_channels_and_bad_contexts_get_errors() {
     }
     let empty = json!({ "channelId": "" });
     assert_eq!(error("getOrCreateChannelRequest", empty), "CreationFailed");
+}
+
+#[test]
+fn a_listener_lists_from_one_context_type_up_to_the_cap() {
+    let mut desk = Desk::new();
+    let blotter = desk.connect("b1", "blotter");
+    let mut listen = |types: usize| {
+        let types: Vec<String> = (0..types).map(|n| format!("acme.t{n}")).collect();
+        let payload = json!({ "channelId": null, "contextTypes": types });
+        desk.answer(&blotter, "addContextListenerRequest", &payload)
+    };
+    let max = Limit::ContextTypesPerListener.max();
+    for listed in [1, max] {
+        assert!(listen(listed)["listenerUUID"].is_string(), "{listed}");
+    }
+    for listed in [0, max + 1] {
+        let refused = json!({ "error": "InvalidArguments" });
+        assert_eq!(listen(listed), refused, "{listed}");
+    }
 }
 
 #[test]
@@ -276,7 +288,7 @@ fn the_instance_listener_cap_counts_every_kind() {
         desk.ask(
             &blotter,
             "addEventListenerRequest",
-            &json!({ "type": null }),
+            &json!({ "type": null, "channelId": null }),
         );
     }
     let last = listen(&mut desk, &blotter, &Value::Null, &Value::Null);
@@ -286,7 +298,7 @@ fn the_instance_listener_cap_counts_every_kind() {
     let refused = desk.error(
         &blotter,
         "addEventListenerRequest",
-        &json!({ "type": null }),
+        &json!({ "type": null, "channelId": null }),
     );
     assert_eq!(refused, "CreationFailed");
     let channel = desk.ask(&blotter, "createPrivateChannelRequest", &json!({}));

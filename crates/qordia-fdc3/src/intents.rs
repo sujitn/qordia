@@ -14,10 +14,11 @@ use qordia_types::fdc3::{
 };
 
 use crate::agent::Agent;
-use crate::channel;
+use crate::codec::empty;
 use crate::connection::{Connection, Listener};
+use crate::delivery;
 use crate::directory::Wanted;
-use crate::wire::{Turn, empty};
+use crate::turn::Turn;
 
 impl Agent {
     /// Answers an intent request, or gives the request back.
@@ -44,12 +45,12 @@ impl Agent {
             }
             AppRequest::FindIntentRequest { meta, payload } => AgentResponse::FindIntentResponse {
                 meta: self.reply(turn, from, &meta),
-                payload: self.find_intent(payload),
+                payload: self.find_intent(&payload),
             },
             AppRequest::FindIntentsByContextRequest { meta, payload } => {
                 AgentResponse::FindIntentsByContextResponse {
                     meta: self.reply(turn, from, &meta),
-                    payload: self.find_intents_by_context(payload),
+                    payload: self.find_intents_by_context(&payload),
                 }
             }
             other => return Continue(other),
@@ -78,12 +79,12 @@ impl Agent {
     }
 
     /// `findIntent`: the apps that handle one intent.
-    fn find_intent(&self, payload: FindIntentRequestPayload) -> FindIntentResponsePayload {
-        let found = payload.context.map(context_type).transpose();
+    fn find_intent(&self, payload: &FindIntentRequestPayload) -> FindIntentResponsePayload {
+        let found = payload.context.as_ref().map(context_type).transpose();
         let found = found.and_then(|context_type| {
             let wanted = Wanted {
                 intent: &payload.intent,
-                context_type: context_type.as_deref(),
+                context_type,
                 result_type: payload.result_type.as_deref(),
             };
             self.app_intent(wanted).ok_or(ResolveError::NoAppsFound)
@@ -101,12 +102,12 @@ impl Agent {
     /// manifest's order, with the apps that handle it.
     fn find_intents_by_context(
         &self,
-        payload: FindIntentsByContextRequestPayload,
+        payload: &FindIntentsByContextRequestPayload,
     ) -> FindIntentsByContextResponsePayload {
-        let found = context_type(payload.context).and_then(|context_type| {
+        let found = context_type(&payload.context).and_then(|context_type| {
             let result_type = payload.result_type.as_deref();
-            let intents = self.declared_for(&context_type, result_type);
-            let app_intents = self.app_intents(&intents, &context_type, result_type);
+            let intents = self.declared_for(context_type, result_type);
+            let app_intents = self.app_intents(&intents, context_type, result_type);
             let found = !app_intents.is_empty();
             found
                 .then_some(app_intents)
@@ -182,7 +183,6 @@ impl Agent {
 }
 
 /// The type of a context an app sent.
-fn context_type(context: Context) -> Result<String, ResolveError> {
-    let checked = channel::check(context).map_err(|_| ResolveError::MalformedContext)?;
-    Ok(checked.context_type)
+fn context_type(context: &Context) -> Result<&str, ResolveError> {
+    delivery::context_type(context).map_err(|_| ResolveError::MalformedContext)
 }

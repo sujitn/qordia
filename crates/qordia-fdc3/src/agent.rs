@@ -2,22 +2,21 @@
 
 use std::collections::BTreeMap;
 use std::ops::ControlFlow;
-use std::sync::Arc;
 
 use qordia_core::{AppId, Classify, CoreError, ErrorCode, IdGen, InstanceId, Limit, Timestamp};
 use qordia_types::fdc3::{
-    AgentEvent, AgentResponse, AgentResponseMeta, AppIdentifier, AppRequest, AppRequestMeta,
-    ChannelError, ListenerUuid,
+    AgentResponse, AgentResponseMeta, AppIdentifier, AppRequest, AppRequestMeta, ChannelError,
+    ListenerUuid,
 };
-use serde::Serialize;
 
 use crate::apps;
 use crate::channels::Channels;
+use crate::codec::{self, AgentMessage};
 use crate::connection::{Connection, Listener};
 use crate::directory::{self, Directory};
 use crate::results::Owed;
+use crate::turn::Turn;
 use crate::waiting::Waiting;
-use crate::wire::{self, Turn};
 
 /// What happened, fed to [`Agent::handle`] one at a time.
 #[derive(Debug)]
@@ -48,22 +47,6 @@ pub enum Input<'a> {
     Tick,
 }
 
-/// A message the agent sends: a response to a request, or an event.
-#[derive(Clone, Debug, Serialize)]
-#[serde(untagged)]
-pub enum AgentMessage {
-    /// The answer to one request.
-    Response(Box<AgentResponse>),
-    /// Something the instance listens for. One event can go to many instances.
-    Event(Arc<AgentEvent>),
-}
-
-impl From<AgentResponse> for AgentMessage {
-    fn from(response: AgentResponse) -> Self {
-        Self::Response(Box::new(response))
-    }
-}
-
 /// An app instance for the runtime to start, such as for `open`. The agent chose its id. The
 /// runtime opens the instance's window under that id, and reports an instance it cannot start
 /// as [`Input::Disconnected`].
@@ -84,12 +67,6 @@ pub struct Outbox {
 }
 
 impl Outbox {
-    /// The messages, with the instance each goes to.
-    #[must_use]
-    pub fn messages(&self) -> &[(InstanceId, AgentMessage)] {
-        &self.messages
-    }
-
     /// The app instances to start.
     #[must_use]
     pub fn launches(&self) -> &[Launch] {
@@ -256,7 +233,7 @@ impl Agent {
     ) -> Result<(), Rejection> {
         let connection = self.connections.get(from);
         let caller = connection.ok_or_else(|| Rejection::NotConnected(from.clone()))?;
-        let request = wire::decode(json)?;
+        let request = codec::decode(json)?;
         let response = match request {
             AppRequest::GetInfoRequest { meta, .. } => Some(AgentResponse::GetInfoResponse {
                 meta: self.reply(turn, from, &meta),
@@ -268,7 +245,7 @@ impl Agent {
                 ControlFlow::Break(response) => response,
                 // Until the agent handles every request.
                 ControlFlow::Continue(_) => {
-                    return Err(wire::malformed(json, "not supported yet"));
+                    return Err(codec::malformed(json, "not supported yet"));
                 }
             },
         };

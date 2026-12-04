@@ -53,7 +53,16 @@ fn responses_and_events_carry_their_own_payloads() {
     let event = json!({
         "type": "broadcastEvent",
         "meta": { "eventUuid": "e1", "timestamp": "2026-12-02T10:00:00.000Z" },
-        "payload": { "channelId": "fdc3.channel.1", "context": { "type": "fdc3.instrument" } }
+        "payload": {
+            "channelId": "fdc3.channel.1",
+            "context": { "type": "fdc3.instrument" },
+            "metadata": {
+                "source": { "appId": "blotter", "instanceId": "b1" },
+                "timestamp": "2026-12-02T10:00:00.000Z",
+                "traceId": "t1",
+                "signature": { "protected": "e30", "signature": "x" }
+            }
+        }
     });
     let parsed: AgentEvent = serde_json::from_value(event.clone()).unwrap();
     assert_eq!(serde_json::to_value(&parsed).unwrap(), event);

@@ -6,18 +6,18 @@ use std::sync::Arc;
 
 use qordia_core::InstanceId;
 use qordia_types::fdc3::{
-    AgentEvent, AgentResponse, AppIdentifier, AppIntent, AppRequest, AppRequestMeta, Context,
-    IntentEventPayload, IntentResolution, RaiseIntentErrorResponsePayload,
+    AgentEvent, AgentResponse, AppIdentifier, AppIntent, AppProvidableContextMetadata, AppRequest,
+    AppRequestMeta, Context, IntentEventPayload, IntentResolution, RaiseIntentErrorResponsePayload,
     RaiseIntentForContextNeedsResolutionResponsePayload, RaiseIntentForContextResponsePayload,
     RaiseIntentNeedsResolutionResponsePayload, RaiseIntentResponsePayload,
     RaiseIntentSuccessResponsePayload, ResolveError,
 };
 
 use crate::agent::Agent;
-use crate::channel::{self, Checked};
+use crate::delivery::Delivery;
 use crate::resolve::Resolution;
+use crate::turn::Turn;
 use crate::waiting::{Asker, Awaits};
-use crate::wire::Turn;
 
 /// Which call raised an intent, which decides how it is answered.
 #[derive(Clone, Copy, Debug)]
@@ -30,7 +30,7 @@ pub(crate) enum RaiseKind {
 #[derive(Debug)]
 pub(crate) struct Raised {
     pub(crate) intent: String,
-    pub(crate) context: Checked,
+    pub(crate) delivery: Delivery,
     pub(crate) kind: RaiseKind,
 }
 
@@ -47,6 +47,7 @@ struct Asked {
     /// The intent, or `None` for any the manifest declares for the context.
     intent: Option<String>,
     context: Context,
+    metadata: Option<AppProvidableContextMetadata>,
     target: Option<AppIdentifier>,
 }
 
@@ -65,6 +66,7 @@ impl Agent {
                 kind: RaiseKind::Intent,
                 intent: Some(payload.intent),
                 context: payload.context,
+                metadata: payload.metadata,
                 target: payload.app,
             },
             AppRequest::RaiseIntentForContextRequest { meta, payload } => Asked {
@@ -72,6 +74,7 @@ impl Agent {
                 kind: RaiseKind::ForContext,
                 intent: None,
                 context: payload.context,
+                metadata: payload.metadata,
                 target: payload.app,
             },
             AppRequest::IntentResultRequest { meta, payload } => {
@@ -85,28 +88,25 @@ impl Agent {
     }
 
     fn raise(&mut self, turn: &mut Turn<'_>, from: &InstanceId, call: Asked) {
-        let Some(origin) = self.identify(from) else {
-            return;
-        };
-        let resolved = channel::check(call.context).map_err(|_| ResolveError::MalformedContext);
-        let resolved = resolved.and_then(|context| {
-            let context_type = context.context_type.as_str();
+        let delivery = self.delivery(turn, from, call.context, call.metadata);
+        let delivery = delivery.map_err(|_| ResolveError::MalformedContext);
+        let resolved = delivery.and_then(|delivery| {
+            let context_type = delivery.context_type.as_str();
             let intents = match &call.intent {
                 Some(intent) => vec![intent.as_str()],
                 None => self.declared_for(context_type, None),
             };
             let resolution = self.resolve(&intents, context_type, call.target.as_ref())?;
-            Ok((resolution, context))
+            Ok((resolution, delivery))
         });
         let kind = call.kind;
         let asker = Asker {
             from: from.clone(),
             request: call.request,
-            origin,
             gone: false,
         };
         match resolved {
-            Ok((resolution, context)) => self.act(turn, asker, kind, resolution, context),
+            Ok((resolution, delivery)) => self.act(turn, asker, kind, resolution, delivery),
             Err(error) => self.answer_raise(turn, &asker, kind, Err(error)),
         }
     }
@@ -118,11 +118,11 @@ impl Agent {
         asker: Asker,
         kind: RaiseKind,
         resolution: Resolution,
-        context: Checked,
+        delivery: Delivery,
     ) {
         let raised = |intent| Raised {
             intent,
-            context,
+            delivery,
             kind,
         };
         let (instance, app, intent) = match resolution {
@@ -164,9 +164,9 @@ impl Agent {
         let meta = turn.event_meta();
         let event_uuid = meta.event_uuid.0.clone();
         let payload = IntentEventPayload {
-            context: raised.context.context,
+            context: raised.delivery.context,
             intent: raised.intent.clone(),
-            originating_app: Some(asker.origin.clone()),
+            metadata: raised.delivery.metadata,
             raise_intent_request_uuid: asker.request.request_uuid.0.clone(),
         };
         turn.send_event(

@@ -8,20 +8,33 @@ pub struct AddContextListenerErrorResponsePayload {
 }
 ///`AddContextListenerRequestPayload`
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct AddContextListenerRequestPayload {
-    ///The id of the channel to add the listener to or `null` indicating that it should listen to the current user channel (at the time of broadcast).
-    #[serde(
-        rename = "channelId",
-        deserialize_with = "::std::option::Option::deserialize"
-    )]
-    pub channel_id: ::std::option::Option<::std::string::String>,
-    ///The type of context to listen for OR `null` indicating that it should listen to all context types.
-    #[serde(
-        rename = "contextType",
-        deserialize_with = "::std::option::Option::deserialize"
-    )]
-    pub context_type: ::std::option::Option<::std::string::String>,
+#[serde(untagged, deny_unknown_fields)]
+pub enum AddContextListenerRequestPayload {
+    Variant0 {
+        ///The id of the channel to add the listener to or `null` indicating that it should listen to the current user channel (at the time of broadcast).
+        #[serde(
+            rename = "channelId",
+            deserialize_with = "::std::option::Option::deserialize"
+        )]
+        channel_id: ::std::option::Option<::std::string::String>,
+        ///The type of context to listen for OR `null` indicating that it should listen to all context types.
+        #[serde(
+            rename = "contextType",
+            deserialize_with = "::std::option::Option::deserialize"
+        )]
+        context_type: ::std::option::Option<::std::string::String>,
+    },
+    Variant1 {
+        ///The id of the channel to add the listener to or `null` indicating that it should listen to the current user channel (at the time of broadcast).
+        #[serde(
+            rename = "channelId",
+            deserialize_with = "::std::option::Option::deserialize"
+        )]
+        channel_id: ::std::option::Option<::std::string::String>,
+        ///Array of context types to listen for.
+        #[serde(rename = "contextTypes")]
+        context_types: ::std::vec::Vec<::std::string::String>,
+    },
 }
 ///`AddContextListenerResponsePayload`
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
@@ -61,6 +74,12 @@ pub struct AddEventListenerErrorResponsePayload {
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct AddEventListenerRequestPayload {
+    ///The Id of the Channel that a Channel-scoped listener registration applies to (as registered via `Channel.addEventListener`). Set to `null` for Desktop Agent-level listener registrations (as registered via `DesktopAgent.addEventListener`), whose scope follows the app's current User channel. Currently only relevant to the `CONTEXT_CLEARED` event type.
+    #[serde(
+        rename = "channelId",
+        deserialize_with = "::std::option::Option::deserialize"
+    )]
+    pub channel_id: ::std::option::Option<::std::string::String>,
     ///The type of the event to be listened to or `null` to listen to all event types.
     #[serde(
         rename = "type",
@@ -106,6 +125,13 @@ pub struct AddIntentListenerErrorResponsePayload {
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct AddIntentListenerRequestPayload {
+    ///Optional list of context types that the listener should be invoked for. If omitted, the listener will be invoked for all context types that match the intent.
+    #[serde(
+        rename = "contextTypes",
+        default,
+        skip_serializing_if = "::std::vec::Vec::is_empty"
+    )]
+    pub context_types: ::std::vec::Vec<::std::string::String>,
     ///The name of the intent to listen for.
     pub intent: ::std::string::String,
 }
@@ -151,6 +177,12 @@ pub enum AgentEvent {
     ChannelChangedEvent {
         meta: AgentEventMeta,
         payload: ChannelChangedEventPayload,
+    },
+    ///An event message from the Desktop Agent to an app indicating that context has been cleared on a channel.
+    #[serde(rename = "contextClearedEvent")]
+    ContextClearedEvent {
+        meta: AgentEventMeta,
+        payload: ContextClearedEventPayload,
     },
     ///A heartbeat message from the Desktop Agent to an app indicating that the Desktop Agent is alive and that the application should send a heartbeatResponseRequest to the agent in response.
     #[serde(rename = "heartbeatEvent")]
@@ -242,6 +274,18 @@ pub enum AgentResponse {
     BroadcastResponse {
         meta: AgentResponseMeta,
         payload: AgentResponsePayload,
+    },
+    ///A response to a request to clear context on a channel.
+    #[serde(rename = "clearContextResponse")]
+    ClearContextResponse {
+        meta: AgentResponseMeta,
+        payload: AgentResponsePayload,
+    },
+    ///A response to a close request. On a successful close the app is destroyed before a success response can be delivered; only error responses are received by the app in that case.
+    #[serde(rename = "closeResponse")]
+    CloseResponse {
+        meta: AgentResponseMeta,
+        payload: CloseResponsePayload,
     },
     ///A response to a contextListenerUnsubscribe request.
     #[serde(rename = "contextListenerUnsubscribeResponse")]
@@ -409,6 +453,26 @@ impl ::std::convert::From<::serde_json::Map<::std::string::String, ::serde_json:
         Self::Variant0(value)
     }
 }
+///As the app sent it, passed on untouched.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
+#[serde(transparent)]
+pub struct AntiReplay(pub ::serde_json::Value);
+impl ::std::ops::Deref for AntiReplay {
+    type Target = ::serde_json::Value;
+    fn deref(&self) -> &::serde_json::Value {
+        &self.0
+    }
+}
+impl ::std::convert::From<AntiReplay> for ::serde_json::Value {
+    fn from(value: AntiReplay) -> Self {
+        value.0
+    }
+}
+impl ::std::convert::From<::serde_json::Value> for AntiReplay {
+    fn from(value: ::serde_json::Value) -> Self {
+        Self(value)
+    }
+}
 /**Identifies an application, or instance of an application, and is used to target FDC3 API calls, such as `fdc3.open` or `fdc3.raiseIntent` at specific applications or application instances.
 
 Will always include at least an `appId` field, which uniquely identifies a specific app.
@@ -501,6 +565,26 @@ pub struct AppMetadata {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub version: ::std::option::Option<::std::string::String>,
 }
+///As the app sent it, passed on untouched.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
+#[serde(transparent)]
+pub struct AppProvidableContextMetadata(pub ::serde_json::Value);
+impl ::std::ops::Deref for AppProvidableContextMetadata {
+    type Target = ::serde_json::Value;
+    fn deref(&self) -> &::serde_json::Value {
+        &self.0
+    }
+}
+impl ::std::convert::From<AppProvidableContextMetadata> for ::serde_json::Value {
+    fn from(value: AppProvidableContextMetadata) -> Self {
+        value.0
+    }
+}
+impl ::std::convert::From<::serde_json::Value> for AppProvidableContextMetadata {
+    fn from(value: ::serde_json::Value) -> Self {
+        Self(value)
+    }
+}
 ///`AppRequest`
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
 #[serde(tag = "type", deny_unknown_fields)]
@@ -528,6 +612,18 @@ pub enum AppRequest {
     BroadcastRequest {
         meta: AppRequestMeta,
         payload: BroadcastRequestPayload,
+    },
+    ///A request to clear context on a channel.
+    #[serde(rename = "clearContextRequest")]
+    ClearContextRequest {
+        meta: AppRequestMeta,
+        payload: ClearContextRequestPayload,
+    },
+    ///A request from an FDC3-enabled app to close its own window or frame.
+    #[serde(rename = "closeRequest")]
+    CloseRequest {
+        meta: AppRequestMeta,
+        payload: CloseRequestPayload,
     },
     ///A request to unsubscribe a context listener.
     #[serde(rename = "contextListenerUnsubscribeRequest")]
@@ -730,10 +826,6 @@ pub struct BaseImplementationMetadataOptionalFeatures {
     feature is implemented by the Desktop Agent.*/
     #[serde(rename = "DesktopAgentBridging")]
     pub desktop_agent_bridging: bool,
-    /**Used to indicate whether the exposure of 'originating app metadata' for
-    context and intent messages is supported by the Desktop Agent.*/
-    #[serde(rename = "OriginatingAppMetadata")]
-    pub originating_app_metadata: bool,
     /**Used to indicate whether the optional `fdc3.joinUserChannel`,
     `fdc3.getCurrentChannel` and `fdc3.leaveCurrentChannel` are implemented by
     the Desktop Agent.*/
@@ -807,12 +899,7 @@ pub struct BroadcastEventPayload {
     pub channel_id: ::std::option::Option<::std::string::String>,
     ///The context object that was broadcast.
     pub context: Context,
-    ///Details of the application instance that broadcast the context.
-    #[serde(
-        rename = "originatingApp",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
-    pub originating_app: ::std::option::Option<AppIdentifier>,
+    pub metadata: ContextMetadata,
 }
 ///`BroadcastRequestPayload`
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
@@ -823,6 +910,9 @@ pub struct BroadcastRequestPayload {
     pub channel_id: ::std::string::String,
     ///The context object that is to be broadcast.
     pub context: Context,
+    ///Optional metadata supplied by the broadcasting app (`traceId`, `signature`, `antiReplay` and `custom`). This field carries only the app-provided portion of the metadata; the Desktop Agent adds its own `source` and `timestamp` before delivering the enriched `ContextMetadata` to receiving apps. It MUST be omitted when the app did not supply a metadata argument to `broadcast()`.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub metadata: ::std::option::Option<AppProvidableContextMetadata>,
 }
 /**Represents a context channel that applications can use to send and receive
 context data.
@@ -978,6 +1068,100 @@ impl ::std::convert::TryFrom<::std::string::String> for ChannelType {
         value.parse()
     }
 }
+///`ClearContextRequestPayload`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ClearContextRequestPayload {
+    ///The id of the channel to clear the context on.
+    #[serde(rename = "channelId")]
+    pub channel_id: ::std::string::String,
+    ///The type of context to clear for OR `null` indicating that all context types on the channel should be cleared.
+    #[serde(
+        rename = "contextType",
+        deserialize_with = "::std::option::Option::deserialize"
+    )]
+    pub context_type: ::std::option::Option<::std::string::String>,
+}
+///Constants representing the errors that can be encountered when calling the `close` method on the DesktopAgent object (`fdc3`).
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+)]
+pub enum CloseError {
+    ErrorOnClose,
+    ApiTimeout,
+}
+impl ::std::fmt::Display for CloseError {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::ErrorOnClose => f.write_str("ErrorOnClose"),
+            Self::ApiTimeout => f.write_str("ApiTimeout"),
+        }
+    }
+}
+impl ::std::str::FromStr for CloseError {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "ErrorOnClose" => Ok(Self::ErrorOnClose),
+            "ApiTimeout" => Ok(Self::ApiTimeout),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for CloseError {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for CloseError {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///`CloseErrorResponsePayload`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct CloseErrorResponsePayload {
+    pub error: CloseError,
+}
+///`CloseRequestPayload`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Default, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct CloseRequestPayload {}
+///`CloseResponsePayload`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
+#[serde(untagged)]
+pub enum CloseResponsePayload {
+    SuccessResponsePayload(CloseSuccessResponsePayload),
+    ErrorResponsePayload(CloseErrorResponsePayload),
+}
+impl ::std::convert::From<CloseSuccessResponsePayload> for CloseResponsePayload {
+    fn from(value: CloseSuccessResponsePayload) -> Self {
+        Self::SuccessResponsePayload(value)
+    }
+}
+impl ::std::convert::From<CloseErrorResponsePayload> for CloseResponsePayload {
+    fn from(value: CloseErrorResponsePayload) -> Self {
+        Self::ErrorResponsePayload(value)
+    }
+}
+///`CloseSuccessResponsePayload`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Default, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct CloseSuccessResponsePayload {}
 ///Unique identifier for a for an attempt to connect to a Desktop Agent. A Unique UUID should be used in the first (WCP1Hello) message and should be quoted in all subsequent messages to link them to the same connection attempt.
 #[derive(
     ::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd,
@@ -1011,7 +1195,7 @@ impl ::std::str::FromStr for ConnectionAttemptUuid {
         Ok(Self(value.to_string()))
     }
 }
-///An FDC3 context: a JSON object with a `type`. Passed on untouched.
+///As the app sent it, passed on untouched.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
 #[serde(transparent)]
 pub struct Context(pub ::serde_json::Value);
@@ -1031,6 +1215,23 @@ impl ::std::convert::From<::serde_json::Value> for Context {
         Self(value)
     }
 }
+///`ContextClearedEventPayload`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ContextClearedEventPayload {
+    ///The Id of the channel that was cleared.
+    #[serde(
+        rename = "channelId",
+        deserialize_with = "::std::option::Option::deserialize"
+    )]
+    pub channel_id: ::std::option::Option<::std::string::String>,
+    ///The type of context that was cleared, or null if all types were cleared.
+    #[serde(
+        rename = "contextType",
+        deserialize_with = "::std::option::Option::deserialize"
+    )]
+    pub context_type: ::std::option::Option<::std::string::String>,
+}
 ///`ContextListenerUnsubscribeRequestPayload`
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -1038,13 +1239,28 @@ pub struct ContextListenerUnsubscribeRequestPayload {
     #[serde(rename = "listenerUUID")]
     pub listener_uuid: ListenerUuid,
 }
-/**Metadata relating to a context or intent and context received through the
-`addContextListener` and `addIntentListener` functions.*/
+///Metadata relating to a broadcastEvent or intentEvent, which may include metadata provided by the Desktop Agent or the App that initiated the broadcast, raise intent or open request.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct ContextMetadata {
+    ///Anti-replay claims supplied with signed context (e.g. merged from intentResultRequest metadata into resultMetadata).
+    #[serde(
+        rename = "antiReplay",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub anti_replay: ::std::option::Option<AntiReplay>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub custom: ::std::option::Option<::serde_json::Value>,
+    ///A Detached JSON Web Signature (JWS) proving the authenticity and integrity of the context.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub signature: ::std::option::Option<DetachedSignature>,
     ///Identifier for the app instance that sent the context and/or intent.
     pub source: AppIdentifier,
+    ///The timestamp when the context or intent was created, encoded according to [ISO 8601-1:2019](https://www.iso.org/standard/70907.html) with a timezone indicator.
+    pub timestamp: ::std::string::String,
+    ///A unique identifier for the context or intent that can be used to trace the context or intent through the system.
+    #[serde(rename = "traceId")]
+    pub trace_id: ::std::string::String,
 }
 ///`CreatePrivateChannelErrorResponsePayload`
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
@@ -1095,6 +1311,26 @@ pub struct DesktopAgentIdentifier {
     particular Desktop Agent.*/
     #[serde(rename = "desktopAgent")]
     pub desktop_agent: ::std::string::String,
+}
+///As the app sent it, passed on untouched.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
+#[serde(transparent)]
+pub struct DetachedSignature(pub ::serde_json::Value);
+impl ::std::ops::Deref for DetachedSignature {
+    type Target = ::serde_json::Value;
+    fn deref(&self) -> &::serde_json::Value {
+        &self.0
+    }
+}
+impl ::std::convert::From<DetachedSignature> for ::serde_json::Value {
+    fn from(value: DetachedSignature) -> Self {
+        value.0
+    }
+}
+impl ::std::convert::From<::serde_json::Value> for DetachedSignature {
+    fn from(value: ::serde_json::Value) -> Self {
+        Self(value)
+    }
 }
 /**A system channel will be global enough to have a presence across many apps. This gives us some hints
 to render them in a standard way. It is assumed it may have other properties too, but if it has these,
@@ -1255,11 +1491,14 @@ pub struct Fdc3Event {
 pub enum Fdc3EventType {
     #[serde(rename = "USER_CHANNEL_CHANGED")]
     UserChannelChanged,
+    #[serde(rename = "CONTEXT_CLEARED")]
+    ContextCleared,
 }
 impl ::std::fmt::Display for Fdc3EventType {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::UserChannelChanged => f.write_str("USER_CHANNEL_CHANGED"),
+            Self::ContextCleared => f.write_str("CONTEXT_CLEARED"),
         }
     }
 }
@@ -1268,6 +1507,7 @@ impl ::std::str::FromStr for Fdc3EventType {
     fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "USER_CHANNEL_CHANGED" => Ok(Self::UserChannelChanged),
+            "CONTEXT_CLEARED" => Ok(Self::ContextCleared),
             _ => Err("invalid value".into()),
         }
     }
@@ -1731,13 +1971,16 @@ impl ::std::convert::From<GetCurrentContextErrorResponsePayload>
         Self::ErrorResponsePayload(value)
     }
 }
-///`GetCurrentContextSuccessResponsePayload`
+///The response payload for a getCurrentContext request. The `context` and `metadata` fields are coupled: when `context` is a non-null context object, `metadata` MUST be present and contain the complete `ContextMetadata` associated with that context (so that `getCurrentContextWithMetadata()` never needs fabricated metadata); when `context` is `null`, `metadata` MUST also be `null`.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct GetCurrentContextSuccessResponsePayload {
     ///The most recently broadcast context object (of the specified type, if one was specified), or `null` if none was available in the channel.
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub context: ::std::option::Option<Context>,
+    ///The `ContextMetadata` associated with the returned context. When `context` is non-null this MUST be present and complete, carrying the provenance (`source`, `timestamp` and any app-provided fields such as `traceId`, `signature`, `antiReplay` and `custom`) retained for that context by the Desktop Agent. When `context` is `null` this MUST be `null`. It is used by `getCurrentContextWithMetadata()` to return both the context and its metadata; `getCurrentContext()` uses the same response but ignores this field.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub metadata: ::std::option::Option<ContextMetadata>,
 }
 ///`GetInfoErrorResponsePayload`
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
@@ -1928,10 +2171,6 @@ pub struct ImplementationMetadataOptionalFeatures {
     feature is implemented by the Desktop Agent.*/
     #[serde(rename = "DesktopAgentBridging")]
     pub desktop_agent_bridging: bool,
-    /**Used to indicate whether the exposure of 'originating app metadata' for
-    context and intent messages is supported by the Desktop Agent.*/
-    #[serde(rename = "OriginatingAppMetadata")]
-    pub originating_app_metadata: bool,
     /**Used to indicate whether the optional `fdc3.joinUserChannel`,
     `fdc3.getCurrentChannel` and `fdc3.leaveCurrentChannel` are implemented by
     the Desktop Agent.*/
@@ -1946,12 +2185,7 @@ pub struct IntentEventPayload {
     pub context: Context,
     ///The intent that was raised.
     pub intent: ::std::string::String,
-    ///Details of the application instance that raised the intent.
-    #[serde(
-        rename = "originatingApp",
-        skip_serializing_if = "::std::option::Option::is_none"
-    )]
-    pub originating_app: ::std::option::Option<AppIdentifier>,
+    pub metadata: ContextMetadata,
     ///The requestUuid value of the raiseIntentRequest that the intentEvent being sent relates to.
     #[serde(rename = "raiseIntentRequestUuid")]
     pub raise_intent_request_uuid: ::std::string::String,
@@ -2028,6 +2262,9 @@ pub struct IntentResultRequestPayload {
     pub intent_event_uuid: ::std::string::String,
     #[serde(rename = "intentResult")]
     pub intent_result: IntentResult,
+    ///Optional app-provided metadata returned by the intent handler alongside a context result (i.e. when the handler returns a ContextWithMetadata object). The Desktop Agent will merge this with its own generated metadata before delivering to the raising app via raiseIntentResultResponse.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub metadata: ::std::option::Option<AppProvidableContextMetadata>,
     ///The requestUuid value of the raiseIntentRequest that the result being sent relates to.
     #[serde(rename = "raiseIntentRequestUuid")]
     pub raise_intent_request_uuid: ::std::string::String,
@@ -2136,6 +2373,36 @@ impl ::std::str::FromStr for ListenerUuid {
     fn from_str(value: &str) -> ::std::result::Result<Self, Self::Err> {
         Ok(Self(value.to_string()))
     }
+}
+///Verification outcomes for signed context objects.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct MessageAuthenticity {
+    ///The signature algorithm used (from JWS protected header).
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub alg: ::std::option::Option<::std::string::String>,
+    #[serde(
+        rename = "antiReplayClaims",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub anti_replay_claims: ::std::option::Option<AntiReplay>,
+    ///Human-readable diagnostics (optional).
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub errors: ::std::vec::Vec<::std::string::String>,
+    ///The JSON Web Key Set URL where the public key can be retrieved (from JWS protected header).
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub jku: ::std::option::Option<::std::string::String>,
+    ///The key identifier used to sign the message (from JWS protected header).
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub kid: ::std::option::Option<::std::string::String>,
+    ///Indicates whether the context includes a signature, but check other fields to see if the signature is valid.
+    pub signed: bool,
+    ///True if the signing key was obtained from an approved/trusted source.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub trusted: ::std::option::Option<bool>,
+    ///True if the JWS cryptographically verifies against the signed bytes.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub valid: ::std::option::Option<bool>,
 }
 ///Constants representing the errors that can be encountered when calling the `open` method on the DesktopAgent object (`fdc3`).
 #[derive(
@@ -2269,6 +2536,9 @@ pub struct OpenRequestPayload {
     ///If a Context object is passed in, this object will be provided to the opened application via a contextListener. The Context argument is functionally equivalent to opening the target app with no context and broadcasting the context directly to it.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub context: ::std::option::Option<Context>,
+    ///Optional metadata supplied by the calling app (`traceId`, `signature`, `antiReplay` and `custom`) to accompany any `context` delivered to the opened app. This field carries only the app-provided portion of the metadata; the Desktop Agent adds its own `source` and `timestamp` before delivering the enriched `ContextMetadata`. It MUST be omitted when the app did not supply a metadata argument to `open()`.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub metadata: ::std::option::Option<AppProvidableContextMetadata>,
 }
 ///`OpenResponsePayload`
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
@@ -2447,17 +2717,27 @@ impl ::std::convert::TryFrom<::std::string::String> for PrivateChannelEventType 
 }
 ///`PrivateChannelOnAddContextListenerEventPayload`
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct PrivateChannelOnAddContextListenerEventPayload {
-    ///The type of the context listener added to the channel by another app, or null if it will listen to all types.
-    #[serde(
-        rename = "contextType",
-        deserialize_with = "::std::option::Option::deserialize"
-    )]
-    pub context_type: ::std::option::Option<::std::string::String>,
-    ///The Id of the PrivateChannel that the listener was added to.
-    #[serde(rename = "privateChannelId")]
-    pub private_channel_id: ::std::string::String,
+#[serde(untagged, deny_unknown_fields)]
+pub enum PrivateChannelOnAddContextListenerEventPayload {
+    Variant0 {
+        ///The type of the context listener added to the channel by another app, or null if it will listen to all types.
+        #[serde(
+            rename = "contextType",
+            deserialize_with = "::std::option::Option::deserialize"
+        )]
+        context_type: ::std::option::Option<::std::string::String>,
+        ///The Id of the PrivateChannel that the listener was added to.
+        #[serde(rename = "privateChannelId")]
+        private_channel_id: ::std::string::String,
+    },
+    Variant1 {
+        ///Array of context types the listener was added for.
+        #[serde(rename = "contextTypes")]
+        context_types: ::std::vec::Vec<::std::string::String>,
+        ///The Id of the PrivateChannel that the listener was added to.
+        #[serde(rename = "privateChannelId")]
+        private_channel_id: ::std::string::String,
+    },
 }
 ///`PrivateChannelOnDisconnectEventPayload`
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
@@ -2469,17 +2749,27 @@ pub struct PrivateChannelOnDisconnectEventPayload {
 }
 ///`PrivateChannelOnUnsubscribeEventPayload`
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct PrivateChannelOnUnsubscribeEventPayload {
-    ///The type of the context listener unsubscribed from the channel by another app, or null if it was listening to all types.
-    #[serde(
-        rename = "contextType",
-        deserialize_with = "::std::option::Option::deserialize"
-    )]
-    pub context_type: ::std::option::Option<::std::string::String>,
-    ///The Id of the PrivateChannel that the listener was unsubscribed from.
-    #[serde(rename = "privateChannelId")]
-    pub private_channel_id: ::std::string::String,
+#[serde(untagged, deny_unknown_fields)]
+pub enum PrivateChannelOnUnsubscribeEventPayload {
+    Variant0 {
+        ///The type of the context listener unsubscribed from the channel by another app, or null if it was listening to all types.
+        #[serde(
+            rename = "contextType",
+            deserialize_with = "::std::option::Option::deserialize"
+        )]
+        context_type: ::std::option::Option<::std::string::String>,
+        ///The Id of the PrivateChannel that the listener was unsubscribed from.
+        #[serde(rename = "privateChannelId")]
+        private_channel_id: ::std::string::String,
+    },
+    Variant1 {
+        ///Array of context types the listener was unsubscribed for.
+        #[serde(rename = "contextTypes")]
+        context_types: ::std::vec::Vec<::std::string::String>,
+        ///The Id of the PrivateChannel that the listener was unsubscribed from.
+        #[serde(rename = "privateChannelId")]
+        private_channel_id: ::std::string::String,
+    },
 }
 ///`PrivateChannelUnsubscribeEventListenerRequestPayload`
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
@@ -2561,6 +2851,15 @@ pub struct RaiseIntentForContextRequestPayload {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub app: ::std::option::Option<AppIdentifier>,
     pub context: Context,
+    ///Optional metadata supplied by the calling app (`traceId`, `signature`, `antiReplay` and `custom`) to accompany the `context`. This field carries only the app-provided portion of the metadata; the Desktop Agent adds its own `source` and `timestamp` before delivering the enriched `ContextMetadata`. It MUST be omitted when the app did not supply a metadata argument to `raiseIntentForContext()`.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub metadata: ::std::option::Option<AppProvidableContextMetadata>,
+    ///Indicates how an instance of the target application should be selected. When `true`, a new instance of the target application MUST be launched even if existing instances are available. When `false`, an existing instance MUST be used and a new instance MUST NOT be launched (if no suitable instance is available the request fails with TargetInstanceUnavailable). When omitted, the Desktop Agent applies its default resolution behavior.
+    #[serde(
+        rename = "newInstance",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub new_instance: ::std::option::Option<bool>,
 }
 ///There are 3 possible responses to a raiseIntentForContext request, each of which sets a single property in the payload: Success (`intentResolution`), Needs further resolution (`appIntents`) or Error (`error`).
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
@@ -2607,6 +2906,15 @@ pub struct RaiseIntentRequestPayload {
     pub app: ::std::option::Option<AppIdentifier>,
     pub context: Context,
     pub intent: ::std::string::String,
+    ///Optional metadata supplied by the calling app (`traceId`, `signature`, `antiReplay` and `custom`) to accompany the raised intent's `context`. This field carries only the app-provided portion of the metadata; the Desktop Agent adds its own `source` and `timestamp` before delivering the enriched `ContextMetadata`. It MUST be omitted when the app did not supply a metadata argument to `raiseIntent()`.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub metadata: ::std::option::Option<AppProvidableContextMetadata>,
+    ///Indicates how an instance of the target application should be selected. When `true`, a new instance of the target application MUST be launched even if existing instances are available. When `false`, an existing instance MUST be used and a new instance MUST NOT be launched (if no suitable instance is available the request fails with TargetInstanceUnavailable). When omitted, the Desktop Agent applies its default resolution behavior.
+    #[serde(
+        rename = "newInstance",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub new_instance: ::std::option::Option<bool>,
 }
 ///There are 3 possible responses to a raiseIntent request, each of which sets a single property in the payload: Success (`intentResolution`), Needs further resolution (`appIntent`) or Error (`error`).
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
@@ -2666,6 +2974,12 @@ impl ::std::convert::From<RaiseIntentResultErrorResponsePayload>
 pub struct RaiseIntentResultSuccessResponsePayload {
     #[serde(rename = "intentResult")]
     pub intent_result: IntentResult,
+    ///Metadata for the intent result, generated by the Desktop Agent and merged with any app-provided metadata from the intentResultRequest. Always present, even for void or channel results.
+    #[serde(
+        rename = "resultMetadata",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub result_metadata: ::std::option::Option<ContextMetadata>,
 }
 ///`RaiseIntentSuccessResponsePayload`
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]

@@ -1,7 +1,7 @@
 {
   "name": "qordia",
   "private": true,
-  "description": "Open-source desktop interop platform on Tauri 2 and FDC3 2.2.",
+  "description": "Open-source desktop interop platform on Tauri 2 and FDC3 3.0.",
   "license": "MIT OR Apache-2.0",
   "type": "module",
   "packageManager": "pnpm@11.13.1",

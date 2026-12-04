@@ -6,6 +6,7 @@ mod channels;
 mod connections;
 mod intents;
 mod members;
+mod metadata;
 mod private;
 mod raise;
 mod resolving;

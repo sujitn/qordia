@@ -7,7 +7,7 @@ use qordia_core::{AppId, InstanceId, Limit};
 use qordia_fdc3::Launch;
 use serde_json::{Value, json};
 
-use crate::support::{Desk, Sent, apps, instrument, kinds};
+use crate::support::{Desk, Sent, apps, instrument, kinds, metadata};
 
 /// Raises `intent` with an instrument at `target` (none when null), and returns what the
 /// agent sent.
@@ -40,10 +40,10 @@ fn analysis_raised(desk: &mut Desk) -> (InstanceId, InstanceId, Value) {
     let sent = raise(desk, &blotter, "ViewAnalysis", &Value::Null);
     let expected = [("c1", "intentEvent"), ("b1", "raiseIntentResponse")];
     assert_eq!(kinds(&sent), expected);
-    let origin = json!({ "appId": "blotter", "instanceId": "b1" });
-    let event = json!({ "intent": "ViewAnalysis", "context": instrument("AAPL"),
-        "originatingApp": origin, "raiseIntentRequestUuid": "r1" });
-    assert_eq!(sent[0].1["payload"], event);
+    let event = &sent[0].1["payload"];
+    let expected = json!({ "intent": "ViewAnalysis", "context": instrument("AAPL"),
+        "metadata": metadata("blotter", "b1", event), "raiseIntentRequestUuid": "r1" });
+    assert_eq!(*event, expected);
     let source = json!({ "appId": "chart", "instanceId": "c1" });
     let resolution = json!({ "intentResolution": { "intent": "ViewAnalysis", "source": source } });
     assert_eq!(sent[1].1["payload"], resolution);
@@ -61,7 +61,7 @@ fn an_intent_one_instance_handles_goes_to_it_and_its_result_back() {
         ("c1", "intentResultResponse"),
     ];
     assert_eq!(kinds(&paid), expected);
-    assert_eq!(paid[0].1["payload"], json!({ "intentResult": result }));
+    assert_eq!(paid[0].1["payload"]["intentResult"], result);
     assert_eq!(paid[0].1["meta"]["requestUuid"], "r1");
     // A result goes once.
     let again = desk.give_result(&chart, &event, &json!({}));

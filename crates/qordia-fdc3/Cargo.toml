@@ -1,6 +1,6 @@
 [package]
 name = "qordia-fdc3"
-description = "FDC3 2.2 desktop agent (channels, intents, routing, resolution) behind a Transport port."
+description = "FDC3 3.0 desktop agent (channels, intents, routing, resolution) behind a Transport port."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

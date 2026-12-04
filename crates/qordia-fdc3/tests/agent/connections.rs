@@ -20,7 +20,7 @@ fn get_info_describes_the_agent_and_the_caller() {
         json!({ "appId": "blotter", "instanceId": "b1" })
     );
     let info = &answer["payload"]["implementationMetadata"];
-    assert_eq!(info["fdc3Version"], "2.2");
+    assert_eq!(info["fdc3Version"], "3.0");
     assert_eq!(info["provider"], "Qordia");
     assert_eq!(info["optionalFeatures"]["DesktopAgentBridging"], false);
     assert_eq!(
@@ -47,7 +47,7 @@ fn event_listeners_are_added_and_removed() {
     let added = desk.ask(
         &blotter,
         "addEventListenerRequest",
-        &json!({ "type": "USER_CHANNEL_CHANGED" }),
+        &json!({ "type": "USER_CHANNEL_CHANGED", "channelId": null }),
     );
     let uuid = added["payload"]["listenerUUID"].clone();
     assert!(uuid.is_string(), "{added}");
@@ -68,14 +68,14 @@ fn an_instance_holds_at_most_the_listener_cap() {
         let added = desk.ask(
             &blotter,
             "addEventListenerRequest",
-            &json!({ "type": null }),
+            &json!({ "type": null, "channelId": null }),
         );
         assert!(added["payload"]["listenerUUID"].is_string(), "{added}");
     }
     let refused = desk.ask(
         &blotter,
         "addEventListenerRequest",
-        &json!({ "type": null }),
+        &json!({ "type": null, "channelId": null }),
     );
     assert_eq!(refused["payload"], json!({ "error": "CreationFailed" }));
 }

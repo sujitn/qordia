@@ -28,7 +28,7 @@ const NO_CHANNEL_SELECTOR: ChannelSelector = {
 };
 
 /**
- * A standard FDC3 2.2 `DesktopAgent`: the FINOS reference proxy over `messaging`, which asks
+ * A standard FDC3 3.0 `DesktopAgent`: the FINOS reference proxy over `messaging`, which asks
  * `chooseIntent` when the user must pick the app for an intent. Call `connect()` on it before
  * use.
  */
@@ -51,6 +51,6 @@ export function createDesktopAgent(
   );
   const apps = new DefaultAppSupport(messaging, EXCHANGE_TIMEOUT_MS, APP_LAUNCH_TIMEOUT_MS);
   const connectables = [heartbeat, channels, resolver, NO_CHANNEL_SELECTOR];
-  // The proxy's own default is meant to be WARN but is set where it has no effect (2.2.3).
+  // The proxy's own default is meant to be WARN but is set where it has no effect (3.0.0).
   return new DesktopAgentProxy(heartbeat, channels, intents, apps, connectables, LogLevel.WARN);
 }

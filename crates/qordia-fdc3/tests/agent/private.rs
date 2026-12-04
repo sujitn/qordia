@@ -34,8 +34,8 @@ fn a_private_channel_is_its_creators_alone() {
         assert_eq!(desk.error(&chart, kind, payload), "AccessDenied", "{kind}");
     }
     desk.ask(&blotter, "broadcastRequest", &broadcast);
-    let current = desk.ask(&blotter, "getCurrentContextRequest", &reading(&id));
-    assert_eq!(current["payload"], json!({ "context": context }));
+    let current = desk.answer(&blotter, "getCurrentContextRequest", &reading(&id));
+    assert_eq!(current["context"], context);
     let watched = desk.ask(&blotter, "privateChannelAddEventListenerRequest", &watch);
     assert!(watched["payload"]["listenerUUID"].is_string(), "{watched}");
     // Even the creator cannot take it as an app channel.

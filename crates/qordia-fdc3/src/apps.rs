@@ -14,9 +14,8 @@ use qordia_types::fdc3::{
 };
 
 use crate::agent::Agent;
-use crate::channel;
+use crate::turn::Turn;
 use crate::waiting::{Asker, Awaits};
-use crate::wire::Turn;
 
 impl Agent {
     /// Answers a request about apps, or gives the request back. `None` means the answer
@@ -89,9 +88,11 @@ impl Agent {
     ) -> Result<(), OpenError> {
         let found = self.directory.find(&payload.app.app_id);
         let app = found.ok_or(OpenError::AppNotFound)?.id.clone();
-        let context = payload.context.map(channel::check).transpose();
-        let context = context.map_err(|_| OpenError::MalformedContext)?;
-        let origin = self.identify(from).ok_or(OpenError::ErrorOnLaunch)?;
+        let said = payload.metadata;
+        let context = payload.context;
+        let delivery = context.map(|context| self.delivery(turn, from, context, said));
+        let delivery = delivery.transpose();
+        let delivery = delivery.map_err(|_| OpenError::MalformedContext)?;
         if !self.room_to_wait(true) {
             return Err(OpenError::ErrorOnLaunch);
         }
@@ -99,10 +100,9 @@ impl Agent {
         let asker = Asker {
             from: from.clone(),
             request: request.clone(),
-            origin,
             gone: false,
         };
-        self.wait(turn, asker, instance, app, Awaits::Open(context));
+        self.wait(turn, asker, instance, app, Awaits::Open(delivery));
         Ok(())
     }
 }
@@ -111,10 +111,9 @@ impl Agent {
 pub(crate) fn info(caller: &AppMetadata) -> GetInfoResponsePayload {
     let implementation_metadata = ImplementationMetadata {
         app_metadata: caller.clone(),
-        fdc3_version: "2.2".to_owned(),
+        fdc3_version: "3.0".to_owned(),
         optional_features: ImplementationMetadataOptionalFeatures {
             desktop_agent_bridging: false,
-            originating_app_metadata: true,
             user_channel_membership_ap_is: true,
         },
         provider: "Qordia".to_owned(),
