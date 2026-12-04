@@ -68,7 +68,7 @@ pub enum SyncedKind {
 
 impl SyncedKind {
     /// Every kind.
-    pub const ALL: [Self; 3] = [Self::Workspace, Self::State, Self::Settings];
+    pub const ALL: [Self; 3] = [Self::Workspace, Self::Settings, Self::State];
 
     /// Its name in the state service's protocol.
     #[must_use]
@@ -130,6 +130,18 @@ impl Place {
         let kind = SyncedKind::ALL.into_iter().find(|it| it.name() == kind)?;
         let kind = Kind::Synced(kind);
         Some(Self { desk, owner, kind })
+    }
+
+    /// Every place of `user` that a state service has, the team's among them. Those with layouts come
+    /// first, as a new computer waits for them.
+    pub fn all_synced(desk: &PlatformId, user: &UserKey) -> impl Iterator<Item = Self> {
+        SyncedKind::ALL.into_iter().flat_map(|kind| {
+            [Owner::User(user.clone()), Owner::Team].map(|owner| Self {
+                desk: desk.clone(),
+                owner,
+                kind: Kind::Synced(kind),
+            })
+        })
     }
 
     /// Checks that users may change what is in this place.
@@ -214,10 +226,13 @@ impl Key {
         Self::within("shared/", name)
     }
 
-    /// The app whose own state this is the key of, if it is.
-    pub(crate) fn app(&self) -> Option<&str> {
-        let (app, _) = self.0.strip_prefix("app/")?.split_once('/')?;
-        Some(app)
+    /// What apps call the state with this key, and the app whose own it is, if they do not share it.
+    pub(crate) fn state(&self) -> Option<(&str, Option<&str>)> {
+        if let Some(name) = self.0.strip_prefix("shared/") {
+            return Some((name, None));
+        }
+        let (app, name) = self.0.strip_prefix("app/")?.split_once('/')?;
+        Some((name, Some(app)))
     }
 
     /// The key that a store or a state service gave.

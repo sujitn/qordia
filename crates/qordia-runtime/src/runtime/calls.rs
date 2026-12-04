@@ -114,7 +114,9 @@ impl Runtime {
         match self.run(caller, command, args) {
             Ok(Next::Answer(answer)) => reply(Ok(answer)),
             Ok(Next::Describe(instance)) => self.describe(instance, reply),
-            Ok(Next::Token(scopes)) => self.get_token(scopes, reply),
+            Ok(Next::Token(scopes)) => {
+                self.get_token(scopes, reply);
+            }
             Ok(Next::SignIn) => self.sign_in(reply),
             Ok(Next::Save(name)) => self.save_workspace(name, reply),
             Err(error) => reply(Err(to_platform_error(&error))),

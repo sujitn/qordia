@@ -4,11 +4,12 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::sync_channel;
 
 use proptest::prelude::*;
 use qordia_core::{Limit, Timestamp};
 use qordia_types::state_v1::StateDocument;
-use qordia_workspace::fakes::{MemoryStore, check_store, document, place};
+use qordia_workspace::fakes::{self, MemoryStore, check_store, document, place};
 use qordia_workspace::{
     Documents, Etag, Expected, Key, Owner, Page, Place, PlatformId, Report, StateStore, StoreError,
     Stored, SyncedKind, sync,
@@ -94,7 +95,7 @@ impl Desk {
             documents: Documents {
                 store: Arc::new(MemoryStore::new()),
                 by: machine.into(),
-                synced: true,
+                edited: Some(sync_channel(1).0),
             },
             skew,
         }
@@ -129,13 +130,7 @@ impl Desk {
 
 /// What `store` has, by key.
 fn documents(store: &dyn StateStore) -> Vec<(Key, StateDocument)> {
-    let place = state();
-    let keys = store.list(&place, None).unwrap().entries;
-    let document = |key: Key| {
-        let stored = store.read(&place, &key).unwrap().unwrap();
-        (key, stored.document)
-    };
-    keys.into_iter().map(|(key, _)| document(key)).collect()
+    fakes::documents(store, &state()).unwrap()
 }
 
 #[derive(Clone, Debug)]
@@ -357,7 +352,7 @@ fn a_full_queue_takes_only_documents_that_wait_already() {
         desk.remove(&format!("key {n}"));
     }
     full(desk.try_save("one more", 0, 0));
-    desk.documents.synced = false;
+    desk.documents.edited = None;
     desk.save("one more", 0, 0);
 }
 
@@ -365,7 +360,7 @@ fn a_full_queue_takes_only_documents_that_wait_already() {
 #[cfg_attr(miri, ignore = "1024 saves, slow under Miri; the test step runs it")]
 fn a_place_holds_only_so_many_documents() {
     let mut desk = Desk::new("a", 0);
-    desk.documents.synced = false;
+    desk.documents.edited = None;
     for n in 0..Limit::DocumentsPerPlace.max() {
         desk.save(&format!("key {n}"), 0, 0);
     }

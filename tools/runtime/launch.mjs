@@ -1,6 +1,7 @@
 // Builds the runtime as CI does, and runs it for a test with its DevTools open. Windows only: the
 // tests drive the webviews over WebView2's DevTools protocol.
 import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 
@@ -59,9 +60,12 @@ async function launch(desk, log, env) {
   return {
     port,
     exited,
-    stop: () => {
+    stop: async () => {
       child.removeAllListeners('exit');
-      child.kill();
+      if (child.kill()) {
+        // Until then, it has its files open.
+        await once(child, 'exit');
+      }
     },
   };
 }
@@ -84,8 +88,16 @@ export async function drive(desk, log, test, env) {
     printEnd(log);
     throw error;
   } finally {
-    runtime.stop();
+    await runtime.stop();
   }
+}
+
+/**
+ * The manifest entry of an app whose page `writeDesk` writes.
+ * @param {string} appId
+ */
+export function testApp(appId) {
+  return { appId, title: appId, type: 'web', details: { url: `${appId}/index.html` } };
 }
 
 /**

@@ -5,8 +5,10 @@ mod choices;
 mod fdc3;
 mod layouts;
 mod monitors;
+mod saving;
 mod session;
 mod state;
+mod sync;
 mod windows;
 
 use std::collections::BTreeMap;
@@ -27,6 +29,7 @@ pub use choices::IntentChoice;
 
 use crate::error::RuntimeError;
 use crate::events::EventSink;
+use crate::state::StateSync;
 use layouts::Layout;
 use monitors::Monitors;
 use session::Session;
@@ -60,6 +63,8 @@ pub struct Ports {
     pub entropy: Arc<dyn Entropy>,
     /// Keeps layouts and state on this computer.
     pub state: Arc<dyn StateStore>,
+    /// Keeps them for the user's other computers, if the manifest names a state service.
+    pub sync: Option<StateSync>,
 }
 
 /// One running desk: its manifest, its windows, its FDC3 desktop agent and the ports it works
@@ -79,6 +84,8 @@ pub struct Runtime {
     layout: Mutex<Layout>,
     /// Held only to read or write it.
     monitors: Mutex<Monitors>,
+    /// Held while apps hear what a state key has become.
+    telling: Mutex<()>,
     /// Whether the secret store still has a session that is over. Changes with the broker held.
     uncleared: AtomicBool,
     /// Layouts and state.
@@ -97,7 +104,7 @@ impl Runtime {
         let documents = Documents {
             store: Arc::clone(&ports.state),
             by: InstanceId::generate(&*ports.ids).to_string().into(),
-            synced: manifest.state().remote.is_some(),
+            edited: ports.sync.as_ref().map(|sync| sync.due.clone()),
         };
         Self {
             manifest,
@@ -109,6 +116,7 @@ impl Runtime {
             owned: Mutex::new(BTreeMap::new()),
             layout: Mutex::new(Layout::default()),
             monitors: Mutex::new(Monitors::default()),
+            telling: Mutex::new(()),
             uncleared: AtomicBool::new(false),
             documents,
             ports,

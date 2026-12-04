@@ -65,12 +65,15 @@ impl Runtime {
         self.tell(Input::GiveUp(AuthError::Cancelled));
     }
 
-    /// Gives `reply` an access token.
-    pub(super) fn get_token(&self, scopes: AppScopes, reply: Reply) {
-        match self.broker() {
-            Ok(mut broker) => self.drive(&mut broker, Input::Token { scopes, reply }),
-            Err(error) => reply(Err(to_platform_error(&error))),
+    /// Gives `reply` an access token. Returns whose it is: once their session ends, none comes.
+    pub(super) fn get_token(&self, scopes: AppScopes, reply: Reply) -> UserKey {
+        let mut broker = self.broker();
+        let user = lock(&self.session).user.clone();
+        match &mut broker {
+            Ok(broker) => self.drive(broker, Input::Token { scopes, reply }),
+            Err(error) => reply(Err(to_platform_error(error))),
         }
+        user
     }
 
     /// Sends the user to the provider. `reply` hears how that ends.
@@ -167,6 +170,7 @@ impl Runtime {
                 self.save(user, None);
             }
             self.arrange(before == SessionState::SignedOut);
+            self.wake_sync();
         }
     }
 

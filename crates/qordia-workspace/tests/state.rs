@@ -2,6 +2,7 @@
 #![cfg(test)]
 
 use std::sync::Arc;
+use std::sync::mpsc::sync_channel;
 
 use qordia_core::{AppId, AppKey, Limit, Timestamp};
 use qordia_types::state_event_v1::StateScope;
@@ -19,7 +20,7 @@ impl Desk {
         Self(Documents {
             store: Arc::new(MemoryStore::new()),
             by: "a".into(),
-            synced: true,
+            edited: Some(sync_channel(1).0),
         })
     }
 
@@ -185,4 +186,19 @@ fn a_value_has_a_largest_size() {
     desk.set(&at, json!(text), false).unwrap();
     let large = desk.set(&at, json!(format!("{text}a")), false);
     assert!(matches!(large, Err(StoreError::Limit(_))), "{large:?}");
+}
+
+#[test]
+fn only_edits_that_leave_the_computer_ask_for_a_sync() {
+    let (edited, edits) = sync_channel(1);
+    let mut desk = Desk::new();
+    desk.0.edited = Some(edited);
+    let asks = |scope, sensitive| {
+        desk.set(&key("alice", "chart", scope), json!(1), sensitive)
+            .unwrap();
+        edits.try_recv().is_ok()
+    };
+    assert!(asks(StateScope::App, false));
+    assert!(!asks(StateScope::Machine, false));
+    assert!(!asks(StateScope::User, true));
 }

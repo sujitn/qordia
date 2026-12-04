@@ -63,7 +63,7 @@ fn an_app_gets_tokens_for_the_scopes_it_declares() {
     let ask = |scope| desk.call(&chart, Command::GetToken, &json!({ "scopes": [scope] }));
     let token = ask("trades");
     respond(&desk);
-    assert_eq!(token.ok(), "access-token offline_access openid trades");
+    assert_eq!(token.ok(), "alice's token for offline_access openid trades");
     let (code, why) = ask("admin").error();
     assert_eq!(code, ErrorCode::PermissionDenied);
     assert_eq!(
@@ -164,6 +164,8 @@ fn a_window_that_opens_after_its_session_closes() {
     desk.host.take();
     desk.opened(&late);
     assert_eq!(desk.host.take(), [Request::Close(late)]);
+    desk.wait(Duration::from_secs(5));
+    desk.host.take();
     desk.open("chart");
     assert!(matches!(desk.host.take()[..], [Request::Open(_)]));
 }

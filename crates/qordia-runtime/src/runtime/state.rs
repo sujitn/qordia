@@ -5,7 +5,7 @@ use qordia_manifest::App;
 use qordia_permissions::check_state;
 use qordia_types::state_event_v1::{StateEvent, StateEventType, StateScope};
 use qordia_windows::WindowError;
-use qordia_workspace::{StateKey, UserKey};
+use qordia_workspace::{Owner, StateKey};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -27,14 +27,6 @@ struct NewValue {
     sensitive: bool,
 }
 
-/// The state that a call is about.
-struct Subject {
-    user: UserKey,
-    scope: StateScope,
-    name: String,
-    key: StateKey,
-}
-
 impl Runtime {
     /// `get_state`, for `me`, an instance of `app`.
     pub(super) fn get_state(
@@ -43,8 +35,8 @@ impl Runtime {
         app: &App,
         args: &Value,
     ) -> Result<Answer, RuntimeError> {
-        let subject = self.subject(me, app, args)?;
-        Ok(Answer::Value(self.documents.state(&subject.key)?))
+        let at = self.state_key(me, app, args)?;
+        Ok(Answer::Value(self.documents.state(&at)?))
     }
 
     /// `set_state`, for `me`, an instance of `app`.
@@ -54,12 +46,11 @@ impl Runtime {
         app: &App,
         args: &Value,
     ) -> Result<Answer, RuntimeError> {
-        let subject = self.subject(me, app, args)?;
+        let at = self.state_key(me, app, args)?;
         let NewValue { value, sensitive } = read(args)?;
         let now = self.ports.clock.now();
-        let documents = &self.documents;
-        documents.set_state(&subject.key, value.clone(), sensitive, now)?;
-        self.state_changed(app, subject, Some(value));
+        self.documents.set_state(&at, value, sensitive, now)?;
+        self.state_changed(&at);
         Ok(Answer::Passed)
     }
 
@@ -70,43 +61,50 @@ impl Runtime {
         app: &App,
         args: &Value,
     ) -> Result<Answer, RuntimeError> {
-        let subject = self.subject(me, app, args)?;
-        self.documents.remove_state(&subject.key)?;
-        self.state_changed(app, subject, None);
+        let at = self.state_key(me, app, args)?;
+        self.documents.remove_state(&at)?;
+        self.state_changed(&at);
         Ok(Answer::Passed)
     }
 
-    /// What `args` names. It belongs to the user whose window `me` is, even once that user has
-    /// signed out, so apps can save their work before they close.
-    fn subject(&self, me: &InstanceId, app: &App, args: &Value) -> Result<Subject, RuntimeError> {
-        let Named { scope, key: name } = read(args)?;
+    /// The state that `args` names. It belongs to the user whose window `me` is, even once that user
+    /// has signed out, so apps can save their work before they close.
+    fn state_key(
+        &self,
+        me: &InstanceId,
+        app: &App,
+        args: &Value,
+    ) -> Result<StateKey, RuntimeError> {
+        let Named { scope, key } = read(args)?;
         let scope = scope.unwrap_or(StateScope::App);
         check_state(app, scope)?;
         let user = lock(&self.owned).get(me).map(|owned| owned.user.clone());
         let user = user.ok_or_else(|| WindowError::UnknownInstance(me.clone()))?;
         let desk = self.manifest.platform().id.clone();
-        let key = StateKey::new(desk, user.clone(), &app.key, scope, &name)?;
-        Ok(Subject {
-            user,
-            scope,
-            name,
-            key,
-        })
+        Ok(StateKey::new(desk, user, &app.key, scope, &key)?)
     }
 
-    /// Tells the user's windows that may use `subject`, which is `app`'s if it is no shared state.
-    fn state_changed(&self, app: &App, subject: Subject, value: Option<Value>) {
-        let Subject {
-            user, scope, name, ..
-        } = subject;
-        let audience = self.windows_of(&user, |other| match scope {
-            StateScope::App => other.id == app.id,
-            _ => check_state(other, scope).is_ok(),
-        });
+    /// Tells the windows that may use `at` what it has become.
+    pub(super) fn state_changed(&self, at: &StateKey) {
+        let (scope, name, own) = at.name();
+        let may = |app: &App| match own {
+            Some(own) => app.key.as_str() == own,
+            None => check_state(app, scope).is_ok(),
+        };
+        let audience = match at.owner() {
+            Owner::User(user) => self.windows_of(user, may),
+            Owner::Team | Owner::Machine => self.instances_of(may),
+        };
+        // Each event reads the value in its turn, so the last one has the value that stays.
+        let _turn = lock(&self.telling);
+        let value = match self.documents.state(at) {
+            Ok(value) => value,
+            Err(error) => return tracing::warn!(%error, "cannot read state that changed"),
+        };
         let event = StateEvent {
             type_: StateEventType::StateChanged,
             scope,
-            key: name,
+            key: name.to_owned(),
             value,
         };
         self.ports.events.publish(&Event::State(event), &audience);

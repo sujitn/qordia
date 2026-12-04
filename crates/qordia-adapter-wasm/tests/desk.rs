@@ -113,7 +113,10 @@ fn a_user_has_signed_in_to_a_desk_that_needs_one() {
     let call =
         |command, args| done(desk.call(0, &blotter, command, args, now))["answers"][0][1].take();
     let token = call("get_token", r#"{ "scopes": ["trades"] }"#);
-    assert_eq!(token["Ok"], "access-token offline_access openid trades");
+    assert_eq!(
+        token["Ok"],
+        "alice's token for offline_access openid trades"
+    );
     assert_eq!(call("get_user", "{}")["Ok"]["id"], "alice");
     assert_eq!(
         call("list_windows", "{}")["Ok"].as_array().unwrap().len(),

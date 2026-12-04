@@ -3,12 +3,10 @@
 import { equal, match } from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
-import { text } from 'node:stream/consumers';
 
-import { evaluate, page, until } from '../runtime/devtools.mjs';
-import { RUNTIME, drive, listen } from '../runtime/launch.mjs';
-import { createProvider } from './provider.mjs';
+import { page, until } from '../runtime/devtools.mjs';
+import { RUNTIME, drive } from '../runtime/launch.mjs';
+import { LAUNCHER, clickSignIn, serveSignIn } from './serve.mjs';
 
 const DESK = 'target/sign-in/link.json';
 const LOG = 'target/sign-in/link.log';
@@ -16,19 +14,13 @@ const LOG = 'target/sign-in/link.log';
 equal(follow('link-test.x'), 1, 'the desk is not running');
 equal(follow('../link-test.x'), 1, 'that is no desk');
 
-const idp = createServer();
-const issuer = `http://127.0.0.1:${String(await listen(idp))}`;
-const provider = createProvider(issuer);
-idp.on('request', (request, response) => void provider.callback()(request, response));
 /** @type {(page: string) => void} */
 let visit;
 /** @type {Promise<string>} */
 const visited = new Promise((resolve) => (visit = resolve));
-const browser = createServer((request, response) => {
-  text(request).then(visit).catch(console.error);
-  response.end();
+const { issuer, env, close } = await serveSignIn((url) => {
+  visit(url);
 });
-const QORDIA_TEST_BROWSER = `http://127.0.0.1:${String(await listen(browser))}`;
 const desk = {
   platform: { id: 'link-test', name: 'Link test' },
   auth: { issuer, clientId: 'desk', redirectUri: 'qordia://auth' },
@@ -36,18 +28,16 @@ const desk = {
 };
 writeFileSync(DESK, JSON.stringify(desk));
 try {
-  await drive(DESK, LOG, test, { QORDIA_TEST_BROWSER });
+  await drive(DESK, LOG, test, env);
   console.log('Sign-in links: all checks passed.');
 } finally {
-  idp.close();
-  browser.close();
+  close();
 }
 
 /** @param {number} port */
 async function test(port) {
-  const launcher = await page(port, 'tauri.localhost', 30_000);
-  await until(launcher, "document.querySelector('button')?.textContent === 'Sign in'", 10_000);
-  await evaluate(launcher, "document.querySelector('button').click()");
+  const launcher = await page(port, LAUNCHER, 30_000);
+  await clickSignIn(launcher);
   const state = new URL(await visited).searchParams.get('state') ?? '';
   match(state, /^link-test\./);
   equal(follow('link-test.forged'), 0);

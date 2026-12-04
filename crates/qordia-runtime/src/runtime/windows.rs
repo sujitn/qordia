@@ -49,6 +49,9 @@ impl Runtime {
     /// Reserves an instance of `app` and asks the host for its window.
     pub(super) fn launch(&self, app: &AppId, start: Start) -> Result<InstanceId, RuntimeError> {
         let app = self.app(app)?;
+        if self.is_layout_due() {
+            return Err(RuntimeError::Unsettled);
+        }
         let instance = self.registry().reserve(&app.id, &*self.ports.ids)?;
         self.open_window(app, &instance, start)?;
         Ok(instance)

@@ -56,7 +56,7 @@ pub enum RuntimeError {
     /// Nobody saved a workspace under this name.
     #[error("there is no workspace `{}`", .0.as_str())]
     NoWorkspace(Key),
-    /// The desk could not be saved as its windows were opening or closing.
+    /// The desk's windows are opening or closing, so it cannot be saved, and no other may open.
     #[error("the desk's windows are opening or closing")]
     Unsettled,
     /// The window a call waited for has not opened in time.

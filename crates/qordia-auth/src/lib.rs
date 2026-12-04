@@ -28,7 +28,7 @@ pub use ports::{
     NoEntropy, Presence, Report, SecretStore, StoreError, TokenError,
 };
 pub use provider::Provider;
-pub use scopes::{AppScopes, check_scopes};
+pub use scopes::{AppScopes, check_scopes, state_scopes};
 pub use secrecy::{ExposeSecret, SecretString};
 pub use secret::{AccessToken, RefreshToken};
 pub use session::{Active, Exchange, Live, Locked, Refreshing, Session, SignedOut, SigningIn, Why};

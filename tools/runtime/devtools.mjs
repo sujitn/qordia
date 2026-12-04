@@ -4,6 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 /** @typedef {{ id: string, type: string, url: string, webSocketDebuggerUrl: string }} Page */
 /** @typedef {{ result?: { value?: unknown }, exceptionDetails?: unknown }} Evaluated */
+/** @typedef {{ instanceId: string, position: unknown, size: unknown }} WindowInfo */
 /** @typedef {{ id: number, error?: { message: string }, result?: Evaluated }} Reply */
 
 /**
@@ -14,7 +15,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
  * @param {string} missing what failed to happen, for the error
  * @returns {Promise<T>}
  */
-async function poll(check, timeout, missing) {
+export async function poll(check, timeout, missing) {
   const end = Date.now() + timeout;
   while (Date.now() < end) {
     const found = await check();
@@ -37,6 +38,17 @@ export function page(port, part, timeout, skip = new Set()) {
   const find = async () =>
     (await pages(port)).find((p) => p.type === 'page' && p.url.includes(part) && !skip.has(p.id));
   return poll(find, timeout, `no window opened a page at ${part}`);
+}
+
+/**
+ * The page of the app at `part`, once it can call the runtime.
+ * @param {number} port
+ * @param {string} part
+ */
+export async function openApp(port, part) {
+  const target = await page(port, part, 60_000);
+  await until(target, "typeof fdc3 === 'object' && typeof __QORDIA__ === 'object'", 10_000);
+  return target;
 }
 
 /**
@@ -143,6 +155,15 @@ function outcome({ error, result }, expression) {
  */
 export function call(target, command, args) {
   return evaluate(target, invoke(command, args));
+}
+
+/**
+ * The window of the page's app.
+ * @param {Page} target
+ * @returns {Promise<WindowInfo>}
+ */
+export async function info(target) {
+  return /** @type {WindowInfo} */ (await call(target, 'current_window'));
 }
 
 /**

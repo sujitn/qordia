@@ -9,3 +9,4 @@ mod layouts;
 mod session;
 mod state;
 mod support;
+mod sync;

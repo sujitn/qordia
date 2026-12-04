@@ -105,6 +105,23 @@ pub fn check_store(store: &dyn StateStore, desk: &PlatformId) -> Result<(), Stor
     check_pages(store, &state)
 }
 
+/// What `store` has in `place`, by key.
+///
+/// # Errors
+///
+/// When the store fails.
+pub fn documents(
+    store: &dyn StateStore,
+    place: &Place,
+) -> Result<Vec<(Key, StateDocument)>, StoreError> {
+    let entries = store.list(place, None)?.entries.into_iter();
+    let found = entries.filter_map(|(key, _)| {
+        let stored = store.read(place, &key).transpose()?;
+        Some(stored.map(|stored| (key, stored.document)))
+    });
+    found.collect()
+}
+
 /// Alice's documents of one kind.
 #[must_use]
 pub fn place(desk: &PlatformId, kind: SyncedKind) -> Place {

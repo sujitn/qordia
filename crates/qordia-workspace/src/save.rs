@@ -1,6 +1,7 @@
 //! The desk's own documents, and the rules for changing one.
 
 use std::sync::Arc;
+use std::sync::mpsc::SyncSender;
 
 use qordia_core::{Limit, Timestamp};
 use qordia_types::state_v1::StateDocument;
@@ -38,8 +39,8 @@ pub struct Documents {
     pub store: Arc<dyn StateStore>,
     /// Names this desk in revisions: a random id.
     pub by: Box<str>,
-    /// Whether a state service has them too.
-    pub synced: bool,
+    /// Hears of each edit that the state service is to have, if there is one.
+    pub edited: Option<SyncSender<()>>,
 }
 
 impl Documents {
@@ -97,14 +98,22 @@ impl Documents {
         place.check_writable()?;
         for _ in 0..TRIES {
             let old = self.store.read(place, key)?;
-            if self.synced {
+            if self.edited.is_some() {
                 check_queue(&*self.store, place, key, old.as_ref().map(|old| &old.etag))?;
             }
             match change(old) {
                 Err(StoreError::Stale) => {}
-                done => return done,
+                done => return done.map(|()| self.tell(place)),
             }
         }
         Err(StoreError::Stale)
+    }
+
+    fn tell(&self, place: &Place) {
+        if let Some(edited) = &self.edited
+            && place.synced().is_some()
+        {
+            let _waits_already = edited.try_send(());
+        }
     }
 }

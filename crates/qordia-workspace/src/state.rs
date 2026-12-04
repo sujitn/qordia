@@ -43,6 +43,32 @@ impl StateKey {
         Ok(Self { place, key })
     }
 
+    /// The state whose document is `key` in `place`, if it is state.
+    #[must_use]
+    pub fn at(place: Place, key: Key) -> Option<Self> {
+        let is_state = place.kind == Kind::Synced(SyncedKind::State) && key.state().is_some();
+        is_state.then_some(Self { place, key })
+    }
+
+    /// Whose it is.
+    #[must_use]
+    pub const fn owner(&self) -> &Owner {
+        &self.place.owner
+    }
+
+    /// Its scope, what apps call it there, and the app whose own it is, if they do not share it.
+    #[must_use]
+    pub fn name(&self) -> (StateScope, &str, Option<&str>) {
+        let (name, app) = self.key.state().unwrap_or((self.key.as_str(), None));
+        let scope = match (&self.place.owner, app) {
+            (Owner::User(_), Some(_)) => StateScope::App,
+            (Owner::User(_), None) => StateScope::User,
+            (Owner::Team, _) => StateScope::Team,
+            (Owner::Machine, _) => StateScope::Machine,
+        };
+        (scope, name, app)
+    }
+
     /// Where it is when it is sensitive, and otherwise.
     fn places(&self) -> [Place; 2] {
         let hidden = Place {
@@ -108,13 +134,16 @@ impl Documents {
 
     /// Checks that one app does not take the room of the others with the new key `at`.
     fn check_room(&self, at: &StateKey) -> Result<(), StoreError> {
-        let Some(app) = at.key.app() else {
+        let Some((_, Some(app))) = at.key.state() else {
             return Ok(());
         };
         let mut own = 1;
         for place in at.places() {
             let entries = entries(&place, &*self.store)?;
-            own += entries.keys().filter(|key| key.app() == Some(app)).count();
+            own += entries
+                .keys()
+                .filter(|key| key.state().is_some_and(|(_, of)| of == Some(app)))
+                .count();
         }
         Ok(Limit::KeysPerApp.check(own)?)
     }

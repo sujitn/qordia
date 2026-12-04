@@ -106,6 +106,12 @@ impl StateService for HttpStateService {
             token: token.clone(),
         });
     }
+
+    fn stop(&self) {
+        if let Some(stream) = lock(&self.stream).take() {
+            stream.task.abort();
+        }
+    }
 }
 
 /// Tells `changed` of each event in the stream that `request` asks for.

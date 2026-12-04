@@ -5,6 +5,7 @@ use std::cell::Cell;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::pin;
+use std::sync::mpsc::{Receiver, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
@@ -17,7 +18,7 @@ use qordia_manifest::Manifest;
 use qordia_permissions::Command;
 use qordia_runtime::{
     Caller, Event, EventSink, Fetch, FetchError, Fetched, ManifestSource, Ports, Runtime,
-    load_manifest,
+    StateService, StateSync, load_manifest,
 };
 use qordia_types::{ErrorCode, PlatformError};
 use qordia_windows::fakes::{FakeWindowHost, Request};
@@ -79,6 +80,9 @@ impl EventSink for Recorder {
     }
 }
 
+/// Where users sign in.
+pub(crate) const ISSUER: &str = "https://login.acme.example";
+
 /// Where the fake host opens every window.
 pub(crate) const STATE: WindowState = WindowState {
     corner: Corner {
@@ -126,6 +130,8 @@ pub(crate) struct Desk {
     pub(crate) user: Cell<&'static str>,
     /// What is on the computer, for a desk that starts later.
     pub(crate) store: Arc<MemoryStore>,
+    /// Hears when a sync is due.
+    pub(crate) due: Receiver<()>,
     posted: Cell<u32>,
 }
 
@@ -236,19 +242,34 @@ fn desk_on(store: Arc<MemoryStore>) -> Desk {
 
 /// The same desk, where users sign in and the chart may use the scope `trades`.
 pub(crate) fn desk_with_sign_in() -> Desk {
+    desk_for(manifest_with_sign_in(), Arc::default())
+}
+
+/// The manifest of [`desk_with_sign_in`], which names a state service too.
+pub(crate) fn manifest_with_sign_in() -> Manifest {
     let text = std::fs::read(fixture_path("qordia.json")).unwrap();
     let mut manifest: Value = serde_json::from_slice(&text).unwrap();
     manifest["auth"] = json!({
-        "issuer": "https://login.acme.example", "clientId": "desk", "scopes": ["trades"],
+        "issuer": ISSUER, "clientId": "desk", "scopes": ["trades", "documents"],
         "session": { "idleMinutes": 15 },
     });
     manifest["apps"][1]["auth"] = json!({ "scopes": ["openid", "trades"] });
+    manifest["state"]["remote"] = json!({
+        "url": "https://state.acme.example", "scopes": ["documents"],
+    });
     let location = Url::from_file_path(fixture_path("qordia.json")).unwrap();
-    let manifest = qordia_manifest::parse(manifest.to_string().as_bytes(), &location);
-    desk_for(manifest.unwrap(), Arc::default())
+    qordia_manifest::parse(manifest.to_string().as_bytes(), &location).unwrap()
 }
 
 pub(crate) fn desk_for(manifest: Manifest, store: Arc<MemoryStore>) -> Desk {
+    desk_with(manifest, store, None)
+}
+
+pub(crate) fn desk_with(
+    manifest: Manifest,
+    store: Arc<MemoryStore>,
+    service: Option<Arc<dyn StateService>>,
+) -> Desk {
     let (host, events) = (
         Arc::new(FakeWindowHost::new()),
         Arc::new(Recorder::default()),
@@ -260,6 +281,7 @@ pub(crate) fn desk_for(manifest: Manifest, store: Arc<MemoryStore>) -> Desk {
         Arc::new(FakeBrowser::default()),
     );
     let secrets = Arc::new(MemorySecrets::default());
+    let (due, dues) = sync_channel(1);
     let (presence, entropy) = (
         Arc::new(FakePresence::default()),
         Arc::new(FakeEntropy::default()),
@@ -276,6 +298,7 @@ pub(crate) fn desk_for(manifest: Manifest, store: Arc<MemoryStore>) -> Desk {
         presence: presence.clone(),
         entropy: entropy.clone(),
         state: store.clone(),
+        sync: service.map(|service| StateSync { service, due }),
     };
     Desk {
         runtime: Runtime::new(manifest, ports),
@@ -290,6 +313,7 @@ pub(crate) fn desk_for(manifest: Manifest, store: Arc<MemoryStore>) -> Desk {
         entropy,
         user: Cell::new("alice"),
         store,
+        due: dues,
         posted: Cell::new(0),
     }
 }

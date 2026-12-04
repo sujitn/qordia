@@ -120,6 +120,7 @@ impl Desk {
             presence: Arc::new(FakePresence::default()),
             entropy: Arc::new(FakeEntropy::default()),
             state: Arc::new(MemoryStore::new()),
+            sync: None,
         };
         let desk = Self {
             runtime: Runtime::new(manifest, ports),

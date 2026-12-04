@@ -59,7 +59,7 @@ fn answer(auth: &Auth, user: &str, request: IdpRequest, now: Timestamp) -> IdpAn
             }
         }
         IdpRequest::Refresh { scopes, .. } => IdpAnswer::Refreshed {
-            access: AccessToken::new(format!("access-token {scopes}")),
+            access: AccessToken::new(format!("{user}'s token for {scopes}")),
             lasts: None,
             refresh: None,
         },

@@ -26,4 +26,4 @@ pub use load::{
 pub use runtime::{Answer, AppSummary, Caller, IntentChoice, Ports, Reply, Runtime, TICK};
 #[cfg(not(target_arch = "wasm32"))]
 pub use startup::{ManifestSource, StartupError, manifest_source, sign_in_link};
-pub use state::StateService;
+pub use state::{StateService, StateSync};

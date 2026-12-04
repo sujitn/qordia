@@ -98,7 +98,7 @@ fn run(
         match pass.document(key, ours.get(key), theirs.get(key)) {
             Ok(()) => {}
             Err(StoreError::Stale) => pass.report.again = true,
-            Err(error @ (StoreError::Unavailable(_) | StoreError::Unauthenticated(_))) => {
+            Err(error) if error.is_down() => {
                 stopped = Err(error);
                 break;
             }

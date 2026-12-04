@@ -1,5 +1,7 @@
 //! State that apps keep: who may use which, and who hears that it changed.
 
+use core::time::Duration;
+
 use qordia_permissions::Command;
 use qordia_types::ErrorCode;
 use serde_json::{Value, json};
@@ -67,5 +69,6 @@ fn an_app_saves_its_work_before_it_closes() {
     desk.call(&chart, Command::SetState, &late).ok();
     let read = |from| desk.call(from, Command::GetState, &draft).ok();
     assert_eq!(read(&chart), "sell");
+    desk.wait(Duration::from_secs(5));
     assert_eq!(read(&desk.open("chart")), Value::Null);
 }

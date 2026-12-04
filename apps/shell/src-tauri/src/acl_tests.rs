@@ -65,6 +65,7 @@ fn desk() -> App<MockRuntime> {
     let ports = Ports {
         host: Arc::new(FakeWindowHost::new()),
         state: Arc::new(MemoryStore::new()),
+        sync: None,
         ids: Arc::new(SequentialIdGen::new()),
         events: pages.clone(),
         transport: pages,

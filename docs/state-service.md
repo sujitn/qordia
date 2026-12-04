@@ -6,6 +6,9 @@ A desk works without it, and then keeps them on the computer only.
 This one keeps them in Postgres. Any other service that follows `schemas/state-api.yaml` will do too:
 it replaces documents on condition, and the desks do the rest (ADR 0007).
 
+Desks send each edit within seconds, and look for those from other computers at least every minute.
+Edits made offline wait on the computer.
+
 ## Run it
 
 With Docker, from the root of the repository:

@@ -54,6 +54,15 @@ new id.
 
 The team's documents are read-only, so the desk always takes the service's.
 
+### When the desk syncs
+
+When the user signs in, after an edit, when the service tells of a change, and otherwise every minute,
+with two seconds between syncs. A sync takes the access token and the user it belongs to together, so
+the documents of one user never go to the account of the next.
+
+On a machine that has no last session of the user, the first layout waits for the first sync, for five
+seconds at most.
+
 ### What never leaves the machine
 
 Sensitive keys, `machine` state, the last session and the marks live in places that have no path in
@@ -99,6 +108,7 @@ the M4 broker, so the desk needs `auth`, and the scopes must be among `auth.scop
 - A document deleted here before the mark of its first sync was written comes back once, such as after
   the answer to that sync got lost. Preventing it would take marks for what may have been sent, and a
   mistake there would delete documents.
+- An edit made just before the user signs out or quits may wait here until they sign in again.
 - The older of two edits made apart is gone. Version history is phase 2.
 - An older runtime cannot restore a workspace saved by a newer one, or save over it. In a conflict, the
   one with the later `schemaVersion` wins. It does replace the last session, or it would never have

@@ -24,7 +24,7 @@ fn opened(requests: &[Request]) -> Vec<&WindowSpec> {
 }
 
 /// The apps in `requests` that open, in order.
-fn apps(requests: &[Request]) -> Vec<&str> {
+pub(crate) fn apps(requests: &[Request]) -> Vec<&str> {
     let mut apps: Vec<&str> = opened(requests)
         .iter()
         .map(|spec| spec.app.as_str())
@@ -34,7 +34,7 @@ fn apps(requests: &[Request]) -> Vec<&str> {
 }
 
 /// An instance of `app` whose window is open.
-fn open(desk: &Desk, app_id: &str) -> InstanceId {
+pub(crate) fn open(desk: &Desk, app_id: &str) -> InstanceId {
     let instance = desk.open(app_id);
     desk.host.take();
     instance
@@ -85,7 +85,7 @@ fn with_dock() -> (Desk, InstanceId) {
     (desk, dock)
 }
 
-fn save(desk: &Desk, from: &InstanceId, name: &str) -> Answered {
+pub(crate) fn save(desk: &Desk, from: &InstanceId, name: &str) -> Answered {
     desk.call(from, Command::SaveWorkspace, &json!({ "name": name }))
 }
 

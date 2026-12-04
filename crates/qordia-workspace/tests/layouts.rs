@@ -2,6 +2,7 @@
 #![cfg(test)]
 
 use std::sync::Arc;
+use std::sync::mpsc::sync_channel;
 
 use qordia_core::Timestamp;
 use qordia_types::workspace_v1::WorkspaceSnapshot;
@@ -24,7 +25,7 @@ impl Desk {
         let documents = Documents {
             store: Arc::new(MemoryStore::new()),
             by: "a".into(),
-            synced: true,
+            edited: Some(sync_channel(1).0),
         };
         let desk = PlatformId::parse("trading").unwrap();
         Self { documents, desk }

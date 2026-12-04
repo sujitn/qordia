@@ -130,7 +130,16 @@ impl Layouts<'_> {
         let found = found.chain(iter::once_with(|| self.chosen()));
         let found = found.chain(iter::once_with(team));
         let found = found.filter_map(move |read| read.map_err(&mut failed).ok().flatten());
-        found.filter(|snapshot| !snapshot.windows.is_empty())
+        found.filter(has_windows)
+    }
+
+    /// Whether the desk has a last session to open with.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when the store cannot be read.
+    pub fn has_session(&self) -> Result<bool, StoreError> {
+        Ok(self.session()?.as_ref().is_some_and(has_windows))
     }
 
     fn session(&self) -> Result<Option<WorkspaceSnapshot>, StoreError> {
@@ -178,6 +187,10 @@ impl Layouts<'_> {
             ..self.workspaces()
         }
     }
+}
+
+fn has_windows(snapshot: &WorkspaceSnapshot) -> bool {
+    !snapshot.windows.is_empty()
 }
 
 fn value(snapshot: WorkspaceSnapshot) -> Result<Value, StoreError> {

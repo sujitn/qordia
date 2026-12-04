@@ -155,6 +155,12 @@ impl StoreError {
     pub fn unavailable(error: &(dyn Error + 'static)) -> Self {
         Self::Unavailable(describe(error))
     }
+
+    /// Whether other documents would fail too.
+    #[must_use]
+    pub const fn is_down(&self) -> bool {
+        matches!(self, Self::Unavailable(_) | Self::Unauthenticated(_))
+    }
 }
 
 impl Classify for StoreError {
