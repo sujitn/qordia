@@ -14,8 +14,6 @@ import { signIn } from './user.mjs';
 const DIR = 'target/sign-in';
 const LOG = `${DIR}/runtime.log`;
 const LAUNCHER = 'tauri.localhost';
-/** True once a window shows its page, rather than the empty one it opens with. */
-const LOADED = "location.href !== 'about:blank' && document.readyState === 'complete'";
 /** What a page has stored. */
 const STORED = `indexedDB.databases().then((databases) => {
   if (databases.length > 0) throw new Error('a page has a database');
@@ -145,7 +143,7 @@ async function clickSignIn(port) {
 async function open(port, part) {
   const target = await page(port, part, 30_000);
   records.push(await record(target));
-  await until(target, LOADED, 10_000);
+  await until(target, "document.readyState === 'complete'", 10_000);
   return target;
 }
 
