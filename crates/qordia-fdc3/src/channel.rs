@@ -68,6 +68,13 @@ impl Channel {
         debug_assert!(self.bytes <= Limit::ChannelContextBytes.max());
     }
 
+    /// Forgets the context of `context_type`, or every context when it is `None`.
+    pub(crate) fn clear(&mut self, context_type: Option<&str>) {
+        let cleared = |k: &Delivery| context_type.is_none_or(|cleared| k.context_type == cleared);
+        self.kept.retain(|k| !cleared(k));
+        self.bytes = self.kept.iter().map(|k| k.bytes).sum();
+    }
+
     /// The latest context of `context_type`, or the latest of any type when it is `None`.
     pub(crate) fn current(&self, context_type: Option<&str>) -> Option<&Delivery> {
         match context_type {
@@ -106,6 +113,18 @@ mod tests {
         assert_eq!(bytes(Some("b")), Some(2));
         assert_eq!(bytes(Some("c")), None);
         assert_eq!(channel.kept.len(), 2);
+    }
+
+    #[test]
+    fn clearing_makes_room_again() {
+        let mut channel = Channel::new(Kind::App);
+        for context_type in ["a", "b", "c"] {
+            channel.keep(context(context_type, 10));
+        }
+        channel.clear(Some("b"));
+        assert_eq!((channel.kept.len(), channel.bytes), (2, 20));
+        channel.clear(None);
+        assert_eq!((channel.kept.len(), channel.bytes), (0, 0));
     }
 
     #[test]

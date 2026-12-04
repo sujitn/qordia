@@ -1,12 +1,13 @@
 //! Routing, as a property: whatever instances do, a broadcast reaches exactly the other
-//! connected instances with a listener for its type on its channel, once each, and every
-//! other request is answered to its sender alone.
+//! connected instances with a listener for its type on its channel, once each. So does word that
+//! a channel was cleared. Every other request is answered to its sender alone.
 //!
 //! The test keeps its own record of each instance's user channel and listeners, built from
 //! the requests it sends and the answers it gets, never from the agent's state.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
+use proptest::option;
 use proptest::prelude::*;
 use proptest::sample::subsequence;
 use qordia_core::InstanceId;
@@ -20,6 +21,8 @@ const CHANNELS: [&str; 4] = ["fdc3.channel.1", "fdc3.channel.2", "trades", "news
 /// The first two of [`CHANNELS`] are user channels.
 const USER_CHANNELS: usize = 2;
 const TYPES: [&str; 2] = ["fdc3.instrument", "fdc3.contact"];
+/// What an event listener may listen for. Only the first two are told of cleared channels.
+const EVENTS: [Option<&str>; 3] = [None, Some("CONTEXT_CLEARED"), Some("USER_CHANNEL_CHANGED")];
 const MAX_OPS: usize = if cfg!(miri) { 12 } else { 80 };
 
 #[derive(Clone, Debug)]
@@ -32,6 +35,10 @@ enum Op {
     Listen(usize, Option<usize>, Vec<&'static str>),
     Unsubscribe(usize, usize),
     Broadcast(usize, usize, usize),
+    /// Listens for events about a channel, or about its user channel.
+    Watch(usize, Option<usize>, usize),
+    /// Clears one type on a channel, or all.
+    Clear(usize, usize, Option<usize>),
 }
 
 fn op() -> impl Strategy<Value = Op> {
@@ -43,10 +50,14 @@ fn op() -> impl Strategy<Value = Op> {
         1 => at.clone().prop_map(Op::Close),
         2 => (at.clone(), 0..USER_CHANNELS).prop_map(|(i, c)| Op::Join(i, c)),
         1 => at.clone().prop_map(Op::Leave),
-        3 => (at.clone(), proptest::option::of(channel.clone()), subsequence(&TYPES, 0..=TYPES.len()))
+        3 => (at.clone(), option::of(channel.clone()), subsequence(&TYPES, 0..=TYPES.len()))
             .prop_map(|(i, c, t)| Op::Listen(i, c, t)),
         1 => (at.clone(), 0..8_usize).prop_map(|(i, n)| Op::Unsubscribe(i, n)),
-        4 => (at, channel, context_type).prop_map(|(i, c, t)| Op::Broadcast(i, c, t)),
+        4 => (at.clone(), channel.clone(), context_type.clone())
+            .prop_map(|(i, c, t)| Op::Broadcast(i, c, t)),
+        2 => (at.clone(), option::of(channel.clone()), 0..EVENTS.len())
+            .prop_map(|(i, c, e)| Op::Watch(i, c, e)),
+        2 => (at, channel, option::of(context_type)).prop_map(|(i, c, t)| Op::Clear(i, c, t)),
     ]
 }
 
@@ -56,6 +67,8 @@ struct Known {
     user_channel: Option<&'static str>,
     /// Listener UUID, channel (`None` to follow the user channel) and context types.
     listeners: Vec<(String, Option<&'static str>, Vec<&'static str>)>,
+    /// The channel of each listener told of cleared channels (`None` to follow the user channel).
+    watched: Vec<Option<&'static str>>,
 }
 
 impl Known {
@@ -64,6 +77,11 @@ impl Known {
             on.or(self.user_channel) == Some(channel)
                 && (wants.is_empty() || wants.contains(&context_type))
         })
+    }
+
+    fn watches(&self, channel: &str) -> bool {
+        let mut watched = self.watched.iter();
+        watched.any(|on| on.or(self.user_channel) == Some(channel))
     }
 }
 
@@ -118,6 +136,12 @@ impl Run {
             Op::Unsubscribe(at, n) => self.unsubscribe(at, n),
             Op::Broadcast(from, channel, context_type) => {
                 self.broadcast(from, channel, context_type);
+            }
+            Op::Watch(at, channel, event) => {
+                self.watch(at, channel.map(|c| CHANNELS[c]), EVENTS[event]);
+            }
+            Op::Clear(from, channel, context_type) => {
+                self.clear(from, CHANNELS[channel], context_type.map(|t| TYPES[t]));
             }
         }
     }
@@ -188,26 +212,8 @@ impl Run {
         let Some(sent) = self.post(from, "broadcastRequest", &payload) else {
             return;
         };
-        let (response, events) = sent.split_last().unwrap();
-        assert_eq!(
-            kinds(std::slice::from_ref(response)),
-            [(INSTANCES[from], "broadcastResponse")]
-        );
-        let expected: BTreeSet<&str> = self
-            .known
-            .iter()
-            .filter(|(at, known)| **at != from && known.hears(channel, context_type))
-            .map(|(at, _)| INSTANCES[*at])
-            .collect();
-        let reached: Vec<&str> = events.iter().map(|(to, _)| to.as_str()).collect();
-        assert_eq!(
-            reached.len(),
-            expected.len(),
-            "one event per instance: {reached:?}"
-        );
-        assert_eq!(reached.iter().copied().collect::<BTreeSet<_>>(), expected);
-        for (_, event) in events {
-            assert_eq!(event["type"], "broadcastEvent");
+        let hears = |known: &Known| known.hears(channel, context_type);
+        for event in self.reached(from, &sent, ["broadcastEvent", "broadcastResponse"], hears) {
             assert_eq!(event["payload"]["channelId"], channel);
             assert_eq!(event["payload"]["context"], context);
             assert_eq!(
@@ -215,6 +221,53 @@ impl Run {
                 INSTANCES[from]
             );
         }
+    }
+
+    fn watch(&mut self, at: usize, channel: Option<&'static str>, event: Option<&str>) {
+        let payload = json!({ "channelId": channel, "type": event });
+        let Some(sent) = self.post(at, "addEventListenerRequest", &payload) else {
+            return;
+        };
+        assert_eq!(kinds(&sent), [(INSTANCES[at], "addEventListenerResponse")]);
+        let known = self.known.get_mut(&at);
+        if let Some(known) = known.filter(|_| event != EVENTS[2]) {
+            known.watched.push(channel);
+        }
+    }
+
+    fn clear(&mut self, from: usize, channel: &str, context_type: Option<&str>) {
+        let payload = json!({ "channelId": channel, "contextType": context_type });
+        let Some(sent) = self.post(from, "clearContextRequest", &payload) else {
+            return;
+        };
+        let expected = ["contextClearedEvent", "clearContextResponse"];
+        for event in self.reached(from, &sent, expected, |known| known.watches(channel)) {
+            assert_eq!(event["payload"], payload);
+        }
+        if context_type.is_some() {
+            let current = self.post(from, "getCurrentContextRequest", &payload);
+            assert_eq!(current.unwrap()[0].1["payload"]["context"], Value::Null);
+        }
+    }
+
+    /// Checks that `sent` is the event, once to each instance but `from` that `hears` it, then the
+    /// response. Returns the events.
+    fn reached<'a>(
+        &self,
+        from: usize,
+        sent: &'a [Sent],
+        [event, response]: [&str; 2],
+        hears: impl Fn(&Known) -> bool,
+    ) -> Vec<&'a Value> {
+        let others = self
+            .known
+            .iter()
+            .filter(|(at, known)| **at != from && hears(known));
+        let mut expected: Vec<(&str, &str)> =
+            others.map(|(at, _)| (INSTANCES[*at], event)).collect();
+        expected.push((INSTANCES[from], response));
+        assert_eq!(kinds(sent), expected);
+        sent.iter().rev().skip(1).map(|(_, event)| event).collect()
     }
 }
 

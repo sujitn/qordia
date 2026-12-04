@@ -43,6 +43,8 @@ pub enum Input<'a> {
         /// The instance.
         instance: &'a InstanceId,
     },
+    /// The runtime could not close a window the agent asked it to.
+    CloseFailed(&'a Close),
     /// Time passed: what is overdue fails. The runtime sends it regularly.
     Tick,
 }
@@ -58,12 +60,23 @@ pub struct Launch {
     pub app: AppId,
 }
 
+/// A window for the runtime to close, since the app in it called `fdc3.close()`. The runtime hands
+/// back one it cannot close, as [`Input::CloseFailed`].
+#[derive(Clone, Debug)]
+pub struct Close {
+    /// The instance whose window it is.
+    pub instance: InstanceId,
+    /// The request to answer when the window stays.
+    pub(crate) request: AppRequestMeta,
+}
+
 /// What one input makes the agent do: messages to send, in the order each instance must
-/// receive them, and app instances to start once they are sent.
+/// receive them, and app instances to start and windows to close once they are sent.
 #[derive(Debug, Default)]
 pub struct Outbox {
     messages: Vec<(InstanceId, AgentMessage)>,
     launches: Vec<Launch>,
+    closes: Vec<Close>,
 }
 
 impl Outbox {
@@ -73,10 +86,10 @@ impl Outbox {
         &self.launches
     }
 
-    /// The app instances to start, once the messages have gone.
+    /// The windows to close.
     #[must_use]
-    pub fn into_launches(self) -> Vec<Launch> {
-        self.launches
+    pub fn closes(&self) -> &[Close] {
+        &self.closes
     }
 
     /// Sends every message through `transport`, in order.
@@ -92,6 +105,10 @@ impl Outbox {
 
     pub(crate) fn launch(&mut self, launch: Launch) {
         self.launches.push(launch);
+    }
+
+    pub(crate) fn close(&mut self, close: Close) {
+        self.closes.push(close);
     }
 }
 
@@ -186,6 +203,7 @@ impl Agent {
                 self.disconnect(&mut turn, instance);
                 self.abandon(&mut turn, instance);
             }
+            Input::CloseFailed(close) => self.close_failed(&mut turn, close),
             Input::Tick => {}
         }
         self.settle(&mut turn);
@@ -243,9 +261,9 @@ impl Agent {
             AppRequest::HeartbeatAcknowledgementRequest { .. } => None,
             request => match self.answer(turn, from, request) {
                 ControlFlow::Break(response) => response,
-                // Until the agent handles every request.
+                // FDC3 3.0 has no such request. Later versions of the schemas may.
                 ControlFlow::Continue(_) => {
-                    return Err(codec::malformed(json, "not supported yet"));
+                    return Err(codec::malformed(json, "not supported"));
                 }
             },
         };

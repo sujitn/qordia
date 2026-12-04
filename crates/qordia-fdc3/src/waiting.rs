@@ -142,7 +142,7 @@ impl Agent {
                 let delivery = delivery.as_ref();
                 delivery.is_none_or(|d| connection.listens_anywhere(&d.context_type))
             }
-            Awaits::Intent(raised) => connection.listens_for_intent(&raised.intent),
+            Awaits::Intent(raised) => raised.heard_by(connection),
         };
         ready.then(|| directory::identifier(&connection.metadata))
     }
@@ -181,10 +181,11 @@ impl Agent {
         }
         match waiting.awaits {
             Awaits::Open(_) => {
-                let error = if timed_out {
-                    OpenError::AppTimeout
-                } else {
-                    OpenError::ErrorOnLaunch
+                let connected = self.connections.contains_key(&waiting.instance);
+                let error = match (timed_out, connected) {
+                    (false, _) => OpenError::ErrorOnLaunch,
+                    (true, false) => OpenError::ApiTimeout,
+                    (true, true) => OpenError::AppTimeout,
                 };
                 self.answer_open(turn, &asker.from, &asker.request, Err(error));
             }

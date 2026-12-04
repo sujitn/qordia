@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use qordia_core::Limit;
-use qordia_types::fdc3::{AppMetadata, ChannelError, PrivateChannelEventType};
+use qordia_types::fdc3::{AppMetadata, ChannelError, Fdc3EventType, PrivateChannelEventType};
 
 use crate::context_types::ContextTypes;
 
@@ -21,10 +21,14 @@ pub(crate) enum Listener {
         channel: String,
         event: Option<PrivateChannelEventType>,
     },
-    /// The instance's user channel changing.
-    ChannelChanged,
-    /// An intent raised at the instance.
-    Intent { intent: String },
+    /// The agent's events of one kind, or of all when `None`, about a channel, or about the
+    /// instance's user channel when `channel` is `None`.
+    Event {
+        channel: Option<String>,
+        event: Option<Fdc3EventType>,
+    },
+    /// An intent raised at the instance with a context of some types.
+    Intent { intent: String, types: ContextTypes },
 }
 
 #[derive(Debug)]
@@ -72,9 +76,11 @@ impl Connection {
     /// context listener among them.
     pub(crate) fn drop_channel(&mut self, id: &str) -> Vec<ContextTypes> {
         let on = |_: &String, listener: &mut Listener| match listener {
-            Listener::Context { channel, .. } => channel.as_deref() == Some(id),
+            Listener::Context { channel, .. } | Listener::Event { channel, .. } => {
+                channel.as_deref() == Some(id)
+            }
             Listener::Private { channel, .. } => channel == id,
-            Listener::ChannelChanged | Listener::Intent { .. } => false,
+            Listener::Intent { .. } => false,
         };
         let dropped = self
             .listeners
@@ -82,7 +88,7 @@ impl Connection {
             .map(|(_, listener)| listener);
         let types = |listener| match listener {
             Listener::Context { types, .. } => Some(types),
-            Listener::Private { .. } | Listener::ChannelChanged | Listener::Intent { .. } => None,
+            Listener::Private { .. } | Listener::Event { .. } | Listener::Intent { .. } => None,
         };
         dropped.filter_map(types).collect()
     }
@@ -101,7 +107,7 @@ impl Connection {
                 } if channel == id => Some(types),
                 Listener::Context { .. }
                 | Listener::Private { .. }
-                | Listener::ChannelChanged
+                | Listener::Event { .. }
                 | Listener::Intent { .. } => None,
             })
     }
@@ -118,7 +124,7 @@ impl Connection {
             Listener::Context { channel: on, types } => {
                 on.as_deref().or(user_channel) == Some(channel) && types.take(context_type)
             }
-            Listener::Private { .. } | Listener::ChannelChanged | Listener::Intent { .. } => false,
+            Listener::Private { .. } | Listener::Event { .. } | Listener::Intent { .. } => false,
         })
     }
 
@@ -133,15 +139,47 @@ impl Connection {
             } => types.take(context_type),
             Listener::Context { .. }
             | Listener::Private { .. }
-            | Listener::ChannelChanged
+            | Listener::Event { .. }
             | Listener::Intent { .. } => false,
         })
     }
 
-    /// Whether it listens for `intent`.
-    pub(crate) fn listens_for_intent(&self, intent: &str) -> bool {
-        let wanted = |listener: &Listener| matches!(listener, Listener::Intent { intent: on } if on == intent);
-        self.listeners.values().any(wanted)
+    /// The context types of each of its listeners for `intent`.
+    pub(crate) fn context_types_for<'a>(
+        &'a self,
+        intent: &'a str,
+    ) -> impl Iterator<Item = &'a ContextTypes> + 'a {
+        self.listeners
+            .values()
+            .filter_map(move |listener| match listener {
+                Listener::Intent { intent: on, types } if on == intent => Some(types),
+                Listener::Context { .. }
+                | Listener::Private { .. }
+                | Listener::Event { .. }
+                | Listener::Intent { .. } => None,
+            })
+    }
+
+    /// Whether it listens for `intent` with a context of `context_type`, or of any type when
+    /// `None`.
+    pub(crate) fn listens_for_intent(&self, intent: &str, context_type: Option<&str>) -> bool {
+        let takes = |types: &ContextTypes| context_type.is_none_or(|t| types.take(t));
+        self.context_types_for(intent).any(takes)
+    }
+
+    /// Whether it listens for `event` about the channel `channel`.
+    pub(crate) fn hears(&self, event: Fdc3EventType, channel: &str) -> bool {
+        let user_channel = self.user_channel.as_deref();
+        self.listeners.values().any(|listener| match listener {
+            Listener::Event {
+                channel: on,
+                event: wants,
+            } => {
+                on.as_deref().or(user_channel) == Some(channel)
+                    && wants.is_none_or(|wanted| wanted == event)
+            }
+            Listener::Context { .. } | Listener::Private { .. } | Listener::Intent { .. } => false,
+        })
     }
 
     /// Whether it listens for `event` on the private channel `channel`.
@@ -151,7 +189,7 @@ impl Connection {
                 channel: on,
                 event: wants,
             } => on == channel && wants.is_none_or(|wanted| wanted == event),
-            Listener::Context { .. } | Listener::ChannelChanged | Listener::Intent { .. } => false,
+            Listener::Context { .. } | Listener::Event { .. } | Listener::Intent { .. } => false,
         })
     }
 }

@@ -8,7 +8,7 @@ use qordia_types::fdc3::{
     AppRequestMeta,
 };
 
-use crate::agent::{Launch, Outbox};
+use crate::agent::{Close, Launch, Outbox};
 use crate::codec::AgentMessage;
 
 /// Marker for the UUIDs the agent creates.
@@ -49,6 +49,11 @@ impl<'a> Turn<'a> {
         };
         self.outbox.launch(launch);
         instance
+    }
+
+    /// Has the runtime close the window of `instance`, and hand `request` back when it cannot.
+    pub(crate) fn close(&mut self, instance: InstanceId, request: AppRequestMeta) {
+        self.outbox.close(Close { instance, request });
     }
 
     /// A fresh UUID for a response, event or listener.

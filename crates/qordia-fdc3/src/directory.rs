@@ -43,9 +43,16 @@ impl Directory {
         &self.apps
     }
 
-    /// The app `app_id`, or `None` when the manifest has no such app.
+    /// The app `app_id`, or `None` when the manifest has no such app. An id with its directory,
+    /// as in `chart@apps.acme.example`, and one without name the same app, unless another app has
+    /// exactly the id asked for.
     pub(crate) fn find(&self, app_id: &str) -> Option<&Listing> {
-        self.apps.iter().find(|app| app.id.as_str() == app_id)
+        let find = |same: fn(&str, &str) -> bool| {
+            let mut apps = self.apps.iter();
+            apps.find(|app| same(app.id.as_str(), app_id))
+        };
+        find(|id, wanted| id == wanted)
+            .or_else(|| find(|id, wanted| name(id) == wanted || id == name(wanted)))
     }
 
     /// The metadata of one instance of `app`, or `None` when the manifest has no such app.
@@ -112,6 +119,11 @@ impl Listing {
     }
 }
 
+/// An app id without its directory.
+fn name(app_id: &str) -> &str {
+    app_id.split_once('@').map_or(app_id, |(name, _)| name)
+}
+
 /// Whether a handler whose result is `real` gives what `wanted` asks for: that type, or any
 /// channel when `wanted` is `channel`.
 fn gives(real: Option<&str>, wanted: &str) -> bool {
@@ -153,5 +165,45 @@ fn metadata(app: &App) -> AppMetadata {
         title: Some(app.title.clone()),
         tooltip: listing.tooltip.clone(),
         version: listing.version.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use url::Url;
+
+    use super::*;
+
+    #[test]
+    fn an_app_is_found_with_or_without_its_directory() {
+        let app = |id| {
+            json!({ "appId": id, "title": id, "type": "web",
+                "details": { "url": "https://acme.example/" } })
+        };
+        let apps = [
+            "chart",
+            "chart@acme.example",
+            "news@acme.example",
+            "blotter",
+        ]
+        .map(app);
+        let manifest = json!({ "platform": { "id": "d", "name": "D" }, "apps": apps });
+        let location = Url::parse("file:///desk/qordia.json").unwrap();
+        let text = manifest.to_string();
+        let manifest = qordia_manifest::parse(text.as_bytes(), &location).unwrap();
+        let directory = Directory::new(&manifest);
+        for (wanted, found) in [
+            ("chart", Some("chart")),
+            ("chart@acme.example", Some("chart@acme.example")),
+            ("chart@other.example", Some("chart")),
+            ("news", Some("news@acme.example")),
+            ("news@other.example", None),
+            ("blotter@acme.example", Some("blotter")),
+            ("blot", None),
+        ] {
+            let app = directory.find(wanted).map(|app| app.id.as_str());
+            assert_eq!(app, found, "{wanted}");
+        }
     }
 }

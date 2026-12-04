@@ -1,4 +1,4 @@
-// `pnpm conformance`: runs the FINOS FDC3 2.2 conformance suite against the Qordia runtime, in
+// `pnpm conformance`: runs the FINOS FDC3 3.0 conformance suite against the Qordia runtime, in
 // real windows, and fails unless every test runs and passes. Windows only for now: it drives the
 // webviews over WebView2's DevTools protocol. See docs/conformance.md.
 import { writeFileSync } from 'node:fs';
@@ -16,8 +16,8 @@ const RESOLVER_TESTS = [
   'fdc3.ResolveAmbiguousIntentTargetMultiInstance',
   'fdc3.ResolveAmbiguousContextTargetMultiInstance',
 ];
-/** The suite's "All" pack has 83 tests at the pinned commit; then come the resolver tests. */
-const EXPECTED = 83 + RESOLVER_TESTS.length;
+/** The suite's "All" pack has 132 tests at the pinned commit; then come the resolver tests. */
+const EXPECTED = 132 + RESOLVER_TESTS.length;
 /** The "All" pack takes about five minutes; some tests wait two on purpose. */
 const PACK_TIMEOUT = 20 * 60_000;
 const TEST_TIMEOUT = 2 * 60_000;
@@ -133,7 +133,7 @@ function report(results) {
     console.error(`FAIL ${test}\n     ${error ?? ''}`);
   }
   const passed = results.length - failed.length;
-  console.log(`FDC3 2.2 conformance: ${String(passed)} passed, ${String(failed.length)} failed.`);
+  console.log(`FDC3 3.0 conformance: ${String(passed)} passed, ${String(failed.length)} failed.`);
   if (results.length !== EXPECTED) {
     console.error(`Expected ${String(EXPECTED)} tests to run, not ${String(results.length)}.`);
   }

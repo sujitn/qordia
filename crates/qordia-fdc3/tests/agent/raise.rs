@@ -7,7 +7,7 @@ use qordia_core::{AppId, InstanceId, Limit};
 use qordia_fdc3::Launch;
 use serde_json::{Value, json};
 
-use crate::support::{Desk, Sent, apps, instrument, kinds, metadata};
+use crate::support::{Desk, Sent, apps, instrument, kinds, listen_for, metadata};
 
 /// Raises `intent` with an instrument at `target` (none when null), and returns what the
 /// agent sent.
@@ -21,11 +21,6 @@ fn raise_at_app(desk: &mut Desk, from: &InstanceId, intent: &str, app: &str) -> 
     let target = json!({ "appId": app });
     let (_, launch) = desk.raise(from, Some(intent), &instrument("AAPL"), &target);
     launch.unwrap()
-}
-
-fn listen_for(desk: &mut Desk, instance: &InstanceId, intent: &str) -> Vec<Sent> {
-    let payload = json!({ "intent": intent });
-    desk.post(instance, "addIntentListenerRequest", &payload)
 }
 
 fn error(sent: &[Sent]) -> &Value {

@@ -1,16 +1,17 @@
-//! User channels and agent events: joining and leaving, the current channel, and listeners
-//! for the instance's channel changing.
+//! User channels and agent events: joining and leaving, the current channel, and listeners for
+//! the agent's events.
 
 use std::ops::ControlFlow::{self, Break, Continue};
 
 use qordia_core::InstanceId;
 use qordia_types::fdc3::{
-    AddEventListenerErrorResponsePayload, AddEventListenerResponsePayload,
-    AddEventListenerSuccessResponsePayload, AgentEvent, AgentResponse, AgentResponsePayload,
-    AppRequest, ChannelChangedEventPayload, ChannelError, GetCurrentChannelResponsePayload,
-    GetCurrentChannelSuccessResponsePayload, GetUserChannelsSuccessResponsePayload,
-    JoinUserChannelErrorResponsePayload, JoinUserChannelResponsePayload,
-    JoinUserChannelSuccessResponsePayload, LeaveCurrentChannelSuccessResponsePayload, ListenerUuid,
+    AddEventListenerErrorResponsePayload, AddEventListenerRequestPayload,
+    AddEventListenerResponsePayload, AddEventListenerSuccessResponsePayload, AgentEvent,
+    AgentResponse, AgentResponsePayload, AppRequest, ChannelChangedEventPayload, ChannelError,
+    GetCurrentChannelResponsePayload, GetCurrentChannelSuccessResponsePayload,
+    GetUserChannelsSuccessResponsePayload, JoinUserChannelErrorResponsePayload,
+    JoinUserChannelResponsePayload, JoinUserChannelSuccessResponsePayload,
+    LeaveCurrentChannelSuccessResponsePayload, ListenerUuid,
 };
 
 use crate::agent::Agent;
@@ -56,10 +57,10 @@ impl Agent {
                     payload: self.current_channel(from),
                 }
             }
-            AppRequest::AddEventListenerRequest { meta, .. } => {
+            AppRequest::AddEventListenerRequest { meta, payload } => {
                 AgentResponse::AddEventListenerResponse {
                     meta: self.reply(turn, from, &meta),
-                    payload: self.add_event_listener(turn, from),
+                    payload: self.add_event_listener(turn, from, payload),
                 }
             }
             AppRequest::EventListenerUnsubscribeRequest { meta, payload } => {
@@ -113,8 +114,15 @@ impl Agent {
         &mut self,
         turn: &Turn<'_>,
         from: &InstanceId,
+        payload: AddEventListenerRequestPayload,
     ) -> AddEventListenerResponsePayload {
-        match self.add_listener(turn, from, Listener::ChannelChanged) {
+        let channel = payload.channel_id.as_deref();
+        let usable = channel.map_or(Ok(()), |id| self.channels.usable(id, from).map(drop));
+        let listener = Listener::Event {
+            channel: payload.channel_id,
+            event: payload.type_,
+        };
+        match usable.and_then(|()| self.add_listener(turn, from, listener)) {
             Ok(listener_uuid) => AddEventListenerSuccessResponsePayload { listener_uuid }.into(),
             Err(error) => AddEventListenerErrorResponsePayload {
                 error: error.into(),
@@ -128,7 +136,7 @@ impl Agent {
         from: &InstanceId,
         uuid: &ListenerUuid,
     ) -> AgentResponsePayload {
-        self.unsubscribe(from, uuid, |l| matches!(l, Listener::ChannelChanged));
+        self.unsubscribe(from, uuid, |l| matches!(l, Listener::Event { .. }));
         empty()
     }
 }

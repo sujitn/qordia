@@ -23,4 +23,9 @@ impl ContextTypes {
     pub(crate) fn take(&self, context_type: &str) -> bool {
         self.0.is_empty() || self.0.iter().any(|t| t == context_type)
     }
+
+    /// Whether a context could be among both these and `others`.
+    pub(crate) fn overlap(&self, others: &Self) -> bool {
+        self.0.is_empty() || self.0.iter().any(|t| others.take(t))
+    }
 }

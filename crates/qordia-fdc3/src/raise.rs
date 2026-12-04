@@ -14,6 +14,7 @@ use qordia_types::fdc3::{
 };
 
 use crate::agent::Agent;
+use crate::connection::Connection;
 use crate::delivery::Delivery;
 use crate::resolve::Resolution;
 use crate::turn::Turn;
@@ -34,6 +35,13 @@ pub(crate) struct Raised {
     pub(crate) kind: RaiseKind,
 }
 
+impl Raised {
+    /// Whether `connection` listens for it.
+    pub(crate) fn heard_by(&self, connection: &Connection) -> bool {
+        connection.listens_for_intent(&self.intent, Some(&self.delivery.context_type))
+    }
+}
+
 /// What a raise is answered with: where the intent went, or the options to choose from.
 pub(crate) enum Answer {
     Resolved(IntentResolution),
@@ -49,6 +57,7 @@ struct Asked {
     context: Context,
     metadata: Option<AppProvidableContextMetadata>,
     target: Option<AppIdentifier>,
+    new_instance: Option<bool>,
 }
 
 impl Agent {
@@ -68,6 +77,7 @@ impl Agent {
                 context: payload.context,
                 metadata: payload.metadata,
                 target: payload.app,
+                new_instance: payload.new_instance,
             },
             AppRequest::RaiseIntentForContextRequest { meta, payload } => Asked {
                 request: meta,
@@ -76,6 +86,7 @@ impl Agent {
                 context: payload.context,
                 metadata: payload.metadata,
                 target: payload.app,
+                new_instance: payload.new_instance,
             },
             AppRequest::IntentResultRequest { meta, payload } => {
                 self.take_result(turn, from, &meta, payload);
@@ -96,7 +107,8 @@ impl Agent {
                 Some(intent) => vec![intent.as_str()],
                 None => self.declared_for(context_type, None),
             };
-            let resolution = self.resolve(&intents, context_type, call.target.as_ref())?;
+            let target = call.target.as_ref();
+            let resolution = self.resolve(&intents, context_type, target, call.new_instance)?;
             Ok((resolution, delivery))
         });
         let kind = call.kind;
@@ -120,31 +132,35 @@ impl Agent {
         resolution: Resolution,
         delivery: Delivery,
     ) {
-        let raised = |intent| Raised {
-            intent,
-            delivery,
-            kind,
-        };
         let (instance, app, intent) = match resolution {
             Resolution::Choose(options) => {
                 return self.answer_raise(turn, &asker, kind, Ok(Answer::Choose(options)));
             }
-            Resolution::Deliver { instance, intent } => {
-                return self.hand_over(turn, &asker, &instance, raised(intent));
-            }
-            Resolution::WaitFor {
+            Resolution::Use {
                 instance,
                 app,
                 intent,
             } => (Some(instance), app, intent),
             Resolution::Launch { app, intent } => (None, app, intent),
         };
+        let raised = Raised {
+            intent,
+            delivery,
+            kind,
+        };
+        let listens = |instance: &InstanceId| {
+            let connection = self.connections.get(instance);
+            connection.is_some_and(|connection| raised.heard_by(connection))
+        };
+        if let Some(handler) = instance.as_ref().filter(|i| listens(i)) {
+            return self.hand_over(turn, &asker, handler, raised);
+        }
         if !self.room_to_wait(instance.is_none()) || !self.room_for_result() {
             let failed = Err(ResolveError::IntentDeliveryFailed);
             return self.answer_raise(turn, &asker, kind, failed);
         }
         let instance = instance.unwrap_or_else(|| turn.launch(app.clone()));
-        self.wait(turn, asker, instance, app, Awaits::Intent(raised(intent)));
+        self.wait(turn, asker, instance, app, Awaits::Intent(raised));
     }
 
     /// Hands `raised` to `handler`, then tells the raiser where it went. The handler owes the

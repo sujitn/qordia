@@ -9,10 +9,11 @@ use qordia_types::fdc3::{
     AddContextListenerErrorResponsePayload, AddContextListenerRequestPayload,
     AddContextListenerResponsePayload, AddContextListenerSuccessResponsePayload, AgentEvent,
     AgentResponse, AgentResponsePayload, AppRequest, BroadcastEventPayload,
-    BroadcastRequestPayload, ChannelError, GetCurrentContextErrorResponsePayload,
-    GetCurrentContextRequestPayload, GetCurrentContextResponsePayload,
-    GetCurrentContextSuccessResponsePayload, GetOrCreateChannelErrorResponsePayload,
-    GetOrCreateChannelResponsePayload, GetOrCreateChannelSuccessResponsePayload, ListenerUuid,
+    BroadcastRequestPayload, ChannelError, ClearContextRequestPayload, ContextClearedEventPayload,
+    Fdc3EventType, GetCurrentContextErrorResponsePayload, GetCurrentContextRequestPayload,
+    GetCurrentContextResponsePayload, GetCurrentContextSuccessResponsePayload,
+    GetOrCreateChannelErrorResponsePayload, GetOrCreateChannelResponsePayload,
+    GetOrCreateChannelSuccessResponsePayload, ListenerUuid,
 };
 
 use crate::agent::Agent;
@@ -32,8 +33,14 @@ impl Agent {
         Break(match request {
             AppRequest::BroadcastRequest { meta, payload } => AgentResponse::BroadcastResponse {
                 meta: self.reply(turn, from, &meta),
-                payload: self.broadcast(turn, from, payload),
+                payload: codec::done(self.publish(turn, from, payload)),
             },
+            AppRequest::ClearContextRequest { meta, payload } => {
+                AgentResponse::ClearContextResponse {
+                    meta: self.reply(turn, from, &meta),
+                    payload: codec::done(self.clear(turn, from, payload)),
+                }
+            }
             AppRequest::AddContextListenerRequest { meta, payload } => {
                 AgentResponse::AddContextListenerResponse {
                     meta: self.reply(turn, from, &meta),
@@ -60,20 +67,6 @@ impl Agent {
             }
             other => return Continue(other),
         })
-    }
-
-    fn broadcast(
-        &mut self,
-        turn: &mut Turn<'_>,
-        from: &InstanceId,
-        payload: BroadcastRequestPayload,
-    ) -> AgentResponsePayload {
-        match self.publish(turn, from, payload) {
-            Ok(()) => codec::empty(),
-            Err(error) => AgentResponsePayload::Variant1 {
-                error: error.into(),
-            },
-        }
     }
 
     /// Sends a context to every other instance listening on its channel for its type, once
@@ -106,6 +99,33 @@ impl Agent {
         }
         if let Some(channel) = self.channels.get_mut(&id) {
             channel.keep(delivery);
+        }
+        Ok(())
+    }
+
+    /// Forgets the channel's context of one type, or all of them, and tells every other instance
+    /// that listens for that on the channel.
+    fn clear(
+        &mut self,
+        turn: &mut Turn<'_>,
+        from: &InstanceId,
+        payload: ClearContextRequestPayload,
+    ) -> Result<(), ChannelError> {
+        let (id, context_type) = (payload.channel_id, payload.context_type);
+        self.channels.usable(&id, from)?;
+        if let Some(channel) = self.channels.get_mut(&id) {
+            channel.clear(context_type.as_deref());
+        }
+        let payload = ContextClearedEventPayload {
+            channel_id: Some(id.clone()),
+            context_type,
+        };
+        let meta = turn.event_meta();
+        let event = Arc::new(AgentEvent::ContextClearedEvent { meta, payload });
+        for (instance, connection) in &self.connections {
+            if instance != from && connection.hears(Fdc3EventType::ContextCleared, &id) {
+                turn.send_event(instance, &event);
+            }
         }
         Ok(())
     }

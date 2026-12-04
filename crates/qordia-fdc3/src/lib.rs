@@ -27,6 +27,6 @@ mod turn;
 mod user;
 mod waiting;
 
-pub use agent::{Agent, Input, Launch, Outbox, Rejection, Transport};
+pub use agent::{Agent, Close, Input, Launch, Outbox, Rejection, Transport};
 pub use codec::AgentMessage;
 pub use directory::Directory;

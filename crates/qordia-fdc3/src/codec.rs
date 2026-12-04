@@ -147,6 +147,16 @@ pub(crate) fn listener_removed(
     }
 }
 
+/// The payload of a response that returns nothing but whether the request was `done`.
+pub(crate) fn done(done: Result<(), ChannelError>) -> AgentResponsePayload {
+    match done {
+        Ok(()) => empty(),
+        Err(error) => AgentResponsePayload::Variant1 {
+            error: error.into(),
+        },
+    }
+}
+
 /// The payload of a response with nothing to return.
 pub(crate) fn empty() -> AgentResponsePayload {
     AgentResponsePayload::Variant0(serde_json::Map::new())

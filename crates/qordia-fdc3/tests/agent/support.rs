@@ -142,7 +142,19 @@ impl Desk {
         context: &Value,
         target: &Value,
     ) -> (Vec<Sent>, Option<Launch>) {
-        let mut payload = json!({ "context": context });
+        self.raise_saying(from, intent, context, target, None)
+    }
+
+    /// As [`Desk::raise`], saying `new_instance`.
+    pub(crate) fn raise_saying(
+        &mut self,
+        from: &InstanceId,
+        intent: Option<&str>,
+        context: &Value,
+        target: &Value,
+        new_instance: Option<bool>,
+    ) -> (Vec<Sent>, Option<Launch>) {
+        let mut payload = json!({ "context": context, "newInstance": new_instance });
         if !target.is_null() {
             payload["app"] = target.clone();
         }
@@ -246,6 +258,12 @@ pub(crate) fn sent(outbox: &Outbox) -> Vec<Sent> {
     let transport = RecordingTransport::new();
     outbox.deliver(&transport);
     transport.take()
+}
+
+/// Has `instance` listen for `intent`, and returns what the agent sent.
+pub(crate) fn listen_for(desk: &mut Desk, instance: &InstanceId, intent: &str) -> Vec<Sent> {
+    let payload = json!({ "intent": intent });
+    desk.post(instance, "addIntentListenerRequest", &payload)
 }
 
 /// The message types in `sent`, each with the instance it went to.
