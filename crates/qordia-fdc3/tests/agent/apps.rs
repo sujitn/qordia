@@ -71,6 +71,10 @@ fn app_metadata_describes_an_app_or_one_of_its_instances() {
     for (app, error) in [
         (json!({ "appId": "news" }), "TargetAppUnavailable"),
         (
+            json!({ "appId": "news", "instanceId": "c1" }),
+            "TargetAppUnavailable",
+        ),
+        (
             json!({ "appId": "chart", "instanceId": "b1" }),
             "TargetInstanceUnavailable",
         ),
