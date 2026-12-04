@@ -18,7 +18,7 @@ pub struct App {
         skip_serializing_if = "::std::option::Option::is_none"
     )]
     pub contact_email: ::std::option::Option<::std::string::String>,
-    ///Deprecated in FDC3 2.0. Accepted and ignored.
+    ///Removed in FDC3 3.0. Accepted and ignored.
     #[serde(
         rename = "customConfig",
         default,
@@ -30,6 +30,12 @@ pub struct App {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub description: ::std::option::Option<::std::string::String>,
     pub details: WebAppDetails,
+    ///FDC3 versions the app supports, as an npm-style range such as `^2.2`. Checked and not used yet.
+    #[serde(
+        rename = "fdc3Version",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub fdc3_version: ::std::option::Option<::std::string::String>,
     ///Settings for other FDC3 desktop agents, keyed by agent name. Accepted and ignored.
     #[serde(
         rename = "hostManifests",
@@ -58,7 +64,7 @@ pub struct App {
         skip_serializing_if = "::std::option::Option::is_none"
     )]
     pub more_info: ::std::option::Option<::std::string::String>,
-    ///Deprecated in FDC3 2.0 in favour of `appId` and `title`. Accepted and ignored.
+    ///Removed in FDC3 3.0 in favour of `appId` and `title`. Accepted and ignored.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub name: ::std::option::Option<::std::string::String>,
     ///Platform features the app may use. It gets nothing that is not listed here.

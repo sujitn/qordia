@@ -49,10 +49,14 @@ A URL must be https, or http on `localhost`, `127.0.0.1` or `[::1]` for local de
 
 ### Apps
 
-An app is an [FDC3 App Directory v2](https://fdc3.finos.org/docs/2.2/app-directory/spec)
+An app is an [FDC3 App Directory v2](https://fdc3.finos.org/docs/3.0/app-directory/spec)
 record. `appId`, `title`, `type` (`"web"`) and `details.url` are required. Every other AppD
-field is accepted with its AppD name, so an existing AppD record works unchanged. The only
-exception is a plain-http URL to a remote host, which Qordia refuses.
+field is accepted with its AppD name, so an existing AppD record works unchanged. That includes
+`name` and `customConfig`, which FDC3 3.0 removed. The only exception is a plain-http URL to a
+remote host, which Qordia refuses.
+
+`fdc3Version` says which FDC3 versions the app supports, as a range such as `^2.2` or `>=2.2 <4.0`.
+Qordia checks that it is a range, and does not use it yet.
 
 Other FDC3 apps see `title`, `version`, `tooltip`, `description`, `icons` and `screenshots`
 as the app's FDC3 metadata. Other apps load the images, so each `src` must be an https URL

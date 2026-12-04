@@ -69,13 +69,17 @@ export interface App {
   type: AppType;
   details: WebAppDetails;
   /**
-   * Deprecated in FDC3 2.0 in favour of `appId` and `title`. Accepted and ignored.
+   * Removed in FDC3 3.0 in favour of `appId` and `title`. Accepted and ignored.
    */
   name?: string;
   /**
    * Version of the app.
    */
   version?: string;
+  /**
+   * FDC3 versions the app supports, as an npm-style range such as `^2.2`. Checked and not used yet.
+   */
+  fdc3Version?: string;
   /**
    * Short tooltip text.
    */
@@ -117,7 +121,7 @@ export interface App {
    */
   publisher?: string;
   /**
-   * Deprecated in FDC3 2.0. Accepted and ignored.
+   * Removed in FDC3 3.0. Accepted and ignored.
    */
   customConfig?: {
     [k: string]: unknown;
