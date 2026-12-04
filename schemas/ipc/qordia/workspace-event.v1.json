@@ -1,0 +1,22 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://qordia.dev/schemas/ipc/qordia/workspace-event.v1.json",
+  "title": "WorkspaceEvent",
+  "description": "The desk is being saved. Each page that keeps state gives what it has now.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type"],
+  "properties": {
+    "type": {
+      "$ref": "#/definitions/WorkspaceEventType"
+    }
+  },
+  "definitions": {
+    "WorkspaceEventType": {
+      "title": "WorkspaceEventType",
+      "description": "What happens.",
+      "type": "string",
+      "enum": ["workspace.saving"]
+    }
+  }
+}

@@ -21,7 +21,7 @@ use qordia_runtime::{
 };
 use qordia_types::{ErrorCode, PlatformError};
 use qordia_windows::fakes::{FakeWindowHost, Request};
-use qordia_windows::{HostEvent, Position, Size, WindowState};
+use qordia_windows::{Corner, HostEvent, Size, WindowState};
 use qordia_workspace::fakes::MemoryStore;
 use serde_json::{Value, json};
 use url::Url;
@@ -81,7 +81,11 @@ impl EventSink for Recorder {
 
 /// Where the fake host opens every window.
 pub(crate) const STATE: WindowState = WindowState {
-    position: Position { x: 100, y: 80 },
+    corner: Corner {
+        x: 100,
+        y: 80,
+        dpi: 96,
+    },
     size: Size::DEFAULT,
     focused: true,
 };
@@ -120,10 +124,37 @@ pub(crate) struct Desk {
     pub(crate) entropy: Arc<FakeEntropy>,
     /// Who signs in.
     pub(crate) user: Cell<&'static str>,
+    /// What is on the computer, for a desk that starts later.
+    pub(crate) store: Arc<MemoryStore>,
     posted: Cell<u32>,
 }
 
 impl Desk {
+    /// A new run of this desk.
+    pub(crate) fn again(&self) -> Self {
+        let next = desk_on(self.store.clone());
+        next.runtime.start();
+        next
+    }
+
+    /// Does what the runtime asked of the host until it asks for no more, and returns that.
+    pub(crate) fn serve(&self) -> Vec<Request> {
+        let mut served = Vec::new();
+        while let requests @ [_, ..] = &self.host.take()[..] {
+            for event in requests.iter().filter_map(Request::report) {
+                self.runtime.on_host_event(&event).unwrap();
+            }
+            served.extend_from_slice(requests);
+        }
+        served
+    }
+
+    /// Lets `time` pass.
+    pub(crate) fn wait(&self, time: Duration) {
+        self.clock.advance(time);
+        self.runtime.tick();
+    }
+
     /// Reports the window of `instance` open, as the host would.
     pub(crate) fn opened(&self, instance: &InstanceId) {
         let instance = instance.clone();
@@ -194,7 +225,13 @@ impl Desk {
 }
 
 pub(crate) fn desk() -> Desk {
-    desk_for(now(load_manifest(&fixture("qordia.json"), &no_fetch())).unwrap())
+    desk_on(Arc::default())
+}
+
+/// The desk, with what `store` has.
+fn desk_on(store: Arc<MemoryStore>) -> Desk {
+    let manifest = now(load_manifest(&fixture("qordia.json"), &no_fetch()));
+    desk_for(manifest.unwrap(), store)
 }
 
 /// The same desk, where users sign in and the chart may use the scope `trades`.
@@ -207,10 +244,11 @@ pub(crate) fn desk_with_sign_in() -> Desk {
     });
     manifest["apps"][1]["auth"] = json!({ "scopes": ["openid", "trades"] });
     let location = Url::from_file_path(fixture_path("qordia.json")).unwrap();
-    desk_for(qordia_manifest::parse(manifest.to_string().as_bytes(), &location).unwrap())
+    let manifest = qordia_manifest::parse(manifest.to_string().as_bytes(), &location);
+    desk_for(manifest.unwrap(), Arc::default())
 }
 
-fn desk_for(manifest: Manifest) -> Desk {
+pub(crate) fn desk_for(manifest: Manifest, store: Arc<MemoryStore>) -> Desk {
     let (host, events) = (
         Arc::new(FakeWindowHost::new()),
         Arc::new(Recorder::default()),
@@ -237,7 +275,7 @@ fn desk_for(manifest: Manifest) -> Desk {
         secrets: secrets.clone(),
         presence: presence.clone(),
         entropy: entropy.clone(),
-        state: Arc::new(MemoryStore::new()),
+        state: store.clone(),
     };
     Desk {
         runtime: Runtime::new(manifest, ports),
@@ -251,6 +289,7 @@ fn desk_for(manifest: Manifest) -> Desk {
         presence,
         entropy,
         user: Cell::new("alice"),
+        store,
         posted: Cell::new(0),
     }
 }

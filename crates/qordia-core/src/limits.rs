@@ -72,6 +72,8 @@ pub enum Limit {
     PendingResults,
     /// Most calls that wait at once for the same window to open.
     CallsPerOpeningWindow,
+    /// Most workspaces being saved at once.
+    PendingSaves,
     /// Most scopes one app, or the desk, lists.
     Scopes,
     /// Largest answer from a sign-in provider, in bytes (256 KiB).
@@ -103,7 +105,7 @@ pub enum Limit {
 
 impl Limit {
     /// Every limit, so tests can hit each one.
-    pub const ALL: [Self; 44] = [
+    pub const ALL: [Self; 45] = [
         Self::ContextPayloadBytes,
         Self::ListenersPerChannel,
         Self::WindowsPerApp,
@@ -135,6 +137,7 @@ impl Limit {
         Self::PendingDeliveries,
         Self::PendingResults,
         Self::CallsPerOpeningWindow,
+        Self::PendingSaves,
         Self::Scopes,
         Self::ProviderBytes,
         Self::CachedTokens,
@@ -184,7 +187,7 @@ impl Limit {
             | Self::PendingTokens => 64,
             Self::ProviderBytes => 256 * 1024,
             Self::WindowsPerApp | Self::ContextTypesPerIntent | Self::ContextTypesPerListener => 32,
-            Self::ImagesPerApp | Self::CallsPerOpeningWindow => 16,
+            Self::ImagesPerApp | Self::CallsPerOpeningWindow | Self::PendingSaves => 16,
             Self::QueueDepth
             | Self::BundlePathBytes
             | Self::ErrorMessageChars
@@ -232,6 +235,7 @@ impl Limit {
             Self::PendingDeliveries => "pending_deliveries",
             Self::PendingResults => "pending_results",
             Self::CallsPerOpeningWindow => "calls_per_opening_window",
+            Self::PendingSaves => "pending_saves",
             Self::Scopes => "scopes",
             Self::ProviderBytes => "provider_bytes",
             Self::CachedTokens => "cached_tokens",

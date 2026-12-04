@@ -63,7 +63,7 @@
       "description": "The monitor a window was on. It is the same one if one is there with the same area, or else with the same name.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["x", "y", "width", "height"],
+      "required": ["x", "y", "width", "height", "dpi"],
       "properties": {
         "name": {
           "description": "The system's name for it, which can change when it is plugged in again.",
@@ -83,6 +83,10 @@
         },
         "height": {
           "description": "In physical pixels.",
+          "type": "integer"
+        },
+        "dpi": {
+          "description": "Its pixels per inch, as the system scales it: 96 for no scaling.",
           "type": "integer"
         }
       }

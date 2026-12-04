@@ -4,6 +4,7 @@
 //! Domain crate: pure Rust with no Tauri, no I/O and no async runtime.
 #![forbid(unsafe_code)]
 
+mod layouts;
 mod place;
 mod revision;
 mod save;
@@ -15,9 +16,10 @@ mod sync;
 #[cfg(any(test, feature = "fakes"))]
 pub mod fakes;
 
+pub use layouts::Layouts;
 pub use place::{Key, Kind, Owner, Place, PlatformId, PlatformKind, SyncedKind, UserKey};
 pub use save::{Documents, put};
-pub use snapshot::{SnapshotError, fit, open};
+pub use snapshot::{VERSION, open};
 pub use state::StateKey;
 pub use store::{
     Etag, Expected, Page, StateStore, StoreError, Stored, check_value, decode, encode,

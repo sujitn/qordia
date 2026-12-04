@@ -8,7 +8,7 @@ use qordia_core::{InstanceId, lock};
 use qordia_fdc3::{Agent, Input, Launch, Outbox, Rejection};
 
 use super::Runtime;
-use super::windows::Placement;
+use super::windows::Start;
 use crate::error::RuntimeError;
 
 impl Runtime {
@@ -99,7 +99,7 @@ impl Runtime {
         let app = self.app(&launch.app)?;
         let instance = launch.instance.clone();
         self.registry().reserve_as(&app.id, instance)?;
-        self.open_window(app, &launch.instance, Placement::default())
+        self.open_window(app, &launch.instance, Start::default())
     }
 
     /// Gives the held agent one input, runs `attach`, then delivers what the agent sends.
@@ -120,7 +120,7 @@ impl Runtime {
     /// instance gets them in the order the agent sent them. `Transport::send` never blocks or
     /// calls back. The registry may be read while it is held, but it is never taken while the
     /// registry or the broker is, nor held across a call to any other port.
-    fn agent(&self) -> MutexGuard<'_, Agent> {
+    pub(super) fn agent(&self) -> MutexGuard<'_, Agent> {
         lock(&self.agent)
     }
 }

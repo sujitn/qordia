@@ -1,0 +1,23 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://qordia.dev/schemas/ipc/qordia/workspace-info.v1.json",
+  "title": "WorkspaceInfo",
+  "description": "A saved workspace.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "team", "default"],
+  "properties": {
+    "name": {
+      "description": "Its name.",
+      "type": "string"
+    },
+    "team": {
+      "description": "Whether it is the team's, which users cannot change.",
+      "type": "boolean"
+    },
+    "default": {
+      "description": "Whether the desk opens with it when it has no last session.",
+      "type": "boolean"
+    }
+  }
+}

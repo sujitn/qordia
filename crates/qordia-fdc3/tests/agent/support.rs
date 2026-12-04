@@ -53,7 +53,7 @@ pub(crate) fn apps(app_intent: &Value) -> Vec<String> {
 pub(crate) type Sent = (String, Value);
 
 pub(crate) struct Desk {
-    agent: Agent,
+    pub(crate) agent: Agent,
     ids: SequentialIdGen,
 }
 

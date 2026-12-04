@@ -38,6 +38,20 @@ pub enum Command {
     SetState,
     /// Delete the value of a state key.
     DeleteState,
+    /// Give the state a window gets back when it is restored.
+    SaveAppState,
+    /// Read the state the window was restored with.
+    GetSavedState,
+    /// Save the desk as a workspace.
+    SaveWorkspace,
+    /// Close every window, and open a workspace.
+    RestoreWorkspace,
+    /// List the saved workspaces.
+    ListWorkspaces,
+    /// Delete a saved workspace.
+    DeleteWorkspace,
+    /// Choose the workspace the desk opens with when it has no last session.
+    SetDefaultWorkspace,
     /// Get an access token for a service.
     GetToken,
     /// Learn who is signed in.
@@ -54,7 +68,7 @@ pub enum Command {
 
 impl Command {
     /// Every command.
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 30] = [
         Self::ListApps,
         Self::LaunchApp,
         Self::Fdc3Connect,
@@ -72,6 +86,13 @@ impl Command {
         Self::GetState,
         Self::SetState,
         Self::DeleteState,
+        Self::SaveAppState,
+        Self::GetSavedState,
+        Self::SaveWorkspace,
+        Self::RestoreWorkspace,
+        Self::ListWorkspaces,
+        Self::DeleteWorkspace,
+        Self::SetDefaultWorkspace,
         Self::GetToken,
         Self::GetUser,
         Self::GetSession,
@@ -101,6 +122,13 @@ impl Command {
             Self::GetState => "get_state",
             Self::SetState => "set_state",
             Self::DeleteState => "delete_state",
+            Self::SaveAppState => "save_app_state",
+            Self::GetSavedState => "get_saved_state",
+            Self::SaveWorkspace => "save_workspace",
+            Self::RestoreWorkspace => "restore_workspace",
+            Self::ListWorkspaces => "list_workspaces",
+            Self::DeleteWorkspace => "delete_workspace",
+            Self::SetDefaultWorkspace => "set_default_workspace",
             Self::GetToken => "get_token",
             Self::GetUser => "get_user",
             Self::GetSession => "get_session",

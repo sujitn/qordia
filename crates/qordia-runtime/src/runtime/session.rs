@@ -47,6 +47,7 @@ impl Runtime {
             self.act(&mut broker, Input::Start(kept.ok().flatten()));
         }
         self.arrange(true);
+        self.open_next();
     }
 
     /// Takes what the provider or the browser reports.
@@ -108,6 +109,7 @@ impl Runtime {
         let Session { state, since, .. } = *lock(&self.session);
         if state == SessionState::SignedOut
             && self.ports.clock.now().saturating_since(since) >= GOODBYE
+            && !self.is_saving()
         {
             self.close_apps();
         }
@@ -131,10 +133,17 @@ impl Runtime {
         }
     }
 
+    /// Whose windows are on the desk, unless the user has signed out.
+    pub(super) fn owner(&self) -> Option<UserKey> {
+        let session = lock(&self.session);
+        (session.state != SessionState::SignedOut).then(|| session.user.clone())
+    }
+
     fn tell(&self, input: Input<Reply>) {
         if let Ok(mut broker) = self.broker() {
             self.drive(&mut broker, input);
         }
+        self.open_next();
     }
 
     /// Gives the held broker one input, and lets the desk know if that changes the session.
@@ -153,6 +162,10 @@ impl Runtime {
             self.ports
                 .events
                 .publish(&event, &self.instances_of(|_| true));
+            if state == SessionState::SignedOut {
+                let user = lock(&self.session).user.clone();
+                self.save(user, None);
+            }
             self.arrange(before == SessionState::SignedOut);
         }
     }
@@ -219,24 +232,25 @@ impl Runtime {
     }
 
     /// Shows what the session lets the user see: the desk, or the launcher, which is where they
-    /// sign in. A `new` session opens the start workspace, and nothing of the one before stays.
+    /// sign in. A `new` session opens a layout of its own, and nothing of the one before stays.
     fn arrange(&self, new: bool) {
-        let active = self.session() == SessionState::Active;
-        let new = active && new;
-        if new {
-            self.close_apps();
-        }
-        self.ports.host.show_apps(active);
-        let apps = if new {
-            self.launch_start_workspace()
-        } else {
-            !self.registry().is_empty()
+        let host = &self.ports.host;
+        let Ok(user) = self.user() else {
+            host.show_apps(false);
+            return host.show_launcher(true);
         };
-        self.ports.host.show_launcher(!active || !apps);
+        if new {
+            self.open_layout(user, None);
+        }
+        host.show_apps(true);
+        if !new {
+            let empty = self.registry().is_empty();
+            host.show_launcher(empty);
+        }
     }
 
     /// Opens the start workspace. Returns whether any app opens.
-    fn launch_start_workspace(&self) -> bool {
+    pub(super) fn launch_start_workspace(&self) -> bool {
         let apps = self.manifest.start_workspace().map(|space| &space.apps);
         let launched = apps.into_iter().flatten().filter(|app| {
             let launched = self.launch_app(app);
@@ -247,19 +261,19 @@ impl Runtime {
         launched.count() > 0
     }
 
-    fn close_apps(&self) {
-        let instances = self.instances_of(|_| true);
-        lock(&self.leaving).clone_from(&instances);
-        for instance in &instances {
+    pub(super) fn close_apps(&self) {
+        self.end_saves();
+        let closing = self.registry().close_all();
+        for instance in &closing {
             // One that is still opening has no window yet, and closes once it has.
             let _closing = self.ports.host.close(instance);
         }
     }
 
     /// Closes the window of `instance`, which has just opened, if its session is over.
-    pub(super) fn close_if_leaving(&self, instance: &InstanceId) {
-        let leaving = lock(&self.leaving).contains(instance);
-        if leaving {
+    pub(super) fn close_if_over(&self, instance: &InstanceId) {
+        let over = self.registry().closes(instance);
+        if over {
             let _closing = self.ports.host.close(instance);
         }
     }

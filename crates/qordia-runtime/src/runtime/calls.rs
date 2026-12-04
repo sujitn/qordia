@@ -4,15 +4,17 @@ use qordia_auth::{AccessToken, AppScopes, check_scopes};
 use qordia_core::{AppId, InstanceId};
 use qordia_manifest::App;
 use qordia_permissions::{Command, check_command, check_window};
+use qordia_types::WorkspaceInfo;
 use qordia_types::session_v1::SessionState;
 use qordia_types::windows_v1 as wire;
 use qordia_types::{PlatformError, User, manifest_v1};
-use qordia_windows::{Position, Size};
+use qordia_windows::{Position, Size, Spot};
+use qordia_workspace::Key;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
 
 use super::Runtime;
-use super::windows::Placement;
+use super::windows::Start;
 use crate::error::{RuntimeError, to_platform_error};
 
 /// The page that makes a call. The adapter knows which window it is in; nothing in the call says.
@@ -44,8 +46,10 @@ pub enum Answer {
     User(User),
     /// `get_session`.
     Session(SessionState),
-    /// `get_state`: `null` for a key without a value.
+    /// `get_state` and `get_saved_state`: `null` when there is none.
     Value(Option<Value>),
+    /// `list_workspaces`.
+    Workspaces(Vec<WorkspaceInfo>),
 }
 
 /// Writes a token, for the app that asked for it.
@@ -66,7 +70,7 @@ pub struct AppSummary {
 /// Takes the answer to a call.
 pub type Reply = Box<dyn FnOnce(Result<Answer, PlatformError>) + Send>;
 
-/// The arguments of every call, except those about state. Each command needs some of them.
+/// The arguments of every call, except what apps keep. Each command needs some of them.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Args {
@@ -76,6 +80,13 @@ struct Args {
     size: Option<wire::Size>,
     message: Option<String>,
     scopes: Option<Vec<String>>,
+    name: Option<Key>,
+}
+
+/// The argument of `save_app_state`.
+#[derive(Deserialize)]
+struct Kept {
+    state: Value,
 }
 
 /// Reads what a call has in `args`.
@@ -92,6 +103,8 @@ enum Next {
     Token(AppScopes),
     /// Answer once the user has signed in.
     SignIn,
+    /// Answer once the desk is saved as this workspace.
+    Save(Key),
 }
 
 impl Runtime {
@@ -103,6 +116,7 @@ impl Runtime {
             Ok(Next::Describe(instance)) => self.describe(instance, reply),
             Ok(Next::Token(scopes)) => self.get_token(scopes, reply),
             Ok(Next::SignIn) => self.sign_in(reply),
+            Ok(Next::Save(name)) => self.save_workspace(name, reply),
             Err(error) => reply(Err(to_platform_error(&error))),
         }
     }
@@ -127,11 +141,13 @@ impl Runtime {
             }
             (Command::LaunchApp, _) => {
                 let app = AppId::parse(&need(args.app_id, "appId")?)?;
-                let placement = Placement {
-                    position: args.position.map(Position::try_from).transpose()?,
+                let position = args.position.map(Position::try_from).transpose()?;
+                let start = Start {
+                    spot: position.map(Spot::Position),
                     size: args.size.map(Size::try_from).transpose()?,
+                    state: None,
                 };
-                Ok(Next::Describe(self.launch(&app, placement)?))
+                Ok(Next::Describe(self.launch(&app, start)?))
             }
             (Command::GetSession, _) => Ok(Next::Answer(Answer::Session(self.session()))),
             (Command::SignIn, _) => Ok(Next::SignIn),
@@ -150,13 +166,9 @@ impl Runtime {
             (Command::GetUser, Some((_, app))) => {
                 Ok(Next::Answer(Answer::User(self.broker()?.user(app)?)))
             }
-            (Command::GetState, Some((me, app))) => self.get_state(me, app, all).map(Next::Answer),
-            (Command::SetState, Some((me, app))) => self.set_state(me, app, all).map(Next::Answer),
-            (Command::DeleteState, Some((me, app))) => {
-                self.delete_state(me, app, all).map(Next::Answer)
-            }
+            (Command::SaveWorkspace, Some(_)) => Ok(Next::Save(need(args.name, "name")?)),
             (Command::CurrentWindow, Some((me, _))) => Ok(Next::Describe(me.clone())),
-            (_, Some((me, app))) => self.run_for(me, app, command, args).map(Next::Answer),
+            (_, Some((me, app))) => self.run_for(me, app, command, args, all).map(Next::Answer),
             (_, None) => Err(RuntimeError::NotAnApp(command)),
         }
     }
@@ -168,6 +180,7 @@ impl Runtime {
         app: &App,
         command: Command,
         args: Args,
+        all: &Value,
     ) -> Result<Answer, RuntimeError> {
         let host = &self.ports.host;
         match command {
@@ -179,12 +192,48 @@ impl Runtime {
             Command::FocusWindow => host.focus(&self.target(app, args.instance_id)?)?,
             Command::MoveWindow => {
                 let position = need(args.position, "position")?.try_into()?;
-                host.move_to(&self.target(app, args.instance_id)?, position)?;
+                host.move_to(
+                    &self.target(app, args.instance_id)?,
+                    Spot::Position(position),
+                )?;
             }
             Command::ResizeWindow => {
                 let size = need(args.size, "size")?.try_into()?;
                 host.resize(&self.target(app, args.instance_id)?, size)?;
             }
+            other => return self.run_kept(me, app, other, args.name, all),
+        }
+        Ok(Answer::Passed)
+    }
+
+    /// The calls of `me` about what apps keep.
+    fn run_kept(
+        &self,
+        me: &InstanceId,
+        app: &App,
+        command: Command,
+        name: Option<Key>,
+        args: &Value,
+    ) -> Result<Answer, RuntimeError> {
+        match command {
+            Command::GetState => self.get_state(me, app, args),
+            Command::SetState => self.set_state(me, app, args),
+            Command::DeleteState => self.delete_state(me, app, args),
+            Command::SaveAppState => self.save_app_state(me, read::<Kept>(args)?.state),
+            Command::GetSavedState => Ok(self.saved_state(me)),
+            other => self.run_workspaces(other, name),
+        }
+    }
+
+    /// The calls about workspaces, most of them about `name`.
+    fn run_workspaces(&self, command: Command, name: Option<Key>) -> Result<Answer, RuntimeError> {
+        match command {
+            Command::ListWorkspaces => {
+                return Ok(Answer::Workspaces(self.layouts(self.user()?).list()?));
+            }
+            Command::RestoreWorkspace => self.restore_workspace(&need(name, "name")?)?,
+            Command::DeleteWorkspace => self.layouts(self.user()?).remove(&need(name, "name")?)?,
+            Command::SetDefaultWorkspace => self.set_default_workspace(name.as_ref())?,
             other => {
                 let why = format!("`{}` is not a call", other.name());
                 return Err(RuntimeError::BadCall(why));

@@ -8,6 +8,8 @@ pub mod ipc_qordia_session_v1;
 pub mod ipc_qordia_state_event_v1;
 pub mod ipc_qordia_user_v1;
 pub mod ipc_qordia_windows_v1;
+pub mod ipc_qordia_workspace_event_v1;
+pub mod ipc_qordia_workspace_info_v1;
 pub mod platform_manifest_v1;
 pub mod state_v1;
 pub mod workspace_v1;

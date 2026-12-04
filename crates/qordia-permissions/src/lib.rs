@@ -56,6 +56,11 @@ const fn grant(command: Command) -> Grant {
     match command {
         Command::ListApps | Command::LaunchApp => Grant::Listed(Permission::AppsLaunch),
         Command::SignOut => Grant::Listed(Permission::AuthSignOut),
+        Command::SaveWorkspace
+        | Command::RestoreWorkspace
+        | Command::ListWorkspaces
+        | Command::DeleteWorkspace
+        | Command::SetDefaultWorkspace => Grant::Listed(Permission::WorkspacesManage),
         Command::AnswerChoice | Command::GetSession | Command::SignIn | Command::CancelSignIn => {
             Grant::BuiltIn
         }
@@ -67,12 +72,14 @@ const fn grant(command: Command) -> Grant {
         | Command::DeleteState
         | Command::FocusWindow
         | Command::GetManifest
+        | Command::GetSavedState
         | Command::GetState
         | Command::GetToken
         | Command::GetUser
         | Command::ListWindows
         | Command::MoveWindow
         | Command::ResizeWindow
+        | Command::SaveAppState
         | Command::SetState
         | Command::WatchEvents => Grant::Everyone,
     }

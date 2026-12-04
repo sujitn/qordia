@@ -45,6 +45,8 @@ pub enum Change {
 struct Entry {
     app: AppId,
     state: Lifecycle,
+    /// Whether it is to close, once it is open.
+    closing: bool,
 }
 
 /// Every app window the platform knows about, with caps from [`Limit::WindowsPerApp`] and
@@ -90,6 +92,7 @@ impl WindowRegistry {
         let entry = Entry {
             app: app.clone(),
             state: Lifecycle::Opening,
+            closing: false,
         };
         self.windows.insert(instance, entry);
         debug_assert!(self.windows.len() <= Limit::Windows.max());
@@ -105,6 +108,34 @@ impl WindowRegistry {
     /// Every instance, opening or open, with its app.
     pub fn instances(&self) -> impl Iterator<Item = (&InstanceId, &AppId)> {
         self.windows.iter().map(|(id, entry)| (id, &entry.app))
+    }
+
+    /// Marks every window as closing, and returns their instances.
+    pub fn close_all(&mut self) -> Vec<InstanceId> {
+        let all = self.windows.iter_mut().map(|(instance, entry)| {
+            entry.closing = true;
+            instance.clone()
+        });
+        all.collect()
+    }
+
+    /// Whether the window of `instance` is to close.
+    #[must_use]
+    pub fn closes(&self, instance: &InstanceId) -> bool {
+        self.windows.get(instance).is_some_and(|e| e.closing)
+    }
+
+    /// Whether any window is to close.
+    #[must_use]
+    pub fn is_closing(&self) -> bool {
+        self.windows.values().any(|entry| entry.closing)
+    }
+
+    /// Whether every window is open, and none is to close.
+    #[must_use]
+    pub fn is_settled(&self) -> bool {
+        let open = |entry: &Entry| entry.state != Lifecycle::Opening && !entry.closing;
+        self.windows.values().all(open)
     }
 
     /// Every open window.
@@ -213,8 +244,8 @@ fn after(state: WindowState, event: &HostEvent) -> Option<(WindowEventType, Wind
     Some(match *event {
         HostEvent::Opened { .. } | HostEvent::OpenFailed { .. } => return None,
         HostEvent::Closed(_) => (WindowEventType::AppClosed, state),
-        HostEvent::Moved { position, .. } => {
-            let next = WindowState { position, ..state };
+        HostEvent::Moved { corner, .. } => {
+            let next = WindowState { corner, ..state };
             (WindowEventType::WindowMoved, next)
         }
         HostEvent::Resized { size, .. } => {

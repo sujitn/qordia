@@ -1,12 +1,12 @@
 // `pnpm test:sign-in`: signs in to a desk in the real runtime, as its user would, and checks that
 // no refresh token reaches a page or the log. Windows only for now. See docs/security/auth.md.
 import { deepEqual, equal, ok } from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { text } from 'node:stream/consumers';
 
-import { closed, evaluate, page, until } from '../runtime/devtools.mjs';
-import { build, launch, listen, printEnd } from '../runtime/launch.mjs';
+import { call, closed, evaluate, invoke, page, until } from '../runtime/devtools.mjs';
+import { build, drive, listen, writeDesk } from '../runtime/launch.mjs';
 import { createProvider } from './provider.mjs';
 import { record } from './record.mjs';
 import { signIn } from './user.mjs';
@@ -46,28 +46,23 @@ const browser = createServer((request, response) => {
   response.end();
 });
 const QORDIA_TEST_BROWSER = `http://127.0.0.1:${String(await listen(browser))}`;
-const runtime = await launch(writeDesk(), LOG, { QORDIA_TEST_BROWSER, QORDIA_LOG: 'trace' });
 try {
-  await Promise.race([test(runtime.port), runtime.exited]);
+  await drive(writeDesk(DIR, desk()), LOG, test, { QORDIA_TEST_BROWSER, QORDIA_LOG: 'trace' });
   console.log('Sign-in: all checks passed.');
-} catch (error) {
-  printEnd(LOG);
-  throw error;
 } finally {
-  runtime.stop();
   idp.close();
   browser.close();
 }
 
-/** Writes a desk with an app that has scopes, and one that has none. */
-function writeDesk() {
+/** A desk with an app that has scopes, and one that has none. */
+function desk() {
   const app = (/** @type {string} */ appId) => ({
     appId,
     title: appId,
     type: 'web',
     details: { url: `${appId}/index.html` },
   });
-  const desk = {
+  return {
     platform: { id: 'sign-in-test', name: 'Sign-in test', startWorkspace: 'all' },
     auth: {
       issuer,
@@ -85,12 +80,6 @@ function writeDesk() {
     ],
     workspaces: [{ id: 'all', title: 'All', apps: [{ appId: 'trades' }, { appId: 'news' }] }],
   };
-  for (const { appId } of desk.apps) {
-    mkdirSync(`${DIR}/${appId}`, { recursive: true });
-    writeFileSync(`${DIR}/${appId}/index.html`, '<!doctype html><title>Test</title>');
-  }
-  writeFileSync(`${DIR}/qordia.json`, JSON.stringify(desk));
-  return `${DIR}/qordia.json`;
 }
 
 /** @param {number} port */
@@ -148,16 +137,6 @@ async function open(port, part) {
 }
 
 /**
- * Calls a command as the page's app does.
- * @param {Page} target
- * @param {string} command
- * @param {Record<string, unknown>} [args]
- */
-function call(target, command, args) {
-  return evaluate(target, invoke(command, args));
-}
-
-/**
  * The code of the error the page's app gets when it asks for a token good for `scopes`.
  * @param {Page} target
  * @param {string[]} scopes
@@ -165,13 +144,4 @@ function call(target, command, args) {
 function refusal(target, scopes) {
   const ask = invoke('get_token', { scopes });
   return evaluate(target, `${ask}.then(() => 'a token', (error) => error.code)`);
-}
-
-/**
- * The script that calls a command.
- * @param {string} command
- * @param {Record<string, unknown>} [args]
- */
-function invoke(command, args = {}) {
-  return `__QORDIA__.invoke(${JSON.stringify(command)}, ${JSON.stringify(args)})`;
 }

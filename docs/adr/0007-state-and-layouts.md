@@ -67,8 +67,9 @@ The last session stays here, as two machines in use would keep replacing each ot
 ### Restoring
 
 - A window goes where it was on the monitor with the same area, or else the same name, or else the
-  primary one. `qordia-windows` then moves it within the monitor's work area. The shell places it in
-  physical pixels, so it is exact on monitors that scale differently.
+  primary one. If that monitor has changed, or the window would be out of reach, `qordia-windows`
+  moves it within the work area. The shell places it in physical pixels, so it is exact on monitors
+  that scale differently.
 - Windows get new instance ids. A saved context names its source's new instance, or only the app if
   that window is not in the snapshot.
 - The channels hold exactly the contexts in the snapshot, so one that was cleared stays cleared.
@@ -99,7 +100,8 @@ the M4 broker, so the desk needs `auth`, and the scopes must be among `auth.scop
   the answer to that sync got lost. Preventing it would take marks for what may have been sent, and a
   mistake there would delete documents.
 - The older of two edits made apart is gone. Version history is phase 2.
-- An older runtime cannot restore a layout saved by a newer one, or save over it. In a conflict, the
-  layout with the later `schemaVersion` wins.
+- An older runtime cannot restore a workspace saved by a newer one, or save over it. In a conflict, the
+  one with the later `schemaVersion` wins. It does replace the last session, or it would never have
+  one of its own.
 - Maximised windows come back at their size, but not maximised.
 - `state.url` goes, as nothing reads it and nobody runs Qordia yet.

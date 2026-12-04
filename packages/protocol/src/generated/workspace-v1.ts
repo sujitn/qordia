@@ -64,6 +64,10 @@ export interface SavedMonitor {
    * In physical pixels.
    */
   height: number;
+  /**
+   * Its pixels per inch, as the system scales it: 96 for no scaling.
+   */
+  dpi: number;
 }
 /**
  * Where a window is on its monitor, in logical pixels, so it keeps its place on one that scales differently.

@@ -35,6 +35,8 @@ pub struct SavedContext {
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct SavedMonitor {
+    ///Its pixels per inch, as the system scales it: 96 for no scaling.
+    pub dpi: i64,
     ///In physical pixels.
     pub height: i64,
     ///The system's name for it, which can change when it is plugged in again.

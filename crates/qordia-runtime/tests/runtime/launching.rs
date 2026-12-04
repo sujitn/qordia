@@ -30,7 +30,7 @@ fn a_launched_app_opens_then_closes_with_events() {
         }
     );
     assert_eq!(spec.size, Size::new(900, 600).unwrap());
-    assert_eq!(spec.position, None);
+    assert_eq!(spec.spot, None);
     assert_eq!(
         desk.events.take(),
         [],

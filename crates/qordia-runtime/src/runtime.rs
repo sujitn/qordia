@@ -3,6 +3,8 @@
 mod calls;
 mod choices;
 mod fdc3;
+mod layouts;
+mod monitors;
 mod session;
 mod state;
 mod windows;
@@ -18,15 +20,17 @@ use qordia_fdc3::{Agent, Directory, Transport};
 use qordia_manifest::{App, Manifest};
 use qordia_permissions::Access;
 use qordia_windows::{WindowError, WindowHost, WindowRegistry};
-use qordia_workspace::{Documents, StateStore, UserKey};
+use qordia_workspace::{Documents, StateStore};
 
 pub use calls::{Answer, AppSummary, Caller, Reply};
 pub use choices::IntentChoice;
 
 use crate::error::RuntimeError;
 use crate::events::EventSink;
+use layouts::Layout;
+use monitors::Monitors;
 use session::Session;
-use windows::{Placement, Waiting};
+use windows::{Owned, Start, Waiting};
 
 /// How often the host lets time pass, with [`Runtime::tick`]. A wait times out at most this
 /// long after its deadline.
@@ -69,10 +73,12 @@ pub struct Runtime {
     broker: Option<Mutex<Broker<Reply>>>,
     /// Held only to read or write it.
     session: Mutex<Session>,
-    /// Whose session each app window opened in. Held only to read or write it.
-    users: Mutex<BTreeMap<InstanceId, UserKey>>,
-    /// The instances told to close when their session was over. Held only to read or write it.
-    leaving: Mutex<Vec<InstanceId>>,
+    /// What belongs to each app window. Held only to read or write it.
+    owned: Mutex<BTreeMap<InstanceId, Owned>>,
+    /// The desk's layout. The registry may be taken while it is held, but no port is called.
+    layout: Mutex<Layout>,
+    /// Held only to read or write it.
+    monitors: Mutex<Monitors>,
     /// Whether the secret store still has a session that is over. Changes with the broker held.
     uncleared: AtomicBool,
     /// Layouts and state.
@@ -100,8 +106,9 @@ impl Runtime {
             waiting: Mutex::new(Vec::new()),
             session: Mutex::new(Session::new(broker.as_ref())),
             broker: broker.map(Mutex::new),
-            users: Mutex::new(BTreeMap::new()),
-            leaving: Mutex::new(Vec::new()),
+            owned: Mutex::new(BTreeMap::new()),
+            layout: Mutex::new(Layout::default()),
+            monitors: Mutex::new(Monitors::default()),
             uncleared: AtomicBool::new(false),
             documents,
             ports,
@@ -132,11 +139,13 @@ impl Runtime {
     /// nobody is signed in, [`RuntimeError::Window`] at a window cap, and [`RuntimeError::Host`]
     /// when the host refuses the request.
     pub fn launch_app(&self, app: &AppId) -> Result<InstanceId, RuntimeError> {
-        self.launch(app, Placement::default())
+        self.launch(app, Start::default())
     }
 
     /// Lets time pass, which fails what has waited too long. The host calls it every [`TICK`].
     pub fn tick(&self) {
+        self.layout_tick();
+        self.check_monitors();
         self.session_tick();
         self.fdc3_tick();
         self.expire_waiting();

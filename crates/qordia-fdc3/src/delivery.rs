@@ -18,14 +18,38 @@ pub(crate) struct Delivery {
     pub(crate) bytes: usize,
 }
 
+impl Delivery {
+    /// `context` with its `metadata`, of which `about` bytes count towards its size.
+    ///
+    /// # Errors
+    ///
+    /// `MalformedContext` when [`context_type`] refuses the context, or it is too large.
+    pub(crate) fn new(
+        context: Context,
+        metadata: ContextMetadata,
+        about: usize,
+    ) -> Result<Self, ChannelError> {
+        let context_type = context_type(&context)?.to_owned();
+        let bytes = json_length(&context.0).saturating_add(about);
+        Limit::ContextPayloadBytes
+            .check(bytes)
+            .map_err(|_| ChannelError::MalformedContext)?;
+        Ok(Self {
+            context_type,
+            context,
+            metadata,
+            bytes,
+        })
+    }
+}
+
 impl Agent {
     /// A context `from` sent, with what it `said` about it. The metadata names `from` as the
     /// window registry knows it, whatever the app said.
     ///
     /// # Errors
     ///
-    /// `MalformedContext` when [`context_type`] refuses the context, or the two are too large
-    /// together.
+    /// As [`Delivery::new`], and `AccessDenied` for an instance nobody knows.
     pub(crate) fn delivery(
         &self,
         turn: &Turn<'_>,
@@ -34,18 +58,9 @@ impl Agent {
         said: Option<AppProvidableContextMetadata>,
     ) -> Result<Delivery, ChannelError> {
         let source = self.identify(from).ok_or(ChannelError::AccessDenied)?;
-        let context_type = context_type(&context)?.to_owned();
-        let said_bytes = said.as_ref().map_or(0, |said| json_length(&said.0));
-        let bytes = json_length(&context.0).saturating_add(said_bytes);
-        Limit::ContextPayloadBytes
-            .check(bytes)
-            .map_err(|_| ChannelError::MalformedContext)?;
-        Ok(Delivery {
-            context_type,
-            context,
-            metadata: codec::context_metadata(turn, source, said),
-            bytes,
-        })
+        let about = said.as_ref().map_or(0, |said| json_length(&said.0));
+        let metadata = codec::context_metadata(turn, source, said);
+        Delivery::new(context, metadata, about)
     }
 }
 

@@ -1,8 +1,8 @@
 # The platform SDK
 
-`@qordia/platform` adds to FDC3 what it leaves out: the desk's windows, its user, and state that apps
-keep. `@qordia/react` has hooks for FDC3 and windows. Every call is async, and needs only the runtime and npm. `pnpm reference`
-builds the full reference into `docs/api`.
+`@qordia/platform` adds to FDC3 what it leaves out: the desk's windows, its user, state that apps keep,
+and workspaces. `@qordia/react` has hooks for FDC3 and windows. Every call is async, and needs only the
+runtime and npm. `pnpm reference` builds the full reference into `docs/api`.
 
 ```ts
 import { events, windows } from '@qordia/platform';
@@ -69,6 +69,30 @@ user to their other computers. If two of them change a key while apart, the late
 a value on this computer, set it with `sensitive: true`.
 
 An app has at most 64 keys of its own, and a value is at most 64 KiB of JSON.
+
+## Workspaces
+
+The desk saves its windows while it runs and when the user quits, and opens with them the next time.
+An app can keep something for each of its windows:
+
+```ts
+import { app } from '@qordia/platform';
+
+render(await app.getSavedState());
+await app.onSaveState(() => ({ scroll: window.scrollY }));
+```
+
+An app with the `workspaces.manage` permission also saves the desk under a name, and brings it back:
+
+```ts
+import { workspaces } from '@qordia/platform';
+
+await workspaces.save('Morning');
+await workspaces.restore('Morning');
+```
+
+That closes every window, and opens those of the workspace where they were, with their channels, what
+those held, and their state.
 
 ## Errors
 

@@ -7,6 +7,7 @@ use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, RunEvent, Runtime};
 
 use qordia_manifest::Manifest;
+use qordia_runtime::Runtime as Desk;
 
 use crate::desk;
 use crate::launcher::show_launcher;
@@ -34,8 +35,8 @@ pub fn tray<R: Runtime, M: Manager<R>>(
         .menu(&menu)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "show" => show_launcher(app),
-            "sign-out" => sign_out(app),
-            "quit" => app.exit(0),
+            "sign-out" => with_desk(app, Desk::sign_out),
+            "quit" => with_desk(app, Desk::quit),
             _ => {}
         });
     let icon = icon.or_else(|| manager.app_handle().default_window_icon().cloned());
@@ -46,10 +47,10 @@ pub fn tray<R: Runtime, M: Manager<R>>(
     Ok(())
 }
 
-/// Signs the user out, off the event loop, which the runtime may be waiting for.
-fn sign_out<R: Runtime>(app: &AppHandle<R>) {
+/// Has the runtime do `this`, off the event loop, which it may be waiting for.
+fn with_desk<R: Runtime>(app: &AppHandle<R>, this: fn(&Desk)) {
     if let Some(desk) = desk(app) {
-        tauri::async_runtime::spawn_blocking(move || desk.sign_out());
+        tauri::async_runtime::spawn_blocking(move || this(&desk));
     }
 }
 

@@ -8,7 +8,7 @@ use qordia_fdc3::Rejection;
 use qordia_permissions::{Command, Denied};
 use qordia_types::PlatformError;
 use qordia_windows::{HostError, WindowError};
-use qordia_workspace::StoreError;
+use qordia_workspace::{Key, StoreError};
 
 /// Why a runtime command failed.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -53,6 +53,12 @@ pub enum RuntimeError {
     /// The window a call waited for closed before it opened.
     #[error("the window closed before it opened")]
     NeverOpened,
+    /// Nobody saved a workspace under this name.
+    #[error("there is no workspace `{}`", .0.as_str())]
+    NoWorkspace(Key),
+    /// The desk could not be saved as its windows were opening or closing.
+    #[error("the desk's windows are opening or closing")]
+    Unsettled,
     /// The window a call waited for has not opened in time.
     #[error("the window has not opened in time")]
     OpenTimeout,
@@ -61,7 +67,8 @@ pub enum RuntimeError {
 impl Classify for RuntimeError {
     fn code(&self) -> ErrorCode {
         match self {
-            Self::UnknownApp(_) | Self::NoSignIn => ErrorCode::NotFound,
+            Self::UnknownApp(_) | Self::NoSignIn | Self::NoWorkspace(_) => ErrorCode::NotFound,
+            Self::Unsettled => ErrorCode::Conflict,
             Self::Auth(error) => error.code(),
             Self::Core(error) => error.code(),
             Self::Store(error) => error.code(),

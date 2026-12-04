@@ -1,60 +1,43 @@
 //! Workspace snapshots: reading those of every version, and keeping them within
 //! [`Limit::DocumentBytes`].
 
-use qordia_core::{Classify, CoreError, ErrorCode, Limit, json_length};
+use qordia_core::{CoreError, Limit, json_length};
 use qordia_types::workspace_v1::{SavedContext, WorkspaceSnapshot};
 use serde_json::Value;
 
 use crate::revision::schema_version;
-use crate::store::depth;
+use crate::store::{StoreError, depth};
 
 /// Turns a snapshot of one version into one of the next.
-type Migration = fn(Value) -> Result<Value, SnapshotError>;
+type Migration = fn(Value) -> Result<Value, StoreError>;
+
+/// The version of snapshots that this runtime saves.
+pub const VERSION: u8 = 1;
 
 /// `MIGRATIONS[n]` turns version `n + 1` into `n + 2`. Version 1 is the first.
-const MIGRATIONS: &[Migration] = &[];
+const MIGRATIONS: [Migration; VERSION as usize - 1] = [];
 
 /// Room in a document for what is around a snapshot: its revision.
 const ENVELOPE: usize = 1024;
-
-/// Why a snapshot cannot be restored.
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-pub enum SnapshotError {
-    /// A newer runtime saved it.
-    #[error("the workspace was saved by a newer version of Qordia (schema version {0})")]
-    Newer(i64),
-    /// It is no snapshot.
-    #[error("the workspace is damaged: {0}")]
-    Malformed(String),
-}
-
-impl Classify for SnapshotError {
-    fn code(&self) -> ErrorCode {
-        match self {
-            Self::Newer(_) => ErrorCode::Conflict,
-            Self::Malformed(_) => ErrorCode::Internal,
-        }
-    }
-}
 
 /// The snapshot in `value`, whichever version saved it.
 ///
 /// # Errors
 ///
-/// [`SnapshotError::Newer`] for a version after this one, and [`SnapshotError::Malformed`] for what
-/// is no snapshot.
-pub fn open(value: Value) -> Result<WorkspaceSnapshot, SnapshotError> {
-    let value = migrate(value, MIGRATIONS)?;
-    serde_json::from_value(value).map_err(|error| SnapshotError::Malformed(error.to_string()))
+/// [`StoreError::Newer`] for a version after this one, and [`StoreError::Invalid`] for what is no
+/// snapshot.
+pub fn open(value: Value) -> Result<WorkspaceSnapshot, StoreError> {
+    let value = migrate(value, &MIGRATIONS)?;
+    serde_json::from_value(value).map_err(|error| StoreError::Invalid(error.to_string()))
 }
 
-fn migrate(mut value: Value, migrations: &[Migration]) -> Result<Value, SnapshotError> {
+fn migrate(mut value: Value, migrations: &[Migration]) -> Result<Value, StoreError> {
     let version = schema_version(&value);
     let index = usize::try_from(version.saturating_sub(1));
     let Some(migrations) = index.ok().and_then(|index| migrations.get(index..)) else {
         return Err(match version {
-            1.. => SnapshotError::Newer(version),
-            _ => SnapshotError::Malformed(format!("its schema version is {version}")),
+            1.. => StoreError::Newer,
+            _ => StoreError::Invalid(format!("its schema version is {version}")),
         });
     };
     for migration in migrations {
@@ -69,7 +52,7 @@ fn migrate(mut value: Value, migrations: &[Migration]) -> Result<Value, Snapshot
 /// # Errors
 ///
 /// [`CoreError::LimitExceeded`] when it does not fit even without contexts.
-pub fn fit(mut snapshot: WorkspaceSnapshot) -> Result<WorkspaceSnapshot, CoreError> {
+pub(crate) fn fit(mut snapshot: WorkspaceSnapshot) -> Result<WorkspaceSnapshot, CoreError> {
     for channel in &mut snapshot.channels {
         let fits = |value: &Value| depth(value) < Limit::StateDepth.max();
         let contexts = &mut channel.contexts;
@@ -125,25 +108,25 @@ mod tests {
         let opened = open(snapshot(1)).unwrap();
         assert_eq!(opened.schema_version, 1);
         let newer = open(snapshot(2)).unwrap_err();
-        assert_eq!(newer, SnapshotError::Newer(2));
+        assert_eq!(newer, StoreError::Newer);
         for value in [json!({}), snapshot(0), json!({ "schemaVersion": 1 })] {
             let error = open(value).unwrap_err();
-            assert!(matches!(error, SnapshotError::Malformed(_)), "{error}");
+            assert!(matches!(error, StoreError::Invalid(_)), "{error}");
         }
     }
 
     #[test]
     fn older_snapshots_go_through_every_migration_after_theirs() {
-        fn two(value: Value) -> Result<Value, SnapshotError> {
+        fn two(value: Value) -> Result<Value, StoreError> {
             mark_step(value, "to 2")
         }
-        fn three(value: Value) -> Result<Value, SnapshotError> {
+        fn three(value: Value) -> Result<Value, StoreError> {
             mark_step(value, "to 3")
         }
-        fn mark_step(mut value: Value, step: &str) -> Result<Value, SnapshotError> {
+        fn mark_step(mut value: Value, step: &str) -> Result<Value, StoreError> {
             let object = value
                 .as_object_mut()
-                .ok_or(SnapshotError::Malformed(String::new()))?;
+                .ok_or(StoreError::Invalid(String::new()))?;
             let steps = object.entry("steps").or_insert(json!([]));
             steps.as_array_mut().unwrap().push(json!(step));
             Ok(value)
@@ -153,7 +136,7 @@ mod tests {
         assert_eq!(steps(1), Ok(json!(["to 2", "to 3"])));
         assert_eq!(steps(2), Ok(json!(["to 3"])));
         assert_eq!(steps(3), Ok(Value::Null));
-        assert_eq!(steps(4), Err(SnapshotError::Newer(4)));
+        assert_eq!(steps(4), Err(StoreError::Newer));
     }
 
     #[test]
@@ -232,7 +215,7 @@ mod tests {
         serde_json::from_value(json!({
             "appId": "blotter",
             "instanceId": "1",
-            "monitor": { "x": 0, "y": 0, "width": 1920, "height": 1080 },
+            "monitor": { "x": 0, "y": 0, "width": 1920, "height": 1080, "dpi": 96 },
             "bounds": { "x": 0, "y": 0, "width": 800, "height": 600 },
             "state": state,
         }))

@@ -82,7 +82,7 @@ impl Runtime {
         let Named { scope, key: name } = read(args)?;
         let scope = scope.unwrap_or(StateScope::App);
         check_state(app, scope)?;
-        let user = lock(&self.users).get(me).cloned();
+        let user = lock(&self.owned).get(me).map(|owned| owned.user.clone());
         let user = user.ok_or_else(|| WindowError::UnknownInstance(me.clone()))?;
         let desk = self.manifest.platform().id.clone();
         let key = StateKey::new(desk, user.clone(), &app.key, scope, &name)?;
@@ -99,13 +99,10 @@ impl Runtime {
         let Subject {
             user, scope, name, ..
         } = subject;
-        let mut audience = self.instances_of(|other| match scope {
+        let audience = self.windows_of(&user, |other| match scope {
             StateScope::App => other.id == app.id,
             _ => check_state(other, scope).is_ok(),
         });
-        let users = lock(&self.users);
-        audience.retain(|instance| users.get(instance) == Some(&user));
-        drop(users);
         let event = StateEvent {
             type_: StateEventType::StateChanged,
             scope,

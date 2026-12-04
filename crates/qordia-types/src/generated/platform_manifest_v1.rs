@@ -327,6 +327,9 @@ pub enum Permission {
     ///Read and change the state that apps share.
     #[serde(rename = "state.shared")]
     StateShared,
+    ///Save, restore, list and delete the user's workspaces, which hold what other apps keep.
+    #[serde(rename = "workspaces.manage")]
+    WorkspacesManage,
     ///Sign the user out of the desk.
     #[serde(rename = "auth.signOut")]
     AuthSignOut,
@@ -337,6 +340,7 @@ impl ::std::fmt::Display for Permission {
             Self::AppsLaunch => f.write_str("apps.launch"),
             Self::WindowsManage => f.write_str("windows.manage"),
             Self::StateShared => f.write_str("state.shared"),
+            Self::WorkspacesManage => f.write_str("workspaces.manage"),
             Self::AuthSignOut => f.write_str("auth.signOut"),
         }
     }
@@ -348,6 +352,7 @@ impl ::std::str::FromStr for Permission {
             "apps.launch" => Ok(Self::AppsLaunch),
             "windows.manage" => Ok(Self::WindowsManage),
             "state.shared" => Ok(Self::StateShared),
+            "workspaces.manage" => Ok(Self::WorkspacesManage),
             "auth.signOut" => Ok(Self::AuthSignOut),
             _ => Err("invalid value".into()),
         }

@@ -134,3 +134,22 @@ function outcome({ error, result }, expression) {
   }
   return result?.result?.value;
 }
+
+/**
+ * Calls a command as the page's app does.
+ * @param {Page} target
+ * @param {string} command
+ * @param {Record<string, unknown>} [args]
+ */
+export function call(target, command, args) {
+  return evaluate(target, invoke(command, args));
+}
+
+/**
+ * The script that calls a command.
+ * @param {string} command
+ * @param {Record<string, unknown>} [args]
+ */
+export function invoke(command, args = {}) {
+  return `__QORDIA__.invoke(${JSON.stringify(command)}, ${JSON.stringify(args)})`;
+}

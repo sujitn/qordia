@@ -9,7 +9,7 @@ use qordia_permissions::Command;
 use qordia_runtime::Caller;
 use qordia_types::ErrorCode;
 use qordia_windows::fakes::Request;
-use qordia_windows::{HostError, HostEvent, Position, Size, WindowSpec};
+use qordia_windows::{Corner, HostError, HostEvent, Position, Size, Spot, WindowSpec};
 use serde_json::{Value, json};
 
 use crate::support::{Answered, Desk, desk};
@@ -38,7 +38,8 @@ fn a_launch_answers_with_the_window_once_it_is_open() {
         "size": { "width": 300, "height": 900 },
     });
     let (spec, answer) = launch_ladder(&desk, &args);
-    assert_eq!(spec.position, Some(Position { x: -400, y: 20 }));
+    let position = Position { x: -400, y: 20 };
+    assert_eq!(spec.spot, Some(Spot::Position(position)));
     assert_eq!(spec.size, Size::new(300, 900).unwrap());
     assert!(answer.is_waiting());
     desk.opened(&spec.instance);
@@ -119,7 +120,7 @@ fn an_app_controls_its_own_windows() {
         assert_eq!(desk.call(&me, command, args).ok(), Value::Null);
     }
     let asked = [
-        Request::Move(other.clone(), Position { x: 1, y: 2 }),
+        Request::Move(other.clone(), Spot::Position(Position { x: 1, y: 2 })),
         Request::Resize(other.clone(), Size::MIN),
         Request::Focus(other.clone()),
         Request::Close(other),
@@ -166,7 +167,11 @@ fn events_reach_the_apps_that_may_control_the_window() {
     let second = desk.open("blotter");
     let moved = HostEvent::Moved {
         instance: second.clone(),
-        position: Position { x: 5, y: 6 },
+        corner: Corner {
+            x: 5,
+            y: 6,
+            dpi: 96,
+        },
     };
     desk.runtime.on_host_event(&moved).unwrap();
     let closed = HostEvent::Closed(second.clone());

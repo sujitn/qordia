@@ -41,6 +41,11 @@ impl Channel {
         }
     }
 
+    /// Whether every instance may use it.
+    pub(crate) const fn is_shared(&self) -> bool {
+        matches!(self.kind, Kind::User | Kind::App)
+    }
+
     /// Whether it is a private channel with `instance` among its members.
     pub(crate) fn is_member(&self, instance: &InstanceId) -> bool {
         matches!(&self.kind, Kind::Private(members) if members.contains(instance))
@@ -73,6 +78,11 @@ impl Channel {
         let cleared = |k: &Delivery| context_type.is_none_or(|cleared| k.context_type == cleared);
         self.kept.retain(|k| !cleared(k));
         self.bytes = self.kept.iter().map(|k| k.bytes).sum();
+    }
+
+    /// The latest context of each type, most recent first.
+    pub(crate) fn kept(&self) -> &[Delivery] {
+        &self.kept
     }
 
     /// The latest context of `context_type`, or the latest of any type when it is `None`.

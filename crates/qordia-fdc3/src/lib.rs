@@ -26,6 +26,7 @@ mod results;
 mod turn;
 mod user;
 mod waiting;
+mod workspace;
 
 pub use agent::{Agent, Close, Input, Launch, Outbox, Rejection, Transport};
 pub use codec::AgentMessage;

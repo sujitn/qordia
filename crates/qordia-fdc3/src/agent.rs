@@ -165,6 +165,8 @@ pub struct Agent {
     pub(crate) directory: Directory,
     pub(crate) connections: BTreeMap<InstanceId, Connection>,
     pub(crate) channels: Channels,
+    /// The user channel each restored instance starts on, until it joins or leaves one itself.
+    pub(crate) starts_on: BTreeMap<InstanceId, String>,
     /// Answers waiting on instances, in the order they were asked for.
     pub(crate) waiting: Vec<Waiting>,
     /// Intent results owed, by the event UUID of the intent they answer.
@@ -179,6 +181,7 @@ impl Agent {
             directory,
             connections: BTreeMap::new(),
             channels: Channels::new(),
+            starts_on: BTreeMap::new(),
             waiting: Vec::new(),
             results: BTreeMap::new(),
         }
@@ -202,6 +205,7 @@ impl Agent {
             Input::Disconnected { instance } => {
                 self.disconnect(&mut turn, instance);
                 self.abandon(&mut turn, instance);
+                self.starts_on.remove(instance);
             }
             Input::CloseFailed(close) => self.close_failed(&mut turn, close),
             Input::Tick => {}
@@ -230,7 +234,9 @@ impl Agent {
         if self.connections.contains_key(&instance) {
             self.disconnect(turn, &instance);
         }
-        self.connections.insert(instance, Connection::new(metadata));
+        let mut connection = Connection::new(metadata);
+        connection.user_channel = self.starts_on.get(&instance).cloned();
+        self.connections.insert(instance, connection);
         Ok(())
     }
 

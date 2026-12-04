@@ -1,7 +1,7 @@
 // Builds the runtime as CI does, and runs it for a test with its DevTools open. Windows only: the
 // tests drive the webviews over WebView2's DevTools protocol.
 import { execFileSync, spawn } from 'node:child_process';
-import { openSync, readFileSync } from 'node:fs';
+import { mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 
 /** The runtime that `build` makes. */
@@ -19,12 +19,23 @@ export function build() {
 }
 
 /**
+ * Deletes the layouts and state of the local desk `id`, so it starts as on a new computer.
+ * @param {string} id
+ */
+export function forget(id) {
+  const database = `${process.env['LOCALAPPDATA'] ?? ''}/dev.qordia.desktop.${id}/state.db`;
+  for (const suffix of ['', '-wal', '-shm']) {
+    rmSync(`${database}${suffix}`, { force: true });
+  }
+}
+
+/**
  * Starts the runtime on `desk`, with its log in the file `log`. Returns the port of its DevTools.
  * @param {string} desk
  * @param {string} log
  * @param {Record<string, string>} [env]
  */
-export async function launch(desk, log, env) {
+async function launch(desk, log, env) {
   const port = await freePort();
   const args = `--remote-debugging-port=${String(port)}`;
   if (process.env['GITHUB_ACTIONS']) {
@@ -56,10 +67,46 @@ export async function launch(desk, log, env) {
 }
 
 /**
+ * Runs `test` against the runtime on `desk`, with the port of its DevTools. Then ends the runtime, as
+ * a power cut would.
+ * @template T
+ * @param {string} desk
+ * @param {string} log
+ * @param {(port: number) => Promise<T>} test
+ * @param {Record<string, string>} [env]
+ * @returns {Promise<T>}
+ */
+export async function drive(desk, log, test, env) {
+  const runtime = await launch(desk, log, env);
+  try {
+    return await Promise.race([test(runtime.port), runtime.exited]);
+  } catch (error) {
+    printEnd(log);
+    throw error;
+  } finally {
+    runtime.stop();
+  }
+}
+
+/**
+ * Writes `manifest` to the folder `dir`, with an empty page for each app, and returns its path.
+ * @param {string} dir
+ * @param {{ apps: { appId: string }[] }} manifest
+ */
+export function writeDesk(dir, manifest) {
+  for (const { appId } of manifest.apps) {
+    mkdirSync(`${dir}/${appId}`, { recursive: true });
+    writeFileSync(`${dir}/${appId}/index.html`, '<!doctype html><title>Test</title>');
+  }
+  writeFileSync(`${dir}/qordia.json`, JSON.stringify(manifest));
+  return `${dir}/qordia.json`;
+}
+
+/**
  * Prints the end of `log`, which in CI goes with the runner and says why a window did not open.
  * @param {string} log
  */
-export function printEnd(log) {
+function printEnd(log) {
   const lines = readFileSync(log, 'utf8').trimEnd().split('\n').slice(-40);
   console.error(`The end of the runtime's log, ${log}:\n${lines.join('\n')}`);
 }

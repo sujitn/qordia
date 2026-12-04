@@ -83,6 +83,7 @@ Qordia adds three fields:
   - `apps.launch`: open windows of the desk's apps.
   - `windows.manage`: see, control and hear from the windows of every app.
   - `state.shared`: read and change the state that apps share.
+  - `workspaces.manage`: save, restore, list and delete the user's workspaces.
   - `auth.signOut`: sign the user out of the desk.
 - `auth.scopes`: the OAuth scopes the app may get access tokens for. `openid`, `profile` and `email`
   also let it know the user's id, name and email address.

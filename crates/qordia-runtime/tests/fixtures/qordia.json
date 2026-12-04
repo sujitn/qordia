@@ -40,7 +40,7 @@
       "title": "Dock",
       "type": "web",
       "details": { "url": "dock/index.html" },
-      "permissions": ["windows.manage", "state.shared"]
+      "permissions": ["windows.manage", "state.shared", "workspaces.manage"]
     }
   ],
   "workspaces": [

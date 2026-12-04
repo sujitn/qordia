@@ -60,8 +60,14 @@ interface Done {
   messages: { to: string; message: AgentMessage }[];
   events: { to: string[]; event: DeskEvent }[];
   launches: { instanceId: string; appId: string }[];
-  answer?: { Ok: unknown } | { Err: PlatformError };
+  /** The calls it answered, by number. */
+  answers: [number, Answer][];
 }
+
+type Answer = { Ok: unknown } | { Err: PlatformError };
+
+/** How often the runtime hears that time has passed, in milliseconds. */
+const TICK = 100;
 
 /** Chooses no app, as a user who closes the resolver. */
 const cancel: ChooseIntent = () => Promise.resolve();
@@ -88,6 +94,8 @@ class WasmDesk implements TestDesk {
   readonly #agents = new Map<string, QordiaMessaging>();
   /** Where each page that watches events gets them. */
   readonly #watchers = new Map<string, (event: unknown) => void>();
+  readonly #answers = new Map<number, Answer>();
+  #calls = 0;
 
   constructor(desk: Desk, options: DeskOptions) {
     this.#desk = desk;
@@ -132,21 +140,32 @@ class WasmDesk implements TestDesk {
           this.#watchers.set(instanceId, args['channel'] as (event: unknown) => void);
           return undefined as T;
         }
-        const json = JSON.stringify(args);
-        const answer = this.#deliver(
-          deskCall(() => this.#desk.call(instanceId, command, json, now())),
-        );
-        if (answer && 'Ok' in answer) {
-          return Promise.resolve(answer.Ok as T);
+        const answer = await this.#call(instanceId, command, JSON.stringify(args));
+        if ('Ok' in answer) {
+          return answer.Ok as T;
         }
-        throw QordiaError.from(answer?.Err);
+        throw QordiaError.from(answer.Err);
       },
       channel: (onMessage) => onMessage,
     };
   }
 
+  async #call(instanceId: string, command: string, args: string): Promise<Answer> {
+    const call = this.#calls++;
+    this.#deliver(deskCall(() => this.#desk.call(call, instanceId, command, args, now())));
+    for (;;) {
+      const answer = this.#answers.get(call);
+      if (answer) {
+        this.#answers.delete(call);
+        return answer;
+      }
+      await new Promise((resolve) => setTimeout(resolve, TICK));
+      this.#deliver(deskCall(() => this.#desk.tick(now())));
+    }
+  }
+
   /** Delivers what the runtime sent, once it is done with the input that led to it. */
-  #deliver(json: string): Done['answer'] {
+  #deliver(json: string): void {
     const done = JSON.parse(json) as Done;
     for (const { to, message } of done.messages) {
       this.#agents.get(to)?.receive(message);
@@ -161,7 +180,9 @@ class WasmDesk implements TestDesk {
         console.error(`Qordia: the test desk could not start ${appId}`, error);
       });
     }
-    return done.answer;
+    for (const [call, answer] of done.answers) {
+      this.#answers.set(call, answer);
+    }
   }
 
   async #launch(instanceId: string, appId: string): Promise<void> {

@@ -17,6 +17,7 @@
     "reference": "typedoc",
     "conformance": "node tools/conformance/run.mjs",
     "test:sign-in": "node tools/sign-in/run.mjs && node tools/sign-in/link.mjs",
+    "test:state": "node tools/state/run.mjs",
     "changeset": "changeset"
   },
   "devDependencies": {

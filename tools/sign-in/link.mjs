@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { text } from 'node:stream/consumers';
 
 import { evaluate, page, until } from '../runtime/devtools.mjs';
-import { RUNTIME, launch, listen, printEnd } from '../runtime/launch.mjs';
+import { RUNTIME, drive, listen } from '../runtime/launch.mjs';
 import { createProvider } from './provider.mjs';
 
 const DESK = 'target/sign-in/link.json';
@@ -35,15 +35,10 @@ const desk = {
   apps: [],
 };
 writeFileSync(DESK, JSON.stringify(desk));
-const runtime = await launch(DESK, LOG, { QORDIA_TEST_BROWSER });
 try {
-  await Promise.race([test(runtime.port), runtime.exited]);
+  await drive(DESK, LOG, test, { QORDIA_TEST_BROWSER });
   console.log('Sign-in links: all checks passed.');
-} catch (error) {
-  printEnd(LOG);
-  throw error;
 } finally {
-  runtime.stop();
   idp.close();
   browser.close();
 }

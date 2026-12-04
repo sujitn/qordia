@@ -86,7 +86,7 @@ fn a_locked_desk_shows_only_the_launcher() {
     desk.runtime.tick();
     let hidden = [Request::ShowApps(false), Request::ShowLauncher(true)];
     assert_eq!(desk.host.take(), hidden);
-    assert_eq!(desk.event_types(), ["session.changed"]);
+    assert_eq!(desk.event_types(), ["workspace.saving", "session.changed"]);
     assert_eq!(launcher(&desk, Command::GetSession).ok(), "locked");
 
     // No app can open a window or bring one back.
@@ -114,9 +114,14 @@ fn signing_out_tells_every_app_and_then_closes_it() {
         .len();
     launcher(&desk, Command::SignOut);
     let events = desk.events.take();
-    let [(_, audience)] = &events[..] else {
+    // They can save their work, and the desk is saved.
+    let [(_, audience), (saving, asked)] = &events[..] else {
         panic!("{events:?}")
     };
+    assert_eq!(
+        (&saving["type"], asked),
+        (&json!("workspace.saving"), audience)
+    );
     assert_eq!(audience.len(), instances);
     assert_eq!(desk.idp.take_revoked().len(), 1);
     desk.host.take();
@@ -136,16 +141,16 @@ fn a_new_session_starts_without_the_windows_of_the_last() {
     launcher(&desk, Command::SignOut);
     desk.host.take();
     sign_in(&desk);
-    let requests = desk.host.take();
-    // They close before the rest are shown.
-    assert!(requests[..3].contains(&Request::Close(chart)));
+    // They close before the rest are shown, and the rest open once they have.
+    let before = desk.host.requests();
+    assert!(before[..3].contains(&Request::Close(chart)));
+    assert_eq!(before[3..], [Request::ShowApps(true)]);
     assert!(matches!(
-        requests[3..],
+        desk.serve()[4..],
         [
-            Request::ShowApps(true),
             Request::Open(_),
             Request::Open(_),
-            Request::ShowLauncher(false),
+            Request::ShowLauncher(false)
         ]
     ));
 }

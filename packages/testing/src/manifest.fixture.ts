@@ -9,8 +9,8 @@ export const instrument = (ticker: string): Context => ({
 });
 
 /**
- * A desk of two apps for the tests: blotter, and chart, which handles `ViewChart`, may open and
- * control every app's windows, and shares state.
+ * A desk of two apps for the tests: blotter, and chart, which handles `ViewChart`. It may open and
+ * control every app's windows, share state and manage workspaces.
  */
 export const manifest: PlatformManifest = {
   platform: { id: 'test', name: 'Test' },
@@ -21,7 +21,7 @@ export const manifest: PlatformManifest = {
       title: 'Chart',
       type: 'web',
       details: { url: 'chart/index.html' },
-      permissions: ['apps.launch', 'windows.manage', 'state.shared'],
+      permissions: ['apps.launch', 'windows.manage', 'state.shared', 'workspaces.manage'],
       interop: {
         intents: {
           listensFor: { ViewChart: { displayName: 'View Chart', contexts: ['fdc3.instrument'] } },
