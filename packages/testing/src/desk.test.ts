@@ -10,7 +10,7 @@ describe('createDesk', () => {
     const { fdc3 } = await desk.connect('blotter');
     const info = await fdc3.getInfo();
     expect(info.provider).toBe('Qordia');
-    expect(info.fdc3Version).toBe('2.2');
+    expect(info.fdc3Version).toBe('3.0');
     expect(info.appMetadata).toMatchObject({ appId: 'blotter', title: 'Blotter' });
     expect(info.appMetadata.instanceId).toMatch(/^[0-9a-f-]{36}$/);
     expect(await fdc3.getCurrentChannel()).toBeNull();

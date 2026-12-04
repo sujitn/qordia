@@ -468,15 +468,15 @@ From the v3.0 release notes and the FINOS 3.0 blog post. Items marked *verify* s
 14. **Docs:** "FDC3 3.0 in Qordia", including what changed for app developers coming from 2.x.
 
 ### Acceptance
-- [ ] FDC3 3.0 conformance passes over Tauri IPC. Any failures are listed in `docs/conformance.md` with reasons.
-- [ ] FDC3 message types are generated from the vendored, checksummed FINOS schemas; none are hand-written.
-- [ ] Every delivered context carries `ContextMetadata`. A spoofed `source` in an incoming message is ignored (test it).
-- [ ] `signature`, `antiReplay` and `custom` are forwarded unchanged (property test).
-- [ ] `clearContext` fires `contextCleared` only to listeners on that channel.
-- [ ] Intent listener conflicts reject with `IntentListenerConflict`; `newInstance: false` with no running instance rejects with `TargetInstanceUnavailable`.
-- [ ] Every new cap has a boundary test.
-- [ ] The blotter and chart examples work on 3.0, and the eslint rule fails on a removed FDC3 call (prove it, then revert).
-- [ ] M0 to M4 acceptance checks and `cargo xtask check` still pass.
+- [x] FDC3 3.0 conformance passes over Tauri IPC. Any failures are listed in `docs/conformance.md` with reasons.
+- [x] FDC3 message types are generated from the vendored, checksummed FINOS schemas; none are hand-written.
+- [x] Every delivered context carries `ContextMetadata`. A spoofed `source` in an incoming message is ignored (test it).
+- [x] `signature`, `antiReplay` and `custom` are forwarded unchanged (property test).
+- [x] `clearContext` fires `contextCleared` only to listeners on that channel.
+- [x] Intent listener conflicts reject with `IntentListenerConflict`; `newInstance: false` with no running instance rejects with `TargetInstanceUnavailable`.
+- [x] Every new cap has a boundary test.
+- [x] The blotter and chart examples work on 3.0, and the eslint rule fails on a removed FDC3 call (prove it, then revert).
+- [x] M0 to M4 acceptance checks and `cargo xtask check` still pass.
 
 ### Prompt
 ```

@@ -1,6 +1,6 @@
 # Generated, vendored or owned by other formatters.
 **/generated/
-schemas/fdc3/
+schemas/ipc/fdc3/
 packages/testing/wasm/
 **/node_modules/
 **/dist/

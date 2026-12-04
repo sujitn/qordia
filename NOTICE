@@ -10,8 +10,9 @@ The Qordia runtime embeds the window.fdc3 preload
   software developed at the Fintech Open Source Foundation (https://www.finos.org/).
 - @tauri-apps/api (https://github.com/tauri-apps/tauri), under the Apache License 2.0 or the
   MIT license.
+- uuid (https://github.com/uuidjs/uuid), under the MIT license.
 
-schemas/fdc3/ holds copies of the FDC3 2.2 message schemas from FDC3, under the Apache License
+schemas/ipc/fdc3/ holds copies of the FDC3 3.0 message schemas from FDC3, under the Apache License
 2.0.
 
 The text of both licenses is in LICENSE-APACHE and LICENSE-MIT.

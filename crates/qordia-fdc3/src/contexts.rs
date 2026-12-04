@@ -9,17 +9,18 @@ use qordia_types::fdc3::{
     AddContextListenerErrorResponsePayload, AddContextListenerRequestPayload,
     AddContextListenerResponsePayload, AddContextListenerSuccessResponsePayload, AgentEvent,
     AgentResponse, AgentResponsePayload, AppRequest, BroadcastEventPayload,
-    BroadcastRequestPayload, ChannelError, GetCurrentContextErrorResponsePayload,
-    GetCurrentContextRequestPayload, GetCurrentContextResponsePayload,
-    GetCurrentContextSuccessResponsePayload, GetOrCreateChannelErrorResponsePayload,
-    GetOrCreateChannelResponsePayload, GetOrCreateChannelSuccessResponsePayload, ListenerUuid,
+    BroadcastRequestPayload, ChannelError, ClearContextRequestPayload, ContextClearedEventPayload,
+    Fdc3EventType, GetCurrentContextErrorResponsePayload, GetCurrentContextRequestPayload,
+    GetCurrentContextResponsePayload, GetCurrentContextSuccessResponsePayload,
+    GetOrCreateChannelErrorResponsePayload, GetOrCreateChannelResponsePayload,
+    GetOrCreateChannelSuccessResponsePayload, ListenerUuid,
 };
 
 use crate::agent::Agent;
-use crate::channel;
+use crate::codec;
 use crate::connection::Listener;
 use crate::private::PrivateEvent;
-use crate::wire::{Turn, empty};
+use crate::turn::Turn;
 
 impl Agent {
     /// Answers a context request, or gives the request back.
@@ -32,8 +33,14 @@ impl Agent {
         Break(match request {
             AppRequest::BroadcastRequest { meta, payload } => AgentResponse::BroadcastResponse {
                 meta: self.reply(turn, from, &meta),
-                payload: self.broadcast(turn, from, payload),
+                payload: codec::done(self.publish(turn, from, payload)),
             },
+            AppRequest::ClearContextRequest { meta, payload } => {
+                AgentResponse::ClearContextResponse {
+                    meta: self.reply(turn, from, &meta),
+                    payload: codec::done(self.clear(turn, from, payload)),
+                }
+            }
             AppRequest::AddContextListenerRequest { meta, payload } => {
                 AgentResponse::AddContextListenerResponse {
                     meta: self.reply(turn, from, &meta),
@@ -62,20 +69,6 @@ impl Agent {
         })
     }
 
-    fn broadcast(
-        &mut self,
-        turn: &mut Turn<'_>,
-        from: &InstanceId,
-        payload: BroadcastRequestPayload,
-    ) -> AgentResponsePayload {
-        match self.publish(turn, from, payload) {
-            Ok(()) => empty(),
-            Err(error) => AgentResponsePayload::Variant1 {
-                error: error.into(),
-            },
-        }
-    }
-
     /// Sends a context to every other instance listening on its channel for its type, once
     /// each, then keeps it as the channel's latest of that type.
     fn publish(
@@ -86,27 +79,53 @@ impl Agent {
     ) -> Result<(), ChannelError> {
         let id = payload.channel_id;
         self.channels.usable(&id, from)?;
-        let context = channel::check(payload.context)?;
-        let originating_app = self.identify(from);
+        let delivery = self.delivery(turn, from, payload.context, payload.metadata)?;
         let event = |turn: &Turn<'_>| {
             Arc::new(AgentEvent::BroadcastEvent {
                 meta: turn.event_meta(),
                 payload: BroadcastEventPayload {
                     channel_id: Some(id.clone()),
-                    context: context.context.clone(),
-                    originating_app: originating_app.clone(),
+                    context: delivery.context.clone(),
+                    metadata: delivery.metadata.clone(),
                 },
             })
         };
         let mut sent = None;
         for (instance, connection) in &self.connections {
-            if instance != from && connection.listens(&id, &context.context_type) {
+            if instance != from && connection.listens(&id, &delivery.context_type) {
                 let event = sent.get_or_insert_with(|| event(turn));
                 turn.send_event(instance, event);
             }
         }
         if let Some(channel) = self.channels.get_mut(&id) {
-            channel.keep(context);
+            channel.keep(delivery);
+        }
+        Ok(())
+    }
+
+    /// Forgets the channel's context of one type, or all of them, and tells every other instance
+    /// that listens for that on the channel.
+    fn clear(
+        &mut self,
+        turn: &mut Turn<'_>,
+        from: &InstanceId,
+        payload: ClearContextRequestPayload,
+    ) -> Result<(), ChannelError> {
+        let (id, context_type) = (payload.channel_id, payload.context_type);
+        self.channels.usable(&id, from)?;
+        if let Some(channel) = self.channels.get_mut(&id) {
+            channel.clear(context_type.as_deref());
+        }
+        let payload = ContextClearedEventPayload {
+            channel_id: Some(id.clone()),
+            context_type,
+        };
+        let meta = turn.event_meta();
+        let event = Arc::new(AgentEvent::ContextClearedEvent { meta, payload });
+        for (instance, connection) in &self.connections {
+            if instance != from && connection.hears(Fdc3EventType::ContextCleared, &id) {
+                turn.send_event(instance, &event);
+            }
         }
         Ok(())
     }
@@ -117,8 +136,7 @@ impl Agent {
         from: &InstanceId,
         payload: AddContextListenerRequestPayload,
     ) -> AddContextListenerResponsePayload {
-        let (channel, context_type) = (payload.channel_id, payload.context_type);
-        match self.listen(turn, from, channel, context_type) {
+        match self.listen(turn, from, payload) {
             Ok(listener_uuid) => AddContextListenerSuccessResponsePayload { listener_uuid }.into(),
             Err(error) => AddContextListenerErrorResponsePayload { error }.into(),
         }
@@ -128,9 +146,9 @@ impl Agent {
         &mut self,
         turn: &mut Turn<'_>,
         from: &InstanceId,
-        channel: Option<String>,
-        context_type: Option<String>,
+        payload: AddContextListenerRequestPayload,
     ) -> Result<ListenerUuid, ChannelError> {
+        let (channel, types) = codec::listener_scope(payload)?;
         if let Some(id) = &channel {
             self.channels.usable(id, from)?;
             let on_channel: usize = self.connections.values().map(|c| c.on_channel(id)).sum();
@@ -140,11 +158,11 @@ impl Agent {
         }
         let listener = Listener::Context {
             channel: channel.clone(),
-            context_type: context_type.clone(),
+            types: types.clone(),
         };
         let uuid = self.add_listener(turn, from, listener)?;
         if let Some(id) = channel {
-            let event = PrivateEvent::AddContextListener(context_type);
+            let event = PrivateEvent::AddContextListener(types);
             self.notify_private(turn, from, &id, &event);
         }
         Ok(uuid)
@@ -159,12 +177,12 @@ impl Agent {
         let removed = self.unsubscribe(from, uuid, |l| matches!(l, Listener::Context { .. }));
         if let Some(Listener::Context {
             channel: Some(id),
-            context_type,
+            types,
         }) = removed
         {
-            self.notify_private(turn, from, &id, &PrivateEvent::Unsubscribe(context_type));
+            self.notify_private(turn, from, &id, &PrivateEvent::Unsubscribe(types));
         }
-        empty()
+        codec::empty()
     }
 
     fn current_context(
@@ -174,10 +192,14 @@ impl Agent {
     ) -> GetCurrentContextResponsePayload {
         let wanted = payload.context_type.as_deref();
         match self.channels.usable(&payload.channel_id, from) {
-            Ok(channel) => GetCurrentContextSuccessResponsePayload {
-                context: channel.current(wanted).cloned(),
+            Ok(channel) => {
+                let current = channel.current(wanted);
+                GetCurrentContextSuccessResponsePayload {
+                    context: current.map(|current| current.context.clone()),
+                    metadata: current.map(|current| current.metadata.clone()),
+                }
+                .into()
             }
-            .into(),
             Err(error) => GetCurrentContextErrorResponsePayload { error }.into(),
         }
     }

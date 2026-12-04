@@ -18,7 +18,7 @@ import { useFdc3Context } from '@qordia/react';
 
 function Ticker() {
   const instrument = useFdc3Context('fdc3.instrument');
-  return <h1>{instrument?.name ?? 'Pick an instrument'}</h1>;
+  return <h1>{instrument?.context.name ?? 'Pick an instrument'}</h1>;
 }
 ```
 

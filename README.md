@@ -1,7 +1,7 @@
 # Qordia
 
 An open-source desktop interop platform built on Tauri 2. It runs many web apps in native windows
-and shares context and intents between them through FDC3 2.2.
+and shares context and intents between them through FDC3 3.0.
 
 > Status: milestone M0, the repository scaffold. The shell opens one window; apps, FDC3 and modules
 > arrive in the next milestones (see [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md)).

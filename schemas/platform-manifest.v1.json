@@ -91,11 +91,15 @@
           "$ref": "#/definitions/WebAppDetails"
         },
         "name": {
-          "description": "Deprecated in FDC3 2.0 in favour of `appId` and `title`. Accepted and ignored.",
+          "description": "Removed in FDC3 3.0 in favour of `appId` and `title`. Accepted and ignored.",
           "type": "string"
         },
         "version": {
           "description": "Version of the app.",
+          "type": "string"
+        },
+        "fdc3Version": {
+          "description": "FDC3 versions the app supports, as an npm-style range such as `^2.2`. Accepted and not used yet.",
           "type": "string"
         },
         "tooltip": {
@@ -151,7 +155,7 @@
           "type": "string"
         },
         "customConfig": {
-          "description": "Deprecated in FDC3 2.0. Accepted and ignored.",
+          "description": "Removed in FDC3 3.0. Accepted and ignored.",
           "type": "array",
           "items": {
             "type": "object"

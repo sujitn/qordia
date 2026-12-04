@@ -5,6 +5,7 @@ use core::time::Duration;
 
 use qordia_core::fakes::SequentialIdGen;
 use qordia_core::{AppId, InstanceId, Timestamp};
+use qordia_fdc3::fakes::RecordingTransport;
 use qordia_fdc3::{Agent, Directory, Input, Launch, Outbox, Rejection};
 use serde_json::{Value, json};
 use url::Url;
@@ -18,6 +19,17 @@ pub(crate) const INSTRUMENT: &str = "fdc3.instrument";
 
 pub(crate) fn instrument(ticker: &str) -> Value {
     json!({ "type": INSTRUMENT, "id": { "ticker": ticker } })
+}
+
+/// The metadata of a context `instance` of `app` sent at [`NOW`], saying nothing about it. Its
+/// trace id, which the agent makes up, comes from `payload`, what the agent delivered.
+pub(crate) fn metadata(app: &str, instance: &str, payload: &Value) -> Value {
+    let trace_id = payload["metadata"]["traceId"].as_str().unwrap();
+    json!({
+        "source": { "appId": app, "instanceId": instance },
+        "timestamp": NOW.to_iso8601(),
+        "traceId": trace_id,
+    })
 }
 
 /// The apps an `AppIntent` lists: each app id, with `/` and the instance id for an instance.
@@ -130,7 +142,19 @@ impl Desk {
         context: &Value,
         target: &Value,
     ) -> (Vec<Sent>, Option<Launch>) {
-        let mut payload = json!({ "context": context });
+        self.raise_saying(from, intent, context, target, None)
+    }
+
+    /// As [`Desk::raise`], saying `new_instance`.
+    pub(crate) fn raise_saying(
+        &mut self,
+        from: &InstanceId,
+        intent: Option<&str>,
+        context: &Value,
+        target: &Value,
+        new_instance: Option<bool>,
+    ) -> (Vec<Sent>, Option<Launch>) {
+        let mut payload = json!({ "context": context, "newInstance": new_instance });
         if !target.is_null() {
             payload["app"] = target.clone();
         }
@@ -150,10 +174,22 @@ impl Desk {
         event: &Value,
         result: &Value,
     ) -> Vec<Sent> {
+        self.give_result_saying(handler, event, result, &Value::Null)
+    }
+
+    /// As [`Desk::give_result`], with `said` as its metadata.
+    pub(crate) fn give_result_saying(
+        &mut self,
+        handler: &InstanceId,
+        event: &Value,
+        result: &Value,
+        said: &Value,
+    ) -> Vec<Sent> {
         let payload = json!({
             "intentEventUuid": event["meta"]["eventUuid"],
             "raiseIntentRequestUuid": "r1",
             "intentResult": result,
+            "metadata": said,
         });
         self.post(handler, "intentResultRequest", &payload)
     }
@@ -219,10 +255,15 @@ pub(crate) fn request(kind: &str, payload: &Value) -> Value {
 }
 
 pub(crate) fn sent(outbox: &Outbox) -> Vec<Sent> {
-    let messages = outbox.messages().iter();
-    messages
-        .map(|(to, message)| (to.to_string(), serde_json::to_value(message).unwrap()))
-        .collect()
+    let transport = RecordingTransport::new();
+    outbox.deliver(&transport);
+    transport.take()
+}
+
+/// Has `instance` listen for `intent`, and returns what the agent sent.
+pub(crate) fn listen_for(desk: &mut Desk, instance: &InstanceId, intent: &str) -> Vec<Sent> {
+    let payload = json!({ "intent": intent });
+    desk.post(instance, "addIntentListenerRequest", &payload)
 }
 
 /// The message types in `sent`, each with the instance it went to.

@@ -1,11 +1,11 @@
 //! The desktop agent's use cases: the page in an app window joins the agent and posts it FDC3
 //! messages, and time passes for its timeouts. An instance the agent launches opens like any
-//! app's window, under the id the agent chose.
+//! app's window, under the id the agent chose, and one it closes closes like any other.
 
 use std::sync::MutexGuard;
 
 use qordia_core::{InstanceId, lock};
-use qordia_fdc3::{Agent, Input, Launch, Rejection};
+use qordia_fdc3::{Agent, Input, Launch, Outbox, Rejection};
 
 use super::Runtime;
 use super::windows::Placement;
@@ -33,9 +33,9 @@ impl Runtime {
         let mut agent = self.agent();
         let app = self.app_of(instance)?.id.clone();
         let instance = instance.clone();
-        let launches = self.feed(&mut agent, Input::Connected { instance, app }, attach)?;
+        let outbox = self.feed(&mut agent, Input::Connected { instance, app }, attach)?;
         drop(agent);
-        self.start_all(launches);
+        self.fdc3_act(&outbox);
         Ok(())
     }
 
@@ -60,26 +60,36 @@ impl Runtime {
 
     /// Tells the desktop agent that the window of `instance` has gone, or never opened.
     pub(super) fn fdc3_gone(&self, instance: &InstanceId) {
-        let input = Input::Disconnected { instance };
-        let launches = self.feed(&mut self.agent(), input, || {});
-        debug_assert!(
-            launches.is_ok_and(|l| l.is_empty()),
-            "an instance leaving launches nothing"
-        );
+        self.report(Input::Disconnected { instance });
     }
 
     fn fdc3_input(&self, input: Input<'_>) -> Result<(), RuntimeError> {
-        let launches = self.feed(&mut self.agent(), input, || {})?;
-        self.start_all(launches);
+        let outbox = self.feed(&mut self.agent(), input, || {})?;
+        self.fdc3_act(&outbox);
         Ok(())
     }
 
-    /// Opens the windows of the instances the agent launched, once it is free. One that
-    /// cannot open leaves the agent, which fails what waited on it.
-    fn start_all(&self, launches: Vec<Launch>) {
-        for launch in launches {
-            if self.start_instance(&launch).is_err() {
+    /// Tells the agent what came of something it asked for, or that a window went. It asks for
+    /// nothing in return.
+    fn report(&self, input: Input<'_>) {
+        let outbox = self.feed(&mut self.agent(), input, || {});
+        debug_assert!(
+            outbox.is_ok_and(|o| o.launches().is_empty() && o.closes().is_empty()),
+            "a report makes the agent launch or close something"
+        );
+    }
+
+    /// Opens the windows of the instances the agent launched, and closes those it wants closed,
+    /// once it is free. One that cannot open leaves the agent, which fails what waited on it.
+    fn fdc3_act(&self, outbox: &Outbox) {
+        for launch in outbox.launches() {
+            if self.start_instance(launch).is_err() {
                 self.fdc3_gone(&launch.instance);
+            }
+        }
+        for close in outbox.closes() {
+            if self.ports.host.close(&close.instance).is_err() {
+                self.report(Input::CloseFailed(close));
             }
         }
     }
@@ -93,17 +103,17 @@ impl Runtime {
     }
 
     /// Gives the held agent one input, runs `attach`, then delivers what the agent sends.
-    /// Returns the instances it launched.
+    /// Returns what it asks for.
     fn feed(
         &self,
         agent: &mut Agent,
         input: Input<'_>,
         attach: impl FnOnce(),
-    ) -> Result<Vec<Launch>, Rejection> {
+    ) -> Result<Outbox, Rejection> {
         let outbox = agent.handle(self.ports.clock.now(), &*self.ports.ids, input)?;
         attach();
         outbox.deliver(&*self.ports.transport);
-        Ok(outbox.into_launches())
+        Ok(outbox)
     }
 
     /// The agent, held while it takes one input and its messages go to the transport, so each

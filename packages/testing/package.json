@@ -9,6 +9,9 @@
     "directory": "packages/testing"
   },
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
   "sideEffects": false,
   "exports": {
     ".": {
@@ -27,7 +30,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@finos/fdc3-standard": "2.2.3",
+    "@finos/fdc3-standard": "3.0.0",
     "@qordia/platform": "workspace:*",
     "@qordia/protocol": "workspace:*",
     "@qordia/sdk-fdc3": "workspace:*"

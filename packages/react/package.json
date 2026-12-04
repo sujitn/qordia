@@ -9,6 +9,9 @@
     "directory": "packages/react"
   },
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
   "sideEffects": false,
   "exports": {
     ".": {
@@ -25,8 +28,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@finos/fdc3-context": "2.2.3",
-    "@finos/fdc3-standard": "2.2.3",
+    "@finos/fdc3-context": "3.0.0",
+    "@finos/fdc3-standard": "3.0.0",
     "@qordia/platform": "workspace:*"
   },
   "peerDependencies": {

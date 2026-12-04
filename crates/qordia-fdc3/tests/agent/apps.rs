@@ -6,7 +6,7 @@ use qordia_core::{AppId, InstanceId, Limit};
 use qordia_fdc3::{Input, Launch, Rejection};
 use serde_json::{Value, json};
 
-use crate::support::{Desk, INSTRUMENT, NOBODY, Sent, instrument, kinds};
+use crate::support::{Desk, INSTRUMENT, NOBODY, Sent, instrument, kinds, metadata, request, sent};
 
 fn chart(context: Option<Value>) -> Value {
     let mut payload = json!({ "app": { "appId": "chart" } });
@@ -71,6 +71,10 @@ fn app_metadata_describes_an_app_or_one_of_its_instances() {
     for (app, error) in [
         (json!({ "appId": "news" }), "TargetAppUnavailable"),
         (
+            json!({ "appId": "news", "instanceId": "c1" }),
+            "TargetAppUnavailable",
+        ),
+        (
             json!({ "appId": "chart", "instanceId": "b1" }),
             "TargetInstanceUnavailable",
         ),
@@ -126,10 +130,11 @@ fn an_open_context_goes_to_the_first_listener_that_takes_it() {
         (to, "broadcastEvent"),
     ];
     assert_eq!(kinds(&taken), expected);
-    let origin = json!({ "appId": "blotter", "instanceId": "b1" });
-    let event =
-        json!({ "channelId": null, "context": instrument("AAPL"), "originatingApp": origin });
-    assert_eq!(taken[2].1["payload"], event);
+    let event = &taken[2].1["payload"];
+    let metadata = metadata("blotter", "b1", event);
+    let expected =
+        json!({ "channelId": null, "context": instrument("AAPL"), "metadata": metadata });
+    assert_eq!(*event, expected);
     // It goes once.
     assert_eq!(
         listen(&mut desk, &opened, &Value::Null, &Value::Null).len(),
@@ -179,6 +184,32 @@ fn an_open_times_out_when_the_app_never_takes_its_context() {
         listen(&mut desk, &launch.instance, &Value::Null, &Value::Null).len(),
         1
     );
+}
+
+#[test]
+fn an_open_times_out_when_the_app_never_joins() {
+    let mut desk = Desk::new();
+    let blotter = desk.connect("b1", "blotter");
+    desk.open(&blotter, &chart(Some(instrument("AAPL"))));
+    let late = desk.tick(Duration::from_secs(30));
+    assert_eq!(late[0].1["payload"], json!({ "error": "ApiTimeout" }));
+}
+
+#[test]
+fn closing_is_answered_only_when_the_window_stays() {
+    let mut desk = Desk::new();
+    let blotter = desk.connect("b1", "blotter");
+    let request = request("closeRequest", &json!({})).to_string();
+    let outbox = desk.send(&blotter, &request).unwrap();
+    assert_eq!(sent(&outbox), []);
+    let [close] = outbox.closes() else {
+        panic!("{outbox:?}")
+    };
+    assert_eq!(close.instance, blotter);
+    let failed = sent(&desk.handle(Input::CloseFailed(close)).unwrap());
+    assert_eq!(kinds(&failed), [("b1", "closeResponse")]);
+    assert_eq!(failed[0].1["meta"]["requestUuid"], "r1");
+    assert_eq!(failed[0].1["payload"], json!({ "error": "ErrorOnClose" }));
 }
 
 #[test]

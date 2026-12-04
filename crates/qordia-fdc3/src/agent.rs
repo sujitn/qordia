@@ -2,22 +2,21 @@
 
 use std::collections::BTreeMap;
 use std::ops::ControlFlow;
-use std::sync::Arc;
 
 use qordia_core::{AppId, Classify, CoreError, ErrorCode, IdGen, InstanceId, Limit, Timestamp};
 use qordia_types::fdc3::{
-    AgentEvent, AgentResponse, AgentResponseMeta, AppIdentifier, AppRequest, AppRequestMeta,
-    ChannelError, ListenerUuid,
+    AgentResponse, AgentResponseMeta, AppIdentifier, AppRequest, AppRequestMeta, ChannelError,
+    ListenerUuid,
 };
-use serde::Serialize;
 
 use crate::apps;
 use crate::channels::Channels;
+use crate::codec::{self, AgentMessage};
 use crate::connection::{Connection, Listener};
 use crate::directory::{self, Directory};
 use crate::results::Owed;
+use crate::turn::Turn;
 use crate::waiting::Waiting;
-use crate::wire::{self, Turn};
 
 /// What happened, fed to [`Agent::handle`] one at a time.
 #[derive(Debug)]
@@ -44,24 +43,10 @@ pub enum Input<'a> {
         /// The instance.
         instance: &'a InstanceId,
     },
+    /// The runtime could not close a window the agent asked it to.
+    CloseFailed(&'a Close),
     /// Time passed: what is overdue fails. The runtime sends it regularly.
     Tick,
-}
-
-/// A message the agent sends: a response to a request, or an event.
-#[derive(Clone, Debug, Serialize)]
-#[serde(untagged)]
-pub enum AgentMessage {
-    /// The answer to one request.
-    Response(Box<AgentResponse>),
-    /// Something the instance listens for. One event can go to many instances.
-    Event(Arc<AgentEvent>),
-}
-
-impl From<AgentResponse> for AgentMessage {
-    fn from(response: AgentResponse) -> Self {
-        Self::Response(Box::new(response))
-    }
 }
 
 /// An app instance for the runtime to start, such as for `open`. The agent chose its id. The
@@ -75,31 +60,36 @@ pub struct Launch {
     pub app: AppId,
 }
 
+/// A window for the runtime to close, since the app in it called `fdc3.close()`. The runtime hands
+/// back one it cannot close, as [`Input::CloseFailed`].
+#[derive(Clone, Debug)]
+pub struct Close {
+    /// The instance whose window it is.
+    pub instance: InstanceId,
+    /// The request to answer when the window stays.
+    pub(crate) request: AppRequestMeta,
+}
+
 /// What one input makes the agent do: messages to send, in the order each instance must
-/// receive them, and app instances to start once they are sent.
+/// receive them, and app instances to start and windows to close once they are sent.
 #[derive(Debug, Default)]
 pub struct Outbox {
     messages: Vec<(InstanceId, AgentMessage)>,
     launches: Vec<Launch>,
+    closes: Vec<Close>,
 }
 
 impl Outbox {
-    /// The messages, with the instance each goes to.
-    #[must_use]
-    pub fn messages(&self) -> &[(InstanceId, AgentMessage)] {
-        &self.messages
-    }
-
     /// The app instances to start.
     #[must_use]
     pub fn launches(&self) -> &[Launch] {
         &self.launches
     }
 
-    /// The app instances to start, once the messages have gone.
+    /// The windows to close.
     #[must_use]
-    pub fn into_launches(self) -> Vec<Launch> {
-        self.launches
+    pub fn closes(&self) -> &[Close] {
+        &self.closes
     }
 
     /// Sends every message through `transport`, in order.
@@ -115,6 +105,10 @@ impl Outbox {
 
     pub(crate) fn launch(&mut self, launch: Launch) {
         self.launches.push(launch);
+    }
+
+    pub(crate) fn close(&mut self, close: Close) {
+        self.closes.push(close);
     }
 }
 
@@ -209,6 +203,7 @@ impl Agent {
                 self.disconnect(&mut turn, instance);
                 self.abandon(&mut turn, instance);
             }
+            Input::CloseFailed(close) => self.close_failed(&mut turn, close),
             Input::Tick => {}
         }
         self.settle(&mut turn);
@@ -256,7 +251,7 @@ impl Agent {
     ) -> Result<(), Rejection> {
         let connection = self.connections.get(from);
         let caller = connection.ok_or_else(|| Rejection::NotConnected(from.clone()))?;
-        let request = wire::decode(json)?;
+        let request = codec::decode(json)?;
         let response = match request {
             AppRequest::GetInfoRequest { meta, .. } => Some(AgentResponse::GetInfoResponse {
                 meta: self.reply(turn, from, &meta),
@@ -266,9 +261,9 @@ impl Agent {
             AppRequest::HeartbeatAcknowledgementRequest { .. } => None,
             request => match self.answer(turn, from, request) {
                 ControlFlow::Break(response) => response,
-                // Until the agent handles every request.
+                // FDC3 3.0 has no such request. Later versions of the schemas may.
                 ControlFlow::Continue(_) => {
-                    return Err(wire::malformed(json, "not supported yet"));
+                    return Err(codec::malformed(json, "not supported"));
                 }
             },
         };

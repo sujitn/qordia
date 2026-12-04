@@ -6,7 +6,8 @@ import type { AppIdentifier } from '@finos/fdc3-standard';
 import { createConnection, installConnection } from '@qordia/protocol';
 import { tauri } from '@qordia/protocol/tauri';
 
-import { install } from './install';
+import { createDesktopAgent } from './api/v3';
+import { install } from './core/install';
 
 declare const QORDIA_IDENTITY: AppIdentifier;
 
@@ -18,4 +19,4 @@ const loaded = new Promise((resolve) => {
   }
 });
 installConnection(createConnection(tauri));
-install(window, QORDIA_IDENTITY, tauri, loaded);
+install(window, QORDIA_IDENTITY, tauri, loaded, createDesktopAgent);

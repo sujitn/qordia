@@ -12,22 +12,23 @@ use qordia_types::fdc3::{
     PrivateChannelAddEventListenerRequestPayload, PrivateChannelAddEventListenerResponsePayload,
     PrivateChannelAddEventListenerSuccessResponsePayload,
     PrivateChannelDisconnectSuccessResponsePayload, PrivateChannelEventType,
-    PrivateChannelOnAddContextListenerEventPayload, PrivateChannelOnDisconnectEventPayload,
-    PrivateChannelOnUnsubscribeEventPayload,
+    PrivateChannelOnDisconnectEventPayload,
 };
 
 use crate::agent::Agent;
 use crate::channel::Kind;
+use crate::codec::{self, empty};
 use crate::connection::Listener;
-use crate::wire::{Turn, empty};
+use crate::context_types::ContextTypes;
+use crate::turn::Turn;
 
 /// Something a member did on a private channel, which the other members may listen for.
 #[derive(Debug)]
 pub(crate) enum PrivateEvent {
-    /// It added a context listener, for this type or for all.
-    AddContextListener(Option<String>),
-    /// It removed a context listener, for this type or for all.
-    Unsubscribe(Option<String>),
+    /// It added a context listener for these types.
+    AddContextListener(ContextTypes),
+    /// It removed a context listener for these types.
+    Unsubscribe(ContextTypes),
     /// It left the channel.
     Disconnect,
 }
@@ -44,18 +45,12 @@ impl PrivateEvent {
     fn message(&self, meta: AgentEventMeta, channel: &str) -> AgentEvent {
         let private_channel_id = channel.to_owned();
         match self {
-            Self::AddContextListener(context_type) => {
-                let payload = PrivateChannelOnAddContextListenerEventPayload {
-                    context_type: context_type.clone(),
-                    private_channel_id,
-                };
+            Self::AddContextListener(types) => {
+                let payload = codec::listener_added(types, private_channel_id);
                 AgentEvent::PrivateChannelOnAddContextListenerEvent { meta, payload }
             }
-            Self::Unsubscribe(context_type) => {
-                let payload = PrivateChannelOnUnsubscribeEventPayload {
-                    context_type: context_type.clone(),
-                    private_channel_id,
-                };
+            Self::Unsubscribe(types) => {
+                let payload = codec::listener_removed(types, private_channel_id);
                 AgentEvent::PrivateChannelOnUnsubscribeEvent { meta, payload }
             }
             Self::Disconnect => {
@@ -166,8 +161,8 @@ impl Agent {
         };
         let others = members.iter().filter(|member| *member != to);
         let connections = others.filter_map(|member| self.connections.get(member));
-        for context_type in connections.flat_map(|c| c.context_types_on(id)) {
-            let event = PrivateEvent::AddContextListener(context_type.map(str::to_owned));
+        for types in connections.flat_map(|c| c.context_types_on(id)) {
+            let event = PrivateEvent::AddContextListener(types.clone());
             turn.send_after_response(to, event.message(turn.event_meta(), id));
         }
     }
@@ -186,8 +181,8 @@ impl Agent {
     pub(crate) fn leave_private(&mut self, turn: &mut Turn<'_>, instance: &InstanceId, id: &str) {
         let connection = self.connections.get_mut(instance);
         let dropped = connection.map(|c| c.drop_channel(id)).unwrap_or_default();
-        for context_type in dropped {
-            self.notify_private(turn, instance, id, &PrivateEvent::Unsubscribe(context_type));
+        for types in dropped {
+            self.notify_private(turn, instance, id, &PrivateEvent::Unsubscribe(types));
         }
         self.notify_private(turn, instance, id, &PrivateEvent::Disconnect);
         self.channels.leave(id, instance);

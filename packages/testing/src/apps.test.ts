@@ -25,6 +25,20 @@ describe('app calls', () => {
     expect(instances.map((app) => app.instanceId)).toEqual([opened.instanceId]);
   });
 
+  it('closes its own window', async () => {
+    const desk = await createDesk(manifest);
+    const { fdc3: blotter } = await desk.connect('blotter');
+    const { fdc3: chart } = await desk.connect('chart');
+    expect(await blotter.findInstances({ appId: 'chart' })).toHaveLength(1);
+
+    // Nothing answers a page whose window has closed.
+    chart.close().catch(() => undefined);
+
+    await vi.waitFor(async () => {
+      expect(await blotter.findInstances({ appId: 'chart' })).toEqual([]);
+    });
+  });
+
   it('reports an onLaunch that fails', async () => {
     const report = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const bug = new Error('a bug in the test');

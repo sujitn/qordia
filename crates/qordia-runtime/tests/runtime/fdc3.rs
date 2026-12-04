@@ -146,7 +146,23 @@ fn time_passing_times_an_open_out() {
     desk.runtime.tick();
     let (to, answer) = desk.one_sent();
     assert_eq!(to, blotter.to_string());
-    assert_eq!(answer["payload"], json!({ "error": "AppTimeout" }));
+    assert_eq!(answer["payload"], json!({ "error": "ApiTimeout" }));
+}
+
+#[test]
+fn an_app_closes_through_the_agent_or_hears_that_it_cannot() {
+    let desk = desk();
+    let blotter = desk.joined("blotter");
+    desk.post(&blotter, "closeRequest", &json!({}));
+    let asked = Some(Request::Close(blotter.clone()));
+    assert_eq!(desk.host.requests().pop(), asked);
+    assert_eq!(desk.sent.take(), NOTHING);
+
+    desk.host.refuse_with(HostError::Failed("no".to_owned()));
+    desk.post(&blotter, "closeRequest", &json!({}));
+    let (to, answer) = desk.one_sent();
+    assert_eq!(to, blotter.to_string());
+    assert_eq!(answer["payload"], json!({ "error": "ErrorOnClose" }));
 }
 
 #[test]

@@ -1,4 +1,4 @@
-//! FDC3 2.2 desktop agent (channels, intents, routing, resolution) behind a `Transport` port.
+//! FDC3 3.0 desktop agent (channels, intents, routing, resolution) behind a `Transport` port.
 //!
 //! Domain crate: pure Rust with no Tauri, no I/O and no async runtime. The agent speaks the
 //! FDC3 Desktop Agent Communication Protocol. [`Agent::handle`] takes one [`Input`], such as a
@@ -10,8 +10,11 @@ mod agent;
 mod apps;
 mod channel;
 mod channels;
+mod codec;
 mod connection;
+mod context_types;
 mod contexts;
+mod delivery;
 mod directory;
 #[cfg(any(test, feature = "fakes"))]
 pub mod fakes;
@@ -20,9 +23,10 @@ mod private;
 mod raise;
 mod resolve;
 mod results;
+mod turn;
 mod user;
 mod waiting;
-mod wire;
 
-pub use agent::{Agent, AgentMessage, Input, Launch, Outbox, Rejection, Transport};
+pub use agent::{Agent, Close, Input, Launch, Outbox, Rejection, Transport};
+pub use codec::AgentMessage;
 pub use directory::Directory;

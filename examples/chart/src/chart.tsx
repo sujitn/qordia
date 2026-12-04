@@ -22,7 +22,7 @@ export function Chart() {
   useIntentListener('ViewChart', show);
   useEffect(() => {
     if (shared) {
-      show(shared);
+      show(shared.context);
     }
   }, [shared]);
 

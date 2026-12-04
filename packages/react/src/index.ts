@@ -4,9 +4,9 @@
  *
  * @packageDocumentation
  */
-import type { Context } from '@finos/fdc3-context';
 import type {
   Channel,
+  ContextWithMetadata,
   FDC3ChannelChangedEvent,
   IntentHandler,
   Listener,
@@ -16,11 +16,33 @@ import { type DependencyList, useEffect, useRef, useState } from 'react';
 
 import { agent } from './agent';
 
-/** The latest context of `type` the window has been sent, such as on its user channel. */
-export function useFdc3Context(type: string): Context | null {
-  const [context, setContext] = useState<Context | null>(null);
-  useListener(async () => (await agent()).addContextListener(type, setContext), [type]);
-  return context?.type === type ? context : null;
+/**
+ * The latest context of `type` the window has been sent, such as on its user channel, and who sent
+ * it when. Clearing the channel leaves it as it is.
+ */
+export function useFdc3Context(type: string): ContextWithMetadata | null {
+  const [latest, setLatest] = useState<ContextWithMetadata | null>(null);
+  useListener(
+    async () =>
+      (await agent()).addContextListener(type, (context, metadata) => {
+        setLatest({ context, metadata });
+      }),
+    [type],
+  );
+  return latest?.context.type === type ? latest : null;
+}
+
+/**
+ * Clears the context of one type on the window's user channel, or all of them. Without a user
+ * channel there is nothing to clear.
+ */
+export function useClearContext(): (contextType?: string) => Promise<void> {
+  return clearContext;
+}
+
+async function clearContext(contextType?: string): Promise<void> {
+  const channel = await (await agent()).getCurrentChannel();
+  await channel?.clearContext(contextType);
 }
 
 /** Handles `intent` with the `handler` of the latest render, while mounted. */
@@ -29,13 +51,12 @@ export function useIntentListener(intent: string, handler: IntentHandler): void 
   useEffect(() => {
     latest.current = handler;
   });
-  useListener(
-    async () =>
-      (await agent()).addIntentListener(intent, (context, metadata) =>
-        latest.current(context, metadata),
-      ),
-    [intent],
-  );
+  useListener(async () => {
+    // FDC3 refuses a second listener for an intent, so the one of the last render must have gone.
+    await unsubscribed;
+    const fdc3 = await agent();
+    return fdc3.addIntentListener(intent, (context, metadata) => latest.current(context, metadata));
+  }, [intent]);
 }
 
 /** The user channel the window is on. */
@@ -72,6 +93,9 @@ export function useWindow(): WindowInfo | null {
   return info;
 }
 
+/** Settles once the listeners of everything unmounted so far have gone. */
+let unsubscribed: Promise<unknown> = Promise.resolve();
+
 /**
  * Subscribes while mounted. Unsubscribes even when the subscription comes after unmounting.
  *
@@ -86,7 +110,9 @@ function useListener(subscribe: () => Promise<Listener>, deps: DependencyList): 
       .catch(report);
     return () => {
       unmounted = true;
-      subscribed.then((listener) => listener?.unsubscribe()).catch(report);
+      const gone = subscribed.then((listener) => listener?.unsubscribe()).catch(report);
+      const before = unsubscribed;
+      unsubscribed = gone.then(() => before);
     };
   }, deps);
 }

@@ -64,13 +64,14 @@ fn children<'a>(map: &'a mut Map<String, Value>, work: &mut Vec<(&'a mut Value, 
 /// Fixes one schema:
 /// - `format` is dropped: typify pulls in chrono for `date-time`;
 /// - per-file ids are dropped;
+/// - `if`, `then` and `else` are dropped: typify cannot read them;
 /// - titles are dropped unless `named`: typify turns them into type names, and FINOS reuses
 ///   some;
 /// - `anyOf` becomes `oneOf`: typify reads `anyOf` as a struct of optional flattened parts,
 ///   which serde cannot read when the parts deny unknown fields. As `oneOf` it becomes an enum
 ///   serde tries in order, which means the same as long as every option is a closed object.
 fn fix(map: &mut Map<String, Value>, named: bool) -> Result {
-    for key in ["format", "$id"] {
+    for key in ["format", "$id", "if", "then", "else"] {
         map.remove(key);
     }
     if !named {

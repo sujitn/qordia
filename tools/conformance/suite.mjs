@@ -1,24 +1,17 @@
-// The FINOS FDC3 2.2 conformance suite: fetched from the FDC3 repository, built with its own
-// build script, served on localhost, and listed in a desk manifest for the runtime.
+// The FINOS FDC3 3.0 conformance suite: fetched from the FDC3 repository, built, served on
+// localhost, and listed in a desk manifest for the runtime.
 import { execFileSync } from 'node:child_process';
-import {
-  createReadStream,
-  existsSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
+import { createReadStream, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
 
 import { listen, run } from '../runtime/launch.mjs';
 
-/** FDC3 v2.2.3, whose `toolbox/fdc3-conformance` tests FDC3 2.2. */
+/** FDC3 v3.0, whose `toolbox/fdc3-conformance` tests FDC3 3.0. */
 const FDC3_REPO = 'https://github.com/finos/FDC3';
-const FDC3_COMMIT = '0d71e7fb1b7a0f660c3efa7ba3ed20562673de40';
+const FDC3_COMMIT = 'ddb820e4ba52e0c078f59bac90ea980cf54303e2';
 /** The suite has no lockfile, so npm takes its dependencies as they were at its release. */
-const RELEASED = '2026-05-15';
+const RELEASED = '2026-10-27';
 
 export const DIR = 'target/conformance';
 const CHECKOUT = `${DIR}/fdc3`;
@@ -32,19 +25,26 @@ export function buildSuite() {
     // Always, as CI's cache keeps the folders of `target` without their files. In an empty `.git`,
     // git would take the repository around it, which is ours, and check FDC3 out over it.
     run('git', ['init', '--quiet', CHECKOUT], '.');
-    // The suite's tsconfig extends the repository's root one.
-    const paths = ['/toolbox/fdc3-conformance/', '/tsconfig.root.json'];
+    // Vite reads the suite's tsconfig, and the ones it extends and refers to.
+    const paths = [
+      '/toolbox/fdc3-conformance/',
+      '/tsconfig.root.json',
+      '/packages/*/tsconfig.json',
+    ];
     run('git', ['sparse-checkout', 'set', '--no-cone', ...paths], CHECKOUT);
     const fetch = ['fetch', '--quiet', '--depth=1', '--filter=blob:none', FDC3_REPO, FDC3_COMMIT];
     run('git', fetch, CHECKOUT);
     run('git', ['checkout', '--quiet', '--force', 'FETCH_HEAD'], CHECKOUT);
-    rmSync(`${SUITE}/node_modules`, { recursive: true, force: true });
+    // What npm and the build left of another version.
+    run('git', ['clean', '-ffdxq'], CHECKOUT);
   }
   if (!existsSync(`${SUITE}/node_modules`)) {
     const install = ['install', '--ignore-scripts', '--no-audit', '--no-fund'];
     run('npm', [...install, `--before=${RELEASED}`], SUITE);
   }
-  run('npm', ['run', 'build'], SUITE);
+  // Its `build` script also typechecks, against packages this checkout leaves out.
+  run('npx', ['vite', 'build'], SUITE);
+  run('npm', ['run', 'copy'], SUITE);
 }
 
 /** @returns {string} */

@@ -3,6 +3,7 @@
 - Status: accepted
 - Date: 2026-12-02
 - Milestone: M2
+- Changed by: ADR 0006, which moves it to FDC3 3.0
 
 ## Context
 

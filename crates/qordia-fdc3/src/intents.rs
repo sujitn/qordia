@@ -5,19 +5,22 @@ use std::ops::ControlFlow::{self, Break, Continue};
 
 use qordia_core::{InstanceId, Limit};
 use qordia_types::fdc3::{
-    AddIntentListenerErrorResponsePayload, AddIntentListenerResponsePayload,
-    AddIntentListenerSuccessResponsePayload, AgentResponse, AppIntent, AppRequest, Context,
-    FindIntentErrorResponsePayload, FindIntentRequestPayload, FindIntentResponsePayload,
-    FindIntentSuccessResponsePayload, FindIntentsByContextErrorResponsePayload,
-    FindIntentsByContextRequestPayload, FindIntentsByContextResponsePayload,
-    FindIntentsByContextSuccessResponsePayload, IntentMetadata, ResolveError,
+    AddIntentListenerErrorResponsePayload, AddIntentListenerRequestPayload,
+    AddIntentListenerResponsePayload, AddIntentListenerSuccessResponsePayload, AgentResponse,
+    AppIntent, AppRequest, Context, FindIntentErrorResponsePayload, FindIntentRequestPayload,
+    FindIntentResponsePayload, FindIntentSuccessResponsePayload,
+    FindIntentsByContextErrorResponsePayload, FindIntentsByContextRequestPayload,
+    FindIntentsByContextResponsePayload, FindIntentsByContextSuccessResponsePayload,
+    IntentMetadata, ListenerUuid, ResolveError,
 };
 
 use crate::agent::Agent;
-use crate::channel;
+use crate::codec::empty;
 use crate::connection::{Connection, Listener};
+use crate::context_types::ContextTypes;
+use crate::delivery;
 use crate::directory::Wanted;
-use crate::wire::{Turn, empty};
+use crate::turn::Turn;
 
 impl Agent {
     /// Answers an intent request, or gives the request back.
@@ -31,7 +34,7 @@ impl Agent {
             AppRequest::AddIntentListenerRequest { meta, payload } => {
                 AgentResponse::AddIntentListenerResponse {
                     meta: self.reply(turn, from, &meta),
-                    payload: self.add_intent_listener(turn, from, payload.intent),
+                    payload: self.add_intent_listener(turn, from, payload),
                 }
             }
             AppRequest::IntentListenerUnsubscribeRequest { meta, payload } => {
@@ -44,12 +47,12 @@ impl Agent {
             }
             AppRequest::FindIntentRequest { meta, payload } => AgentResponse::FindIntentResponse {
                 meta: self.reply(turn, from, &meta),
-                payload: self.find_intent(payload),
+                payload: self.find_intent(&payload),
             },
             AppRequest::FindIntentsByContextRequest { meta, payload } => {
                 AgentResponse::FindIntentsByContextResponse {
                     meta: self.reply(turn, from, &meta),
-                    payload: self.find_intents_by_context(payload),
+                    payload: self.find_intents_by_context(&payload),
                 }
             }
             other => return Continue(other),
@@ -60,30 +63,45 @@ impl Agent {
         &mut self,
         turn: &Turn<'_>,
         from: &InstanceId,
-        intent: String,
+        payload: AddIntentListenerRequestPayload,
     ) -> AddIntentListenerResponsePayload {
-        let named = !intent.is_empty() && intent.len() <= Limit::IdLength.max();
-        let added = if named {
-            // FDC3 has no error for a listener over the cap; this is the nearest.
-            let listener = Listener::Intent { intent };
-            let added = self.add_listener(turn, from, listener);
-            added.map_err(|_| ResolveError::IntentDeliveryFailed)
-        } else {
-            Err(ResolveError::InvalidArguments)
-        };
-        match added {
+        match self.handle_intent(turn, from, payload) {
             Ok(listener_uuid) => AddIntentListenerSuccessResponsePayload { listener_uuid }.into(),
             Err(error) => AddIntentListenerErrorResponsePayload { error }.into(),
         }
     }
 
+    /// Has `from` handle an intent, for some context types or for all. At most one of its
+    /// listeners takes each raise, since the raiser gets one result.
+    fn handle_intent(
+        &mut self,
+        turn: &Turn<'_>,
+        from: &InstanceId,
+        payload: AddIntentListenerRequestPayload,
+    ) -> Result<ListenerUuid, ResolveError> {
+        let intent = payload.intent;
+        if intent.is_empty() || intent.len() > Limit::IdLength.max() {
+            return Err(ResolveError::InvalidArguments);
+        }
+        let types = ContextTypes::new(payload.context_types);
+        let types = types.map_err(|_| ResolveError::InvalidArguments)?;
+        let conflicts = |held: &ContextTypes| held.overlap(&types);
+        let connection = self.connections.get(from);
+        if connection.is_some_and(|c| c.context_types_for(&intent).any(conflicts)) {
+            return Err(ResolveError::IntentListenerConflict);
+        }
+        let added = self.add_listener(turn, from, Listener::Intent { intent, types });
+        // FDC3 has no error for a listener over the cap; this is the nearest.
+        added.map_err(|_| ResolveError::IntentDeliveryFailed)
+    }
+
     /// `findIntent`: the apps that handle one intent.
-    fn find_intent(&self, payload: FindIntentRequestPayload) -> FindIntentResponsePayload {
-        let found = payload.context.map(context_type).transpose();
+    fn find_intent(&self, payload: &FindIntentRequestPayload) -> FindIntentResponsePayload {
+        let found = payload.context.as_ref().map(context_type).transpose();
         let found = found.and_then(|context_type| {
             let wanted = Wanted {
                 intent: &payload.intent,
-                context_type: context_type.as_deref(),
+                context_type,
                 result_type: payload.result_type.as_deref(),
             };
             self.app_intent(wanted).ok_or(ResolveError::NoAppsFound)
@@ -101,12 +119,12 @@ impl Agent {
     /// manifest's order, with the apps that handle it.
     fn find_intents_by_context(
         &self,
-        payload: FindIntentsByContextRequestPayload,
+        payload: &FindIntentsByContextRequestPayload,
     ) -> FindIntentsByContextResponsePayload {
-        let found = context_type(payload.context).and_then(|context_type| {
+        let found = context_type(&payload.context).and_then(|context_type| {
             let result_type = payload.result_type.as_deref();
-            let intents = self.declared_for(&context_type, result_type);
-            let app_intents = self.app_intents(&intents, &context_type, result_type);
+            let intents = self.declared_for(context_type, result_type);
+            let app_intents = self.app_intents(&intents, context_type, result_type);
             let found = !app_intents.is_empty();
             found
                 .then_some(app_intents)
@@ -175,14 +193,13 @@ impl Agent {
     /// Whether `connection` takes `wanted` now: it listens for the intent, and its app takes
     /// what is wanted (see [`crate::directory::Listing::takes`]).
     pub(crate) fn takes(&self, connection: &Connection, wanted: Wanted<'_>) -> bool {
-        connection.listens_for_intent(wanted.intent)
+        connection.listens_for_intent(wanted.intent, wanted.context_type)
             && (self.directory.find(&connection.metadata.app_id))
                 .is_some_and(|listing| listing.takes(wanted))
     }
 }
 
 /// The type of a context an app sent.
-fn context_type(context: Context) -> Result<String, ResolveError> {
-    let checked = channel::check(context).map_err(|_| ResolveError::MalformedContext)?;
-    Ok(checked.context_type)
+fn context_type(context: &Context) -> Result<&str, ResolveError> {
+    delivery::context_type(context).map_err(|_| ResolveError::MalformedContext)
 }

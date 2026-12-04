@@ -4,7 +4,13 @@ import { cleanup, renderHook, waitFor } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { useFdc3Context, useIntentListener, useUserChannel, useWindow } from './index';
+import {
+  useClearContext,
+  useFdc3Context,
+  useIntentListener,
+  useUserChannel,
+  useWindow,
+} from './index';
 
 const manifest: Parameters<typeof createDesk>[0] = {
   platform: { id: 'test', name: 'Test' },
@@ -43,13 +49,30 @@ describe('useFdc3Context', () => {
 
     await blotter.fdc3.broadcast(AAPL);
     await waitFor(() => {
-      expect(result.current).toEqual(AAPL);
+      expect(result.current?.context).toEqual(AAPL);
     });
     await blotter.fdc3.broadcast({ type: 'fdc3.contact', id: {} });
     await blotter.fdc3.broadcast(MSFT);
     await waitFor(() => {
-      expect(result.current).toEqual(MSFT);
+      expect(result.current?.context).toEqual(MSFT);
     });
+    expect(result.current?.metadata.source.appId).toBe('blotter');
+  });
+});
+
+describe('useClearContext', () => {
+  it('clears the user channel', async () => {
+    const red = await blotter.fdc3.getOrCreateChannel(RED);
+    await red.broadcast(AAPL);
+    const { result } = renderHook(() => useClearContext(), strict);
+    await result.current();
+    expect(await red.getCurrentContext()).toEqual(AAPL);
+
+    await chart.fdc3.joinUserChannel(RED);
+    await result.current('fdc3.contact');
+    expect(await red.getCurrentContext()).toEqual(AAPL);
+    await result.current();
+    expect(await red.getCurrentContext()).toBeNull();
   });
 });
 
@@ -77,6 +100,29 @@ describe('useIntentListener', () => {
     await waitFor(async () => {
       await expect(blotter.fdc3.raiseIntent('ViewChart', AAPL, target)).rejects.toThrow();
     });
+  });
+
+  it('hands over to the next component for the same intent', async () => {
+    const report = vi.spyOn(console, 'error');
+    const [first, next] = [vi.fn(), vi.fn()];
+    const listen = (handler: () => void) =>
+      renderHook(() => {
+        useIntentListener('ViewChart', handler);
+      });
+    const { unmount } = listen(first);
+    const { instanceId } = await chart.windows.current();
+    const target = { appId: 'chart', instanceId };
+    await waitFor(() => blotter.fdc3.raiseIntent('ViewChart', AAPL, target));
+
+    unmount();
+    listen(next);
+
+    await waitFor(async () => {
+      await blotter.fdc3.raiseIntent('ViewChart', MSFT, target);
+      expect(next).toHaveBeenCalled();
+    });
+    expect(report).not.toHaveBeenCalled();
+    report.mockRestore();
   });
 });
 

@@ -1,0 +1,97 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://qordia.dev/schemas/ipc/qordia/windows.v1.json",
+  "title": "WindowEvent",
+  "description": "Something that happened to an app window, with the window as it is now (or was, once closed).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type", "window"],
+  "properties": {
+    "type": {
+      "$ref": "#/definitions/WindowEventType"
+    },
+    "window": {
+      "$ref": "#/definitions/WindowInfo"
+    }
+  },
+  "definitions": {
+    "WindowEventType": {
+      "title": "WindowEventType",
+      "description": "What happened: an app's window opened or closed, or an open window moved, changed size, or gained or lost the keyboard.",
+      "type": "string",
+      "enum": [
+        "app.launched",
+        "app.closed",
+        "window.moved",
+        "window.resized",
+        "window.focused",
+        "window.blurred"
+      ]
+    },
+    "WindowInfo": {
+      "title": "WindowInfo",
+      "description": "An open app window: the app instance it shows, and where it is.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["instanceId", "appId", "title", "position", "size", "focused"],
+      "properties": {
+        "instanceId": {
+          "description": "The app instance, as FDC3 names it.",
+          "type": "string"
+        },
+        "appId": {
+          "description": "The app, as the desk's manifest names it.",
+          "type": "string"
+        },
+        "title": {
+          "description": "The app's title in the desk's manifest.",
+          "type": "string"
+        },
+        "position": {
+          "$ref": "#/definitions/Position"
+        },
+        "size": {
+          "$ref": "#/definitions/Size"
+        },
+        "focused": {
+          "description": "Whether the window has the keyboard.",
+          "type": "boolean"
+        }
+      }
+    },
+    "Position": {
+      "title": "Position",
+      "description": "Where a window's top left corner is on the desktop, in logical pixels.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y"],
+      "properties": {
+        "x": {
+          "description": "Pixels from the left of the primary monitor. Negative to its left.",
+          "type": "integer"
+        },
+        "y": {
+          "description": "Pixels from the top of the primary monitor. Negative above it.",
+          "type": "integer"
+        }
+      }
+    },
+    "Size": {
+      "title": "Size",
+      "description": "The size of a window's content, in logical pixels.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["width", "height"],
+      "properties": {
+        "width": {
+          "description": "From 200 to 16384.",
+          "type": "integer"
+        },
+        "height": {
+          "description": "From 150 to 16384.",
+          "type": "integer"
+        }
+      }
+    }
+  }
+}

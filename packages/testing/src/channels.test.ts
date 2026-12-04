@@ -63,6 +63,19 @@ describe('listeners on user channels', () => {
     expect(contacts.contexts).toEqual([]);
   });
 
+  it('delivers numbers exactly as they were sent', async () => {
+    const { blotter, chart } = await twoApps();
+    await blotter.joinUserChannel('fdc3.channel.1');
+    await chart.joinUserChannel('fdc3.channel.1');
+    const prices = Array.from({ length: 200 }, (_, n) => (n * 1_234_567) / 7_000);
+    const { contexts, handler } = heard();
+    await chart.addContextListener('acme.prices', handler);
+    await blotter.broadcast({ type: 'acme.prices', prices });
+    await vi.waitFor(() => {
+      expect(contexts).toEqual([{ type: 'acme.prices', prices }]);
+    });
+  });
+
   it('gives a new listener the current context of the channel it is on', async () => {
     const { blotter, chart } = await twoApps();
     await blotter.joinUserChannel('fdc3.channel.2');
@@ -108,6 +121,50 @@ describe('app channels', () => {
     expect(await receiving.getCurrentContext()).toEqual(instrument('IBM'));
     expect(await receiving.getCurrentContext('fdc3.contact')).toEqual(contact);
     expect(await receiving.getCurrentContext('fdc3.order')).toBeNull();
+  });
+
+  it('says who sent each context and when, with what the sender added', async () => {
+    const { blotter, chart } = await twoApps();
+    const { appMetadata } = await blotter.getInfo();
+    const source = { appId: 'blotter', instanceId: appMetadata.instanceId };
+    const received = await chart.getOrCreateChannel('trades');
+    const handler = vi.fn();
+    await received.addContextListener(['fdc3.instrument', 'fdc3.contact'], handler);
+    const added = { traceId: 't1', custom: { desk: 'FX' } };
+    const sent = await blotter.getOrCreateChannel('trades');
+
+    // FDC3's types leave `source` to the agent, but an app may pass on metadata it was given.
+    await sent.broadcast(instrument('IBM'), { ...added, source: { appId: 'chart' } } as object);
+
+    const metadata = { ...added, source, timestamp: expect.any(Date) as Date };
+    await vi.waitFor(() => {
+      expect(handler).toHaveBeenCalledWith(instrument('IBM'), metadata);
+    });
+    const current = await received.getCurrentContextWithMetadata();
+    expect(current).toEqual({ context: instrument('IBM'), metadata });
+  });
+
+  it('can be cleared, which its listeners hear of', async () => {
+    const { blotter, chart } = await twoApps();
+    const trades = await blotter.getOrCreateChannel('trades');
+    const cleared = vi.fn();
+    await (await chart.getOrCreateChannel('trades')).addEventListener('contextCleared', cleared);
+    await (
+      await chart.getOrCreateChannel('news')
+    ).addEventListener('contextCleared', () => {
+      throw new Error('another channel');
+    });
+    await trades.broadcast(instrument('IBM'));
+
+    await trades.clearContext('fdc3.instrument');
+
+    expect(await trades.getCurrentContext()).toBeNull();
+    await vi.waitFor(() => {
+      expect(cleared).toHaveBeenCalledTimes(1);
+    });
+    expect(cleared.mock.calls[0]?.[0]).toMatchObject({
+      details: { channelId: 'trades', contextType: 'fdc3.instrument' },
+    });
   });
 });
 

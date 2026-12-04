@@ -66,13 +66,14 @@ async function pages(port) {
 }
 
 /**
- * Waits until `expression` is true in the page.
+ * Waits until `expression` is true in the page, not in the empty one a window opens with.
  * @param {Page} target
  * @param {string} expression
  * @param {number} timeout
  */
 export async function until(target, expression, timeout) {
-  const check = async () => ((await evaluate(target, expression)) === true ? true : undefined);
+  const loaded = `location.href !== 'about:blank' && (${expression})`;
+  const check = async () => ((await evaluate(target, loaded)) === true ? true : undefined);
   await poll(check, timeout, `${expression} was not true`);
 }
 

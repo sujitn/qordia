@@ -1,7 +1,7 @@
 {
   "name": "@qordia/sdk-fdc3",
   "version": "0.0.0",
-  "description": "A standard FDC3 2.2 window.fdc3: the FINOS reference proxy over a Qordia transport.",
+  "description": "A standard FDC3 3.0 window.fdc3: the FINOS reference proxy over a Qordia transport.",
   "license": "MIT OR Apache-2.0",
   "repository": {
     "type": "git",
@@ -9,6 +9,9 @@
     "directory": "packages/sdk-fdc3"
   },
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
   "sideEffects": false,
   "exports": {
     ".": {
@@ -25,10 +28,11 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@finos/fdc3-agent-proxy": "2.2.3",
-    "@finos/fdc3-context": "2.2.3",
-    "@finos/fdc3-schema": "2.2.3",
-    "@finos/fdc3-standard": "2.2.3",
-    "@qordia/protocol": "workspace:*"
+    "@finos/fdc3-agent-proxy": "3.0.0",
+    "@finos/fdc3-context": "3.0.0",
+    "@finos/fdc3-schema": "3.0.0",
+    "@finos/fdc3-standard": "3.0.0",
+    "@qordia/protocol": "workspace:*",
+    "uuid": "^14.0.3"
   }
 }
