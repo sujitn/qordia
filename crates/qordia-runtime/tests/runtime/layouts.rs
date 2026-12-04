@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use qordia_core::{InstanceId, Limit};
 use qordia_permissions::Command;
+use qordia_runtime::Caller;
 use qordia_types::ErrorCode;
 use qordia_windows::fakes::{Request, monitor};
 use qordia_windows::{Area, Corner, HostEvent, Spot, WindowSpec};
@@ -310,4 +311,29 @@ fn windows_come_back_from_a_monitor_that_is_gone() {
     };
     assert_eq!((moved, corner.x), (&chart, 1920 - 1024));
     assert_eq!(settle(), []);
+}
+
+#[test]
+fn nothing_else_opens_while_a_layout_waits() {
+    let (desk, dock) = with_dock();
+    let ladder = joined(&desk, "ladder");
+    let saved = save(&desk, &dock, "Morning");
+    desk.wait(SAVED);
+    saved.ok();
+    let name = json!({ "name": "Morning" });
+    desk.call(&dock, Command::RestoreWorkspace, &name).ok();
+    let closing = desk.host.take();
+    desk.post(
+        &ladder,
+        "openRequest",
+        &json!({ "app": { "appId": "chart" } }),
+    );
+    let chart = json!({ "appId": "chart" });
+    let refused = desk.call_as(&Caller::Launcher, Command::LaunchApp, &chart);
+    assert_eq!(refused.error().0, ErrorCode::Conflict);
+    assert_eq!(apps(&desk.host.take()), [""; 0]);
+    for event in closing.iter().filter_map(Request::report) {
+        desk.runtime.on_host_event(&event).unwrap();
+    }
+    assert_eq!(apps(&desk.serve()), ["blotter", "chart", "dock", "ladder"]);
 }

@@ -139,7 +139,7 @@ impl Runtime {
         }
     }
 
-    /// Whether a layout waits, which would open over any window that opens now.
+    /// Whether a layout waits. A window that opened now would be in its way.
     pub(super) fn is_layout_due(&self) -> bool {
         matches!(lock(&self.layout).phase, Phase::Waiting(_))
     }

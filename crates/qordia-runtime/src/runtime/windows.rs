@@ -49,15 +49,13 @@ impl Runtime {
     /// Reserves an instance of `app` and asks the host for its window.
     pub(super) fn launch(&self, app: &AppId, start: Start) -> Result<InstanceId, RuntimeError> {
         let app = self.app(app)?;
-        if self.is_layout_due() {
-            return Err(RuntimeError::Unsettled);
-        }
         let instance = self.registry().reserve(&app.id, &*self.ports.ids)?;
         self.open_window(app, &instance, start)?;
         Ok(instance)
     }
 
-    /// Asks the host for the window of `instance`, reserved for `app`, unless the desk is locked.
+    /// Asks the host for the window of `instance`, reserved for `app`, unless the desk is locked or a
+    /// layout waits.
     pub(super) fn open_window(
         &self,
         app: &App,
@@ -75,6 +73,9 @@ impl Runtime {
             resizable: app.resizable,
         };
         let asked = self.user().and_then(|user| {
+            if self.is_layout_due() {
+                return Err(RuntimeError::Unsettled);
+            }
             let state = start.state;
             lock(&self.owned).insert(instance.clone(), Owned { user, state });
             Ok(self.ports.host.open(spec)?)

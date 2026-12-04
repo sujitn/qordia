@@ -92,7 +92,7 @@ await workspaces.restore('Morning');
 ```
 
 That closes every window, and opens those of the workspace where they were, with their channels, what
-those held, and their state.
+those held, and their state. No other app opens until then: `windows.open` fails with `conflict`.
 
 ## Errors
 

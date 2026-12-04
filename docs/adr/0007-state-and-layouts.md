@@ -60,8 +60,9 @@ When the user signs in, after an edit, when the service tells of a change, and o
 with two seconds between syncs. A sync takes the access token and the user it belongs to together, so
 the documents of one user never go to the account of the next.
 
-On a machine that has no last session of the user, the first layout waits for the first sync, for five
-seconds at most.
+If the user has no last session with windows on this machine, the first layout waits for the first
+sync, for five seconds at most. While a layout waits, for this or for windows to close, no app opens, as
+it would be in the layout's way.
 
 ### What never leaves the machine
 
