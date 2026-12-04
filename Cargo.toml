@@ -39,7 +39,8 @@ rfd = { version = "0.18", default-features = false, features = ["common-controls
 schemars = "0.8"
 secrecy = "0.10"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# Without `float_roundtrip`, about one price in ten changes in its last digit on the way through.
+serde_json = { version = "1", features = ["float_roundtrip"] }
 serde_path_to_error = "0.1"
 sha2 = "0.11"
 syn = "2"

@@ -63,6 +63,19 @@ describe('listeners on user channels', () => {
     expect(contacts.contexts).toEqual([]);
   });
 
+  it('delivers numbers exactly as they were sent', async () => {
+    const { blotter, chart } = await twoApps();
+    await blotter.joinUserChannel('fdc3.channel.1');
+    await chart.joinUserChannel('fdc3.channel.1');
+    const prices = Array.from({ length: 200 }, (_, n) => (n * 1_234_567) / 7_000);
+    const { contexts, handler } = heard();
+    await chart.addContextListener('acme.prices', handler);
+    await blotter.broadcast({ type: 'acme.prices', prices });
+    await vi.waitFor(() => {
+      expect(contexts).toEqual([{ type: 'acme.prices', prices }]);
+    });
+  });
+
   it('gives a new listener the current context of the channel it is on', async () => {
     const { blotter, chart } = await twoApps();
     await blotter.joinUserChannel('fdc3.channel.2');
