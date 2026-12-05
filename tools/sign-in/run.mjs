@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 
 import { call, closed, evaluate, invoke, page, until } from '../runtime/devtools.mjs';
 import { build, drive, forget, testApp, writeDesk } from '../runtime/launch.mjs';
-import { record } from './record.mjs';
+import { record } from '../runtime/record.mjs';
 import { LAUNCHER, clickSignIn, serveSignIn } from './serve.mjs';
 import { signIn } from './user.mjs';
 

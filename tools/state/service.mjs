@@ -1,122 +1,154 @@
-// A state service in memory that records what desks send it, byte for byte. It does what
-// schemas/state-api.yaml asks, except that it trusts every token.
-import { createServer } from 'node:http';
+// `@qordia/storage-server` for tests of desks, behind a proxy that records each request, with the
+// desk and key in its path decoded, and the status of its answer. While `down`, the proxy refuses
+// every request and ends the streams of changes that it was passing on.
+import { createServer, request as forward } from 'node:http';
 import { text } from 'node:stream/consumers';
 
+import { fromSegment } from '@qordia/protocol/storage';
+import { createStorageServer } from '@qordia/storage-server';
+
 import { listen } from '../runtime/launch.mjs';
-
-const UTF8 = new TextDecoder('utf-8', { fatal: true });
+import { AUDIENCE } from '../sign-in/provider.mjs';
 
 /**
- * The text in a segment, or `undefined` unless the segment is its one spelling in base64url.
- * @param {string} segment
+ * A request, with the desk and key in `path` decoded, and the status of its answer. `text` has all
+ * of it, headers and body too.
+ * @typedef {{
+ *   method: string,
+ *   url: string,
+ *   path: string,
+ *   authorization: string,
+ *   text: string,
+ *   status: number,
+ * }} Sent
  */
-function decoded(segment) {
-  const bytes = Buffer.from(segment, 'base64url');
-  try {
-    return bytes.toString('base64url') === segment ? UTF8.decode(bytes) : undefined;
-  } catch {
-    return undefined;
+
+/**
+ * A path with the desk and key that are in base64url decoded, where they are.
+ * @param {string} url
+ */
+function decoded(url) {
+  const [pathname = ''] = url.split('?');
+  const [empty, version, desk = '', scope, kind, key] = pathname.split('/');
+  const parts = [empty, version, fromSegment(desk) ?? desk, scope, kind];
+  if (key !== undefined) parts.push(fromSegment(key) ?? key);
+  return parts.filter((part) => part !== undefined).join('/');
+}
+
+class StateService {
+  /** @type {Sent[]} */
+  requests = [];
+  /**
+   * What the proxy does with each request before it passes it on.
+   * @type {((sent: Sent) => Promise<void>) | undefined}
+   */
+  before;
+  /**
+   * The first error of the proxy, such as of `before`.
+   * @type {Error | undefined}
+   */
+  failure;
+  #down = false;
+  /** How to end each answer that the proxy is passing on. */
+  #open = new Set(/** @type {(() => void)[]} */ ([]));
+
+  /**
+   * @param {import('@qordia/storage-provider-kit').StorageProvider} provider
+   * @param {import('node:http').Server} server
+   * @param {string} direct its URL
+   */
+  constructor(provider, server, direct) {
+    this.provider = provider;
+    this.server = server;
+    this.direct = direct;
+    this.proxy = createServer((request, response) => {
+      this.#pass(request, response).catch((/** @type {unknown} */ error) => {
+        this.failure ??= error instanceof Error ? error : new Error(String(error));
+        response.destroy();
+      });
+    });
+  }
+
+  /** @param {boolean} value */
+  set down(value) {
+    this.#down = value;
+    for (const end of value ? [...this.#open] : []) end();
+  }
+
+  /**
+   * Whether a document of the service has `value` in it.
+   * @param {string} value
+   */
+  async has(value) {
+    let cursor = null;
+    // Each pass reads one page of up to 256 documents, of which a test has few.
+    for (let page = 0; page < 100; page += 1) {
+      const found = await this.provider.scan(cursor, 256);
+      for (const { namespace, key } of found.found) {
+        if ((await this.provider.get(namespace, key))?.document.includes(value)) return true;
+      }
+      cursor = found.cursor;
+      if (cursor === null) return false;
+    }
+    return false;
+  }
+
+  close() {
+    this.down = true;
+    this.proxy.close();
+    this.server.close();
+  }
+
+  /**
+   * @param {import('node:http').IncomingMessage} request
+   * @param {import('node:http').ServerResponse} response
+   */
+  async #pass(request, response) {
+    const body = await text(request);
+    const { method = '', url = '', rawHeaders, headers } = request;
+    const path = decoded(url);
+    const said = [method, url, path, ...rawHeaders, body].join('\n');
+    const authorization = headers.authorization ?? '';
+    const sent = { method, url, path, authorization, text: said, status: 503 };
+    this.requests.push(sent);
+    await this.before?.(sent);
+    if (this.#down) {
+      response.writeHead(503).end();
+      return;
+    }
+    const options = { method, headers };
+    const outgoing = forward(`${this.direct}${url}`, options, (answer) => {
+      sent.status = answer.statusCode ?? 0;
+      response.writeHead(sent.status, answer.headers);
+      answer.pipe(response);
+    });
+    const end = () => {
+      outgoing.destroy();
+      response.destroy();
+    };
+    this.#open.add(end);
+    response.once('close', () => {
+      this.#open.delete(end);
+      outgoing.destroy();
+    });
+    outgoing.once('error', end);
+    outgoing.end(body);
   }
 }
 
 /**
- * The place and document that a path names, with the desk and key that are in base64url there,
- * or `undefined` if it names none.
- * @param {string} pathname
+ * Serves the documents of `provider` to the desks of the sign-in provider `issuer`, behind a proxy
+ * at `url`.
+ * @param {import('@qordia/storage-provider-kit').StorageProvider} provider
+ * @param {string} issuer
  */
-function named(pathname) {
-  const [desk = '', scope, kind, key] = pathname.split('/').slice(2);
-  const parts = [decoded(desk), scope, kind];
-  const text = key === undefined ? '' : decoded(key);
-  if (parts.includes(undefined) || text === undefined) {
-    return undefined;
-  }
-  const place = parts.join('/');
-  return { place, at: key === undefined ? undefined : `${place}/${text}` };
-}
-
-/**
- * Starts a service. While `down`, it refuses every request. Its record of each request has the
- * path with what is in base64url decoded.
- */
-export async function serveState() {
-  /** @type {Map<string, { etag: string, body: string }>} */
-  const documents = new Map();
-  /** @type {string[]} */
-  const requests = [];
-  const service = { url: '', down: false, documents, requests, close: () => server.close() };
-  let versions = 0;
-
-  /** @param {string} place */
-  function list(place) {
-    const found = [...documents].filter(([at]) => at.startsWith(place));
-    return { documents: found.map(([at, { etag }]) => ({ key: at.slice(place.length), etag })) };
-  }
-
-  /**
-   * Replaces or deletes a document, if it is the one that the desk knows.
-   * @param {string} at
-   * @param {import('node:http').IncomingMessage} request
-   * @param {string} body
-   */
-  function change(at, { method, headers }, body) {
-    const there = documents.get(at);
-    const fits = there ? headers['if-match'] === there.etag : headers['if-none-match'] === '*';
-    if (!fits) {
-      return { status: 412 };
-    }
-    if (method === 'DELETE') {
-      documents.delete(at);
-      return { status: 204 };
-    }
-    versions += 1;
-    const etag = `"${String(versions)}"`;
-    documents.set(at, { etag, body });
-    return { status: 204, etag };
-  }
-
-  /**
-   * @param {import('node:http').IncomingMessage} request
-   * @param {string} pathname
-   * @param {ReturnType<typeof named>} name
-   * @param {string} body
-   * @returns {{ status: number, etag?: string, body?: string }}
-   */
-  function answer(request, pathname, name, body) {
-    if (service.down) {
-      return { status: 503 };
-    }
-    if (pathname === '/v1/capabilities') {
-      return { status: 200, body: JSON.stringify({ id: 'test', live: false }) };
-    }
-    if (name === undefined) {
-      // It has no stream of changes, and every other path names a place.
-      return { status: pathname.endsWith('/events') ? 404 : 400 };
-    }
-    if (name.at === undefined) {
-      return { status: 200, body: JSON.stringify(list(`${name.place}/`)) };
-    }
-    if (request.method !== 'GET') {
-      return change(name.at, request, body);
-    }
-    const there = documents.get(name.at);
-    return there ? { status: 200, ...there } : { status: 404 };
-  }
-
-  const server = createServer((request, response) => {
-    text(request)
-      .then((body) => {
-        const { pathname } = new URL(request.url ?? '', service.url);
-        const name = named(pathname);
-        const path = name?.at ?? name?.place ?? pathname;
-        const { method, url, rawHeaders } = request;
-        requests.push([method, url, path, ...rawHeaders, body].join('\n'));
-        const { status, etag, body: found } = answer(request, pathname, name, body);
-        response.writeHead(status, etag ? { etag } : {}).end(found);
-      })
-      .catch(console.error);
-  });
-  service.url = `http://127.0.0.1:${String(await listen(server))}`;
-  return service;
+export async function serveState(provider, issuer) {
+  const options = { provider, issuer, audience: AUDIENCE, log: () => undefined };
+  const server = createStorageServer(options);
+  const service = new StateService(
+    provider,
+    server,
+    `http://127.0.0.1:${String(await listen(server))}`,
+  );
+  return Object.assign(service, { url: `http://127.0.0.1:${String(await listen(service.proxy))}` });
 }

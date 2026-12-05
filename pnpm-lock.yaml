@@ -32,6 +32,9 @@ importers:
       '@qordia/storage-s3':
         specifier: workspace:*
         version: link:packages/storage-s3
+      '@qordia/storage-server':
+        specifier: workspace:*
+        version: link:packages/storage-server
       '@qordia/storage-sqlserver':
         specifier: workspace:*
         version: link:packages/storage-sqlserver

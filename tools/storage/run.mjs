@@ -11,7 +11,7 @@ import { checkProvider } from '@qordia/storage-provider-kit';
 
 import { poll } from '../runtime/devtools.mjs';
 import { freePort, run } from '../runtime/launch.mjs';
-import { container, password } from './docker.mjs';
+import { DATABASES, createProvider, startDatabase } from './databases.mjs';
 
 const AUDIENCE = 'qordia.state';
 const TARGET = process.env['CARGO_TARGET_DIR'] ?? 'target';
@@ -20,96 +20,9 @@ const SERVER = 'packages/storage-server/dist/main.js';
 /** How long a service may take to start, and to answer, in ms. */
 const START = 60_000;
 const ANSWER = 30_000;
-/** The password of every database of this run, which only this computer can reach. */
-const SECRET = password();
-
 /** @typedef {{ name: string, url: string, stop: () => void }} Service */
-/** @typedef {Record<string, string>} Env */
-
-/**
- * A database for a provider: its image, a command to run in it once it is ready, and the settings
- * for it at an address. With `rust`, the Rust service shares it too.
- * @typedef {object} Database
- * @property {string} provider
- * @property {import('./docker.mjs').Image} image
- * @property {string[]} [setup]
- * @property {(address: string) => Env} settings
- * @property {boolean} [rust]
- */
-
-const SQLCMD = ['/opt/mssql-tools18/bin/sqlcmd', '-C', '-U', 'sa', '-P', SECRET, '-Q'];
-
-/** @type {Database[]} */
-const DATABASES = [
-  {
-    provider: '@qordia/storage-postgres',
-    image: {
-      image: 'postgres:18-alpine',
-      env: { POSTGRES_PASSWORD: SECRET },
-      port: 5432,
-      ready: ['pg_isready', '-U', 'postgres', '-h', '127.0.0.1'],
-    },
-    settings: (address) => {
-      const url = `postgres://postgres:${SECRET}@${address}/postgres`;
-      return { QORDIA_POSTGRES_URL: url, DATABASE_URL: url };
-    },
-    rust: true,
-  },
-  {
-    provider: '@qordia/storage-sqlserver',
-    image: {
-      image: 'mcr.microsoft.com/mssql/server:2022-latest',
-      env: { ACCEPT_EULA: 'Y', MSSQL_SA_PASSWORD: SECRET },
-      port: 1433,
-      ready: [...SQLCMD, 'SELECT 1'],
-    },
-    setup: [...SQLCMD, 'CREATE DATABASE qordia'],
-    settings: (address) => ({
-      QORDIA_SQLSERVER_CONNECTION: [
-        `Server=${address.replace(/:(?=\d+$)/, ',')}`,
-        'Database=qordia',
-        'User Id=sa',
-        `Password=${SECRET}`,
-        'Encrypt=true',
-        'TrustServerCertificate=true',
-      ].join(';'),
-    }),
-  },
-  {
-    provider: '@qordia/storage-mongodb',
-    image: {
-      image: 'mongo:8',
-      env: { MONGO_INITDB_ROOT_USERNAME: 'root', MONGO_INITDB_ROOT_PASSWORD: SECRET },
-      port: 27017,
-      ready: ['mongosh', '--quiet', '--eval', "db.adminCommand('ping')"],
-    },
-    settings: (address) => ({
-      QORDIA_MONGODB_URL: `mongodb://root:${SECRET}@${address}/qordia?authSource=admin`,
-    }),
-  },
-  {
-    provider: '@qordia/storage-s3',
-    image: {
-      image: 'cgr.dev/chainguard/minio:latest',
-      env: { MINIO_ROOT_USER: 'qordia', MINIO_ROOT_PASSWORD: SECRET },
-      port: 9000,
-      args: ['server', '/data'],
-      ready: [
-        'sh',
-        '-c',
-        `mc alias set local http://127.0.0.1:9000 qordia ${SECRET} && mc ready local`,
-      ],
-    },
-    setup: ['mc', 'mb', 'local/qordia'],
-    settings: (address) => ({
-      QORDIA_S3_BUCKET: 'qordia',
-      QORDIA_S3_ENDPOINT: `http://${address}`,
-      AWS_REGION: 'us-east-1',
-      AWS_ACCESS_KEY_ID: 'qordia',
-      AWS_SECRET_ACCESS_KEY: SECRET,
-    }),
-  },
-];
+/** @typedef {import('./databases.mjs').Env} Env */
+/** @typedef {import('./databases.mjs').Database} Database */
 
 const named = process.argv.slice(2);
 const chosen = DATABASES.filter(({ provider }) => named.length === 0 || named.includes(provider));
@@ -135,14 +48,15 @@ process.exitCode = failures.length === 0 ? 0 : 1;
  * which loads it by name, and on the Rust service, which then shares the database, if it has one.
  * @param {Database} database
  */
-async function test({ provider, image, setup, settings, rust }) {
-  const database = await container(image);
+async function test(database) {
+  const { provider, rust } = database;
+  const { env, stop } = await startDatabase(database);
   /** @type {Service[]} */
   const services = [];
   try {
-    if (setup) database.exec(setup);
-    const env = settings(database.address);
-    await report(`checkProvider of ${provider}`, () => checkFrom(provider, env));
+    await report(`checkProvider of ${provider}`, () =>
+      checkProvider(() => createProvider(provider, env)),
+    );
     const node = { QORDIA_STORAGE_PROVIDER: provider, ...env };
     services.push(await start(`the Node service on ${provider}`, process.execPath, [SERVER], node));
     if (rust) services.push(await start('the Rust service', RUST, [], env));
@@ -155,7 +69,7 @@ async function test({ provider, image, setup, settings, rust }) {
     for (const service of services) {
       service.stop();
     }
-    database.stop();
+    stop();
   }
 }
 
@@ -172,20 +86,6 @@ async function report(name, work) {
     console.log(`FAIL  ${name}\n      ${String(error)}`);
     failures.push(name);
   }
-}
-
-/**
- * Runs `checkProvider` on the provider package `name`, made from `env`.
- * @param {string} name
- * @param {Env} env
- */
-async function checkFrom(name, env) {
-  /** @type {unknown} */
-  const found = await import(name);
-  const module = /** @type {{ default: import('@qordia/storage-provider-kit').CreateProvider }} */ (
-    found
-  );
-  await checkProvider(() => module.default(env));
 }
 
 /**

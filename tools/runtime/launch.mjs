@@ -2,9 +2,14 @@
 // tests drive the webviews over WebView2's DevTools protocol.
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
+import { join } from 'node:path';
 
+import { poll } from './devtools.mjs';
+
+/** The Tauri identifier of the runtime, which each desk's own one starts with. */
+export const IDENTIFIER = 'dev.qordia.desktop';
 /** The runtime that `build` makes. */
 export const RUNTIME = `${process.env['CARGO_TARGET_DIR'] ?? 'target'}/debug/qordia-shell.exe`;
 const WEBVIEW2_POLICY =
@@ -20,13 +25,25 @@ export function build() {
 }
 
 /**
- * Deletes the layouts and state of the local desk `id`, so it starts as on a new computer.
+ * The folders where the runtime and WebView2 keep the files of the local desk `id`.
+ * @param {string} id
+ */
+export function deskFolders(id) {
+  const desk = `${IDENTIFIER}.${id}`;
+  const roots = [process.env['LOCALAPPDATA'], process.env['APPDATA']];
+  return roots.flatMap((root) =>
+    root && readdirSync(root).includes(desk) ? [join(root, desk)] : [],
+  );
+}
+
+/**
+ * Deletes the files of the local desk `id`: its layouts, its state and what its pages stored, so it
+ * starts as on a new computer.
  * @param {string} id
  */
 export function forget(id) {
-  const database = `${process.env['LOCALAPPDATA'] ?? ''}/dev.qordia.desktop.${id}/state.db`;
-  for (const suffix of ['', '-wal', '-shm']) {
-    rmSync(`${database}${suffix}`, { force: true });
+  for (const folder of deskFolders(id)) {
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
   }
 }
 
@@ -66,8 +83,33 @@ async function launch(desk, log, env) {
         // Until then, it has its files open.
         await once(child, 'exit');
       }
+      await webViewQuit(desk);
     },
   };
+}
+
+/**
+ * Waits until WebView2 has quit after the runtime on `desk`: until then, it has the desk's files
+ * open, and changes some of them. It quits a while after its DevTools do.
+ * @param {string} desk
+ */
+async function webViewQuit(desk) {
+  /** @type {unknown} */
+  const manifest = JSON.parse(readFileSync(desk, 'utf8'));
+  const { id } = /** @type {{ platform: { id: string } }} */ (manifest).platform;
+  // Each of its processes has the folder of the desk's profile in its command line.
+  const profile = `\\${IDENTIFIER}.${id}\\EBWebView`;
+  const running = `@(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -like '*${profile}*' }).Count`;
+  const quit = () => {
+    const count = execFileSync('powershell', [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      running,
+    ]);
+    return Promise.resolve(String(count).trim() === '0' || undefined);
+  };
+  await poll(quit, 20_000, 'WebView2 did not quit');
 }
 
 /**
@@ -82,13 +124,19 @@ async function launch(desk, log, env) {
  */
 export async function drive(desk, log, test, env) {
   const runtime = await launch(desk, log, env);
+  let failed = false;
   try {
     return await Promise.race([test(runtime.port), runtime.exited]);
   } catch (error) {
+    failed = true;
     printEnd(log);
     throw error;
   } finally {
-    await runtime.stop();
+    // Once the test has failed, why is what matters.
+    await runtime.stop().catch((/** @type {unknown} */ error) => {
+      if (!failed) throw error;
+      console.error(error);
+    });
   }
 }
 

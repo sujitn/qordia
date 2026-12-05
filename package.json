@@ -17,7 +17,8 @@
     "reference": "typedoc",
     "conformance": "node tools/conformance/run.mjs",
     "test:sign-in": "node tools/sign-in/run.mjs && node tools/sign-in/link.mjs",
-    "test:state": "node tools/state/run.mjs && node tools/state/sync.mjs",
+    "test:state": "pnpm --filter @qordia/storage-server... build && node tools/state/run.mjs && node tools/state/sync.mjs",
+    "test:state:sqlserver": "pnpm --filter @qordia/storage-server... --filter @qordia/storage-sqlserver... build && node tools/state/sync.mjs @qordia/storage-sqlserver",
     "test:storage": "pnpm --filter @qordia/storage-*... build && node tools/storage/run.mjs",
     "changeset": "changeset"
   },
@@ -28,6 +29,7 @@
     "@qordia/storage-postgres": "workspace:*",
     "@qordia/storage-provider-kit": "workspace:*",
     "@qordia/storage-s3": "workspace:*",
+    "@qordia/storage-server": "workspace:*",
     "@qordia/storage-sqlserver": "workspace:*",
     "@changesets/cli": "^3.1.0",
     "@eslint/js": "^10.0.1",
