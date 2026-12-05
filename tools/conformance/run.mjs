@@ -4,7 +4,7 @@
 import { writeFileSync } from 'node:fs';
 
 import { evaluate, page, until } from '../runtime/devtools.mjs';
-import { build, launch, printEnd } from '../runtime/launch.mjs';
+import { build, drive, forget } from '../runtime/launch.mjs';
 import { DIR, buildSuite, serveSuite, writeDesk } from './suite.mjs';
 
 const CONFORMANCE_APP = '/apps/app/index.html';
@@ -46,15 +46,10 @@ const COLLECT = `(() => {
 build();
 buildSuite();
 const suite = await serveSuite();
-const runtime = await launch(writeDesk(suite.origin), LOG);
+forget('fdc3-conformance');
 try {
-  const results = await Promise.race([runAll(runtime.port), runtime.exited]);
-  process.exitCode = report(results);
-} catch (error) {
-  printEnd(LOG);
-  throw error;
+  process.exitCode = report(await drive(writeDesk(suite.origin), LOG, runAll));
 } finally {
-  runtime.stop();
   suite.close();
 }
 

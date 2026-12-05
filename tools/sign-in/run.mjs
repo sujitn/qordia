@@ -1,19 +1,16 @@
 // `pnpm test:sign-in`: signs in to a desk in the real runtime, as its user would, and checks that
 // no refresh token reaches a page or the log. Windows only for now. See docs/security/auth.md.
 import { deepEqual, equal, ok } from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
-import { text } from 'node:stream/consumers';
+import { readFileSync } from 'node:fs';
 
-import { closed, evaluate, page, until } from '../runtime/devtools.mjs';
-import { build, launch, listen, printEnd } from '../runtime/launch.mjs';
-import { createProvider } from './provider.mjs';
+import { call, closed, evaluate, invoke, page, until } from '../runtime/devtools.mjs';
+import { build, drive, forget, testApp, writeDesk } from '../runtime/launch.mjs';
 import { record } from './record.mjs';
+import { LAUNCHER, clickSignIn, serveSignIn } from './serve.mjs';
 import { signIn } from './user.mjs';
 
 const DIR = 'target/sign-in';
 const LOG = `${DIR}/runtime.log`;
-const LAUNCHER = 'tauri.localhost';
 /** What a page has stored. */
 const STORED = `indexedDB.databases().then((databases) => {
   if (databases.length > 0) throw new Error('a page has a database');
@@ -32,42 +29,24 @@ const gone = new Set();
 const records = [];
 
 build();
-const idp = createServer();
-const issuer = `http://127.0.0.1:${String(await listen(idp))}`;
-const provider = createProvider(issuer, (user) => !gone.has(user));
+forget('sign-in-test');
+const { issuer, provider, env, close } = await serveSignIn(
+  (url) => signIn(url, 'alice'),
+  (user) => !gone.has(user),
+);
 provider.on('grant.success', ({ body }) => {
   issued.push(/** @type {{ refresh_token: string }} */ (body).refresh_token);
 });
-idp.on('request', (request, response) => void provider.callback()(request, response));
-const browser = createServer((request, response) => {
-  text(request)
-    .then((url) => signIn(url, 'alice'))
-    .catch(console.error);
-  response.end();
-});
-const QORDIA_TEST_BROWSER = `http://127.0.0.1:${String(await listen(browser))}`;
-const runtime = await launch(writeDesk(), LOG, { QORDIA_TEST_BROWSER, QORDIA_LOG: 'trace' });
 try {
-  await Promise.race([test(runtime.port), runtime.exited]);
+  await drive(writeDesk(DIR, desk()), LOG, test, { ...env, QORDIA_LOG: 'trace' });
   console.log('Sign-in: all checks passed.');
-} catch (error) {
-  printEnd(LOG);
-  throw error;
 } finally {
-  runtime.stop();
-  idp.close();
-  browser.close();
+  close();
 }
 
-/** Writes a desk with an app that has scopes, and one that has none. */
-function writeDesk() {
-  const app = (/** @type {string} */ appId) => ({
-    appId,
-    title: appId,
-    type: 'web',
-    details: { url: `${appId}/index.html` },
-  });
-  const desk = {
+/** A desk with an app that has scopes, and one that has none. */
+function desk() {
+  return {
     platform: { id: 'sign-in-test', name: 'Sign-in test', startWorkspace: 'all' },
     auth: {
       issuer,
@@ -77,25 +56,19 @@ function writeDesk() {
     },
     apps: [
       {
-        ...app('trades'),
+        ...testApp('trades'),
         permissions: ['auth.signOut'],
         auth: { scopes: ['openid', 'profile', 'trades.read', 'prices.read'] },
       },
-      app('news'),
+      testApp('news'),
     ],
     workspaces: [{ id: 'all', title: 'All', apps: [{ appId: 'trades' }, { appId: 'news' }] }],
   };
-  for (const { appId } of desk.apps) {
-    mkdirSync(`${DIR}/${appId}`, { recursive: true });
-    writeFileSync(`${DIR}/${appId}/index.html`, '<!doctype html><title>Test</title>');
-  }
-  writeFileSync(`${DIR}/qordia.json`, JSON.stringify(desk));
-  return `${DIR}/qordia.json`;
 }
 
 /** @param {number} port */
 async function test(port) {
-  await clickSignIn(port);
+  await clickSignIn(await open(port, LAUNCHER));
   const trades = await open(port, 'app-trades');
   const news = await open(port, 'app-news');
 
@@ -110,7 +83,7 @@ async function test(port) {
   equal(await refusal(trades, ['prices.read']), 'unauthenticated');
   await page(port, LAUNCHER, 10_000);
   gone.clear();
-  await clickSignIn(port);
+  await clickSignIn(await open(port, LAUNCHER));
   await until(trades, `${invoke('get_user')}.then(() => true, () => false)`, 10_000);
   await call(trades, 'get_token', { scopes: ['prices.read'] });
 
@@ -127,16 +100,6 @@ async function test(port) {
 }
 
 /**
- * Waits for the launcher to ask the user to sign in, and does.
- * @param {number} port
- */
-async function clickSignIn(port) {
-  const launcher = await open(port, LAUNCHER);
-  await until(launcher, "document.querySelector('button')?.textContent === 'Sign in'", 10_000);
-  await evaluate(launcher, "document.querySelector('button').click()");
-}
-
-/**
  * @param {number} port
  * @param {string} part
  */
@@ -148,16 +111,6 @@ async function open(port, part) {
 }
 
 /**
- * Calls a command as the page's app does.
- * @param {Page} target
- * @param {string} command
- * @param {Record<string, unknown>} [args]
- */
-function call(target, command, args) {
-  return evaluate(target, invoke(command, args));
-}
-
-/**
  * The code of the error the page's app gets when it asks for a token good for `scopes`.
  * @param {Page} target
  * @param {string[]} scopes
@@ -165,13 +118,4 @@ function call(target, command, args) {
 function refusal(target, scopes) {
   const ask = invoke('get_token', { scopes });
   return evaluate(target, `${ask}.then(() => 'a token', (error) => error.code)`);
-}
-
-/**
- * The script that calls a command.
- * @param {string} command
- * @param {Record<string, unknown>} [args]
- */
-function invoke(command, args = {}) {
-  return `__QORDIA__.invoke(${JSON.stringify(command)}, ${JSON.stringify(args)})`;
 }

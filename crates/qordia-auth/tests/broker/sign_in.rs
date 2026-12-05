@@ -93,7 +93,7 @@ fn every_bad_id_token_is_refused_and_its_session_revoked() {
         let id = desk.come_back(&page);
         desk.report(id, Ok(redeemed(desk.claims(&page, &change), "r1")));
         assert_eq!(revoked(&desk.actions), ["r1"], "{what}");
-        let problem = IdpError::Invalid(format!("the ID token has the wrong {what}"));
+        let problem = IdpError::Invalid(format!("the token has the wrong {what}"));
         assert_eq!(desk.replies(), [(0, Err(problem.into()))]);
         assert_eq!(desk.broker.state(), SessionState::SignedOut);
     }

@@ -16,6 +16,7 @@ qordia-manifest = { workspace = true }
 qordia-permissions = { workspace = true }
 qordia-types = { workspace = true }
 qordia-windows = { workspace = true }
+qordia-workspace = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
@@ -28,6 +29,7 @@ qordia-auth = { workspace = true, features = ["fakes"] }
 qordia-core = { workspace = true, features = ["fakes"] }
 qordia-fdc3 = { workspace = true, features = ["fakes"] }
 qordia-windows = { workspace = true, features = ["fakes"] }
+qordia-workspace = { workspace = true, features = ["fakes"] }
 
 [lints]
 workspace = true

@@ -1,9 +1,9 @@
-//! What an app's scopes let it have.
+//! What an app's scopes, and the desk's own, let them have.
 
 use std::collections::BTreeSet;
 
 use qordia_core::Scope;
-use qordia_manifest::App;
+use qordia_manifest::{App, RemoteState};
 use qordia_types::User;
 
 use crate::error::AuthError;
@@ -12,7 +12,8 @@ use crate::error::AuthError;
 /// refresh token and keep the new one to themselves.
 const ALWAYS: [&str; 2] = ["offline_access", "openid"];
 
-/// Scopes an app may have a token for. Only [`check_scopes`] makes them.
+/// Scopes an app may have a token for, from [`check_scopes`], or the desk itself, from
+/// [`state_scopes`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AppScopes(pub(crate) BTreeSet<Scope>);
 
@@ -37,6 +38,12 @@ pub fn check_scopes(app: &App, asked: &[String]) -> Result<AppScopes, AuthError>
     // Tokens are the same with and without these.
     scopes.retain(|scope| !ALWAYS.contains(&scope.as_str()));
     Ok(AppScopes(scopes))
+}
+
+/// The scopes of the desk's own token for the state service.
+#[must_use]
+pub fn state_scopes(remote: &RemoteState) -> AppScopes {
+    AppScopes(remote.scopes.clone())
 }
 
 /// What `app` may know of `user`: their id with `openid`, their name with `profile`, and their

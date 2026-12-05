@@ -23,7 +23,7 @@ fn discovered(change: &Value) -> Result<Provider, IdpError> {
 fn a_discovery_document_must_be_the_issuers_own() {
     for issuer in [ISSUER, "https://login.acme.example/v2/"] {
         let document = "https://login.acme.example/v2/.well-known/openid-configuration";
-        assert_eq!(Provider::document(issuer), document);
+        assert_eq!(Provider::document(issuer).unwrap().as_str(), document);
     }
     let found = discovered(&json!({})).unwrap();
     assert_eq!(found.token.as_str(), "https://login.acme.example/token");

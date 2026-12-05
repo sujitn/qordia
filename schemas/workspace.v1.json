@@ -1,0 +1,159 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://qordia.dev/schemas/workspace.v1.json",
+  "title": "WorkspaceSnapshot",
+  "description": "A saved desk: its app windows, what each kept, and the contexts on its channels.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "windows", "channels"],
+  "properties": {
+    "schemaVersion": {
+      "description": "The version of this schema, 1. The runtime reads it first, to migrate an older snapshot and refuse a newer one.",
+      "type": "integer"
+    },
+    "windows": {
+      "description": "The app windows, in the order they open.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/SavedWindow"
+      }
+    },
+    "channels": {
+      "description": "The user and app channels that held a context. Private channels end with their apps.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/SavedChannel"
+      }
+    }
+  },
+  "definitions": {
+    "SavedWindow": {
+      "title": "SavedWindow",
+      "description": "An app window.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["appId", "instanceId", "monitor", "bounds"],
+      "properties": {
+        "appId": {
+          "description": "The app, as the desk's manifest names it.",
+          "type": "string"
+        },
+        "instanceId": {
+          "description": "The app instance when it was saved. The restored window is a new instance, which takes its place as the source of saved contexts.",
+          "type": "string"
+        },
+        "monitor": {
+          "$ref": "#/definitions/SavedMonitor"
+        },
+        "bounds": {
+          "$ref": "#/definitions/Bounds"
+        },
+        "channel": {
+          "description": "The FDC3 user channel it had joined.",
+          "type": "string"
+        },
+        "state": {
+          "description": "What the app's `onSaveState` handler gave, as any JSON.",
+          "tsType": "unknown"
+        }
+      }
+    },
+    "SavedMonitor": {
+      "title": "SavedMonitor",
+      "description": "The monitor a window was on. It is the same one if one is there with the same area, or else with the same name.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y", "width", "height", "dpi"],
+      "properties": {
+        "name": {
+          "description": "The system's name for it, which can change when it is plugged in again.",
+          "type": "string"
+        },
+        "x": {
+          "description": "Its left edge on the desktop, in physical pixels.",
+          "type": "integer"
+        },
+        "y": {
+          "description": "Its top edge on the desktop, in physical pixels.",
+          "type": "integer"
+        },
+        "width": {
+          "description": "In physical pixels.",
+          "type": "integer"
+        },
+        "height": {
+          "description": "In physical pixels.",
+          "type": "integer"
+        },
+        "dpi": {
+          "description": "Its pixels per inch, as the system scales it: 96 for no scaling.",
+          "type": "integer"
+        }
+      }
+    },
+    "Bounds": {
+      "title": "Bounds",
+      "description": "Where a window is on its monitor, in logical pixels, so it keeps its place on one that scales differently.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y", "width", "height"],
+      "properties": {
+        "x": {
+          "description": "Pixels from the monitor's left edge.",
+          "type": "integer"
+        },
+        "y": {
+          "description": "Pixels from the monitor's top edge.",
+          "type": "integer"
+        },
+        "width": {
+          "description": "The width of its content.",
+          "type": "integer"
+        },
+        "height": {
+          "description": "The height of its content.",
+          "type": "integer"
+        }
+      }
+    },
+    "SavedChannel": {
+      "title": "SavedChannel",
+      "description": "The contexts a channel held. One that was cleared is not among them.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "contexts"],
+      "properties": {
+        "id": {
+          "description": "The channel, as FDC3 names it.",
+          "type": "string"
+        },
+        "contexts": {
+          "description": "The latest context of each type, most recent first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SavedContext"
+          }
+        }
+      }
+    },
+    "SavedContext": {
+      "title": "SavedContext",
+      "description": "A context with its metadata, as apps received it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["context", "metadata"],
+      "properties": {
+        "context": {
+          "description": "The FDC3 context.",
+          "type": "object",
+          "additionalProperties": true
+        },
+        "metadata": {
+          "description": "Its FDC3 `ContextMetadata`.",
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    }
+  }
+}

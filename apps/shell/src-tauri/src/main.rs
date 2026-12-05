@@ -14,8 +14,9 @@ use std::sync::Arc;
 use std::sync::mpsc::sync_channel;
 use std::thread;
 
-use qordia_adapter_http::{FETCH_TIMEOUT, HttpFetch, HttpIdp, SystemBrowser};
+use qordia_adapter_http::{FETCH_TIMEOUT, HttpFetch, HttpIdp, HttpStateService, SystemBrowser};
 use qordia_adapter_keyring::OsKeyring;
+use qordia_adapter_sqlite::SqliteStore;
 use qordia_adapter_tauri::{
     OsPresence, OsRandom, SystemClock, TauriWindowHost, confirm_link, grant, keep_running_in_tray,
     manage_pages, plugin, report_failure, serve_bundles, show_launcher, tray,
@@ -24,7 +25,8 @@ use qordia_auth::{Report, desk_of};
 use qordia_core::Limit;
 use qordia_manifest::Manifest;
 use qordia_runtime::{
-    ManifestSource, Ports, Runtime, load_bytes, load_manifest, manifest_source, sign_in_link,
+    ManifestSource, Ports, Runtime, StateSync, load_bytes, load_manifest, manifest_source,
+    sign_in_link,
 };
 use tauri::image::Image;
 use tauri::plugin::TauriPlugin;
@@ -173,6 +175,12 @@ fn setup(
     let (reports, reported) = sync_channel(Limit::QueueDepth.max());
     let tasks = tauri::async_runtime::handle().inner().clone();
     let random = Arc::new(OsRandom::default());
+    // Not the roaming folder, as Windows copies that to the user's other computers.
+    let state = app.path().app_local_data_dir()?.join("state.db");
+    let remote = manifest.state().remote.as_ref();
+    let service = remote.map(|remote| HttpStateService::new(remote.url.clone(), tasks.clone()));
+    let service = service.transpose()?;
+    let (due, dues) = sync_channel(1);
     let ports = Ports {
         host: Arc::new(TauriWindowHost::new(app.handle().clone())),
         ids: random.clone(),
@@ -184,6 +192,11 @@ fn setup(
         secrets: Arc::new(OsKeyring::new()?),
         presence: Arc::new(OsPresence),
         entropy: random,
+        state: Arc::new(SqliteStore::open(&state)?),
+        sync: service.map(|service| StateSync {
+            service: Arc::new(service),
+            due,
+        }),
     };
     let runtime = Arc::new(Runtime::new(manifest, ports));
     grant(app, &runtime.access())?;
@@ -192,6 +205,9 @@ fn setup(
     #[cfg(any(windows, target_os = "linux"))]
     register_link_scheme(app);
     runtime.start();
+    let syncing = Arc::clone(&runtime);
+    let thread = thread::Builder::new().name("qordia-sync".to_owned());
+    thread.spawn(move || syncing.keep_synced(&dues))?;
     let hearing = move || {
         for report in reported {
             runtime.on_auth_report(report);

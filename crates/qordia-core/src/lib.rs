@@ -7,10 +7,12 @@
 
 mod app;
 mod backoff;
+mod causes;
 mod clock;
 mod error;
 mod id;
 mod id_gen;
+mod json;
 mod limits;
 mod lock;
 mod queue;
@@ -21,11 +23,13 @@ pub mod fakes;
 
 pub use app::{App, AppId, AppKey, Instance, InstanceId, Scope, ScopeKind};
 pub use backoff::backoff;
+pub use causes::{causes, describe};
 pub use clock::{Clock, Timestamp};
 pub use error::{Classify, CoreError, ErrorCode, IdRejection};
 pub use id::{Id, IdKind};
 pub use id_gen::IdGen;
+pub use json::json_length;
 pub use limits::Limit;
 pub use lock::lock;
 pub use queue::{BoundedQueue, Overflow};
-pub use redact::redact;
+pub use redact::{Clean, redact};

@@ -286,6 +286,17 @@ pub struct InteropIntents {
     pub raises:
         ::std::collections::BTreeMap<::std::string::String, ::std::vec::Vec<::std::string::String>>,
 }
+///What is kept on the user's computer.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Default, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct LocalState {
+    ///How often the open windows are saved for the next start, in seconds: 5 or more, and 30 by default.
+    #[serde(
+        rename = "autosaveSeconds",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub autosave_seconds: ::std::option::Option<i64>,
+}
 ///A platform module.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -313,6 +324,12 @@ pub enum Permission {
     ///See, control and hear from the windows of every app, not only its own.
     #[serde(rename = "windows.manage")]
     WindowsManage,
+    ///Read and change the state that apps share.
+    #[serde(rename = "state.shared")]
+    StateShared,
+    ///Save, restore, list and delete the user's workspaces, which hold what other apps keep.
+    #[serde(rename = "workspaces.manage")]
+    WorkspacesManage,
     ///Sign the user out of the desk.
     #[serde(rename = "auth.signOut")]
     AuthSignOut,
@@ -322,6 +339,8 @@ impl ::std::fmt::Display for Permission {
         match *self {
             Self::AppsLaunch => f.write_str("apps.launch"),
             Self::WindowsManage => f.write_str("windows.manage"),
+            Self::StateShared => f.write_str("state.shared"),
+            Self::WorkspacesManage => f.write_str("workspaces.manage"),
             Self::AuthSignOut => f.write_str("auth.signOut"),
         }
     }
@@ -332,6 +351,8 @@ impl ::std::str::FromStr for Permission {
         match value {
             "apps.launch" => Ok(Self::AppsLaunch),
             "windows.manage" => Ok(Self::WindowsManage),
+            "state.shared" => Ok(Self::StateShared),
+            "workspaces.manage" => Ok(Self::WorkspacesManage),
             "auth.signOut" => Ok(Self::AuthSignOut),
             _ => Err("invalid value".into()),
         }
@@ -393,6 +414,18 @@ pub struct PlatformManifest {
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
     pub workspaces: ::std::vec::Vec<Workspace>,
 }
+///The state service, which keeps layouts and state for the user's other computers.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct RemoteState {
+    ///Whether changes made elsewhere arrive at once, if the service can tell. `true` by default.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub live: ::std::option::Option<bool>,
+    ///The scopes of an access token for the service, all of them in `auth.scopes`. No app may have them.
+    pub scopes: ::std::vec::Vec<::std::string::String>,
+    ///The service's URL.
+    pub url: ::std::string::String,
+}
 ///A screenshot of the app.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -429,12 +462,24 @@ pub struct SessionPolicy {
     )]
     pub max_minutes: ::std::option::Option<i64>,
 }
-///The central state service that stores layouts and app state.
-#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
+///How layouts and app state are kept.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Default, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct State {
-    ///Base URL of the state service.
-    pub url: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub defaults: ::std::option::Option<StateDefaults>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub local: ::std::option::Option<LocalState>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub remote: ::std::option::Option<RemoteState>,
+}
+///What users start with.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Default, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct StateDefaults {
+    ///The team's saved workspace for users who have no last session and no default of their own.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub workspace: ::std::option::Option<::std::string::String>,
 }
 ///Where a web app loads from.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]

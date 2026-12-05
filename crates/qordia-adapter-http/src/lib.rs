@@ -1,20 +1,20 @@
-//! HTTPS adapters: `Fetch` for manifests, and `IdpClient` and `Browser` for signing in. The remote
-//! `StateStore` comes in M5.
+//! HTTPS adapters: `Fetch` for manifests, `IdpClient` and `Browser` for signing in, and
+//! `StateService` for synced state.
 //!
 //! Adapter crate: implements ports and holds no business rules. Which URLs may be loaded is
 //! decided by `qordia_manifest::check_network`; this crate only applies it on every hop.
 #![forbid(unsafe_code)]
 
 mod browser;
-mod id_token;
 mod idp;
+mod state;
+mod token;
 
-use std::error::Error;
 use std::sync::mpsc::SyncSender;
 use std::time::Duration;
 
 use qordia_auth::Report;
-use qordia_core::Limit;
+use qordia_core::{Limit, causes, describe};
 use qordia_manifest::{NetworkRefusal, check_network};
 use qordia_runtime::{Fetch, FetchError, Fetched};
 use reqwest::redirect::{Action, Attempt, Policy};
@@ -22,12 +22,11 @@ use url::Url;
 
 pub use browser::SystemBrowser;
 pub use idp::HttpIdp;
+pub use state::HttpStateService;
+pub use token::verify;
 
 /// How long one fetch may take, redirects and body included.
 pub const FETCH_TIMEOUT: Duration = Duration::from_secs(15);
-
-/// How many causes of an error are spelled out.
-const MAX_CAUSES: usize = 8;
 
 /// `Fetch` over reqwest, with the OS's TLS stack and proxy settings.
 #[derive(Debug, Clone)]
@@ -43,10 +42,7 @@ impl HttpFetch {
     ///
     /// [`FetchError::Failed`] when the TLS stack cannot be set up.
     pub fn new(timeout: Duration) -> Result<Self, FetchError> {
-        let client = reqwest::Client::builder()
-            .redirect(Policy::custom(redirect))
-            .timeout(timeout)
-            .build()
+        let client = client(Policy::custom(redirect), timeout)
             .map_err(|error| FetchError::Failed(error.to_string()))?;
         Ok(Self { client, timeout })
     }
@@ -66,14 +62,10 @@ impl HttpFetch {
     }
 }
 
-/// The causes of `error`, such as a TLS or redirect-policy failure, nearest first.
-fn causes(error: &reqwest::Error) -> impl Iterator<Item = &(dyn Error + 'static)> {
-    std::iter::successors(error.source(), |&cause| cause.source()).take(MAX_CAUSES)
-}
-
-/// `error` with its causes.
-fn describe(error: &reqwest::Error) -> String {
-    causes(error).fold(error.to_string(), |text, cause| format!("{text}: {cause}"))
+/// Every client of the desk is made here, so they all use the same TLS and proxy settings.
+fn client(redirects: Policy, timeout: Duration) -> reqwest::Result<reqwest::Client> {
+    let client = reqwest::Client::builder().redirect(redirects);
+    client.timeout(timeout).build()
 }
 
 /// The body of `response`, or `None` if it is longer than `max_bytes`. The client's timeout ends a

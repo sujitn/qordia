@@ -57,10 +57,14 @@ impl IdpError {
 
 impl Provider {
     /// Where the discovery document of `issuer` is.
-    #[must_use]
-    pub fn document(issuer: &str) -> String {
+    ///
+    /// # Errors
+    ///
+    /// [`IdpError::Invalid`] when the issuer is no URL.
+    pub fn document(issuer: &str) -> Result<Url, IdpError> {
         let issuer = issuer.trim_end_matches('/');
-        format!("{issuer}/.well-known/openid-configuration")
+        let document = format!("{issuer}/.well-known/openid-configuration");
+        Url::parse(&document).map_err(|error| IdpError::Invalid(error.to_string()))
     }
 
     /// Reads the discovery document of `issuer`. It must name that issuer, so a provider cannot

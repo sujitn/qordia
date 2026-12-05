@@ -72,6 +72,8 @@ pub enum Limit {
     PendingResults,
     /// Most calls that wait at once for the same window to open.
     CallsPerOpeningWindow,
+    /// Most workspaces being saved at once.
+    PendingSaves,
     /// Most scopes one app, or the desk, lists.
     Scopes,
     /// Largest answer from a sign-in provider, in bytes (256 KiB).
@@ -80,11 +82,30 @@ pub enum Limit {
     CachedTokens,
     /// Most calls that wait at once for an access token.
     PendingTokens,
+    /// Longest key of a saved document, in bytes.
+    DocumentKeyBytes,
+    /// Largest saved document, in bytes (4 MiB), such as a workspace.
+    DocumentBytes,
+    /// Largest value an app keeps, under a state key or for one window, in bytes (64 KiB).
+    StateBytes,
+    /// Most levels of arrays and objects in such a value.
+    StateDepth,
+    /// Most state keys an app has of its own for one user.
+    KeysPerApp,
+    /// Most levels of arrays and objects in what a document holds, such as the values of apps in a
+    /// workspace. JSON parsers stop at 127.
+    DocumentDepth,
+    /// Most documents of one kind a user keeps.
+    DocumentsPerPlace,
+    /// Most documents in one answer of a document store.
+    DocumentsPerPage,
+    /// Most documents of one kind that wait to reach the state service.
+    UnsyncedDocuments,
 }
 
 impl Limit {
     /// Every limit, so tests can hit each one.
-    pub const ALL: [Self; 35] = [
+    pub const ALL: [Self; 45] = [
         Self::ContextPayloadBytes,
         Self::ListenersPerChannel,
         Self::WindowsPerApp,
@@ -116,10 +137,20 @@ impl Limit {
         Self::PendingDeliveries,
         Self::PendingResults,
         Self::CallsPerOpeningWindow,
+        Self::PendingSaves,
         Self::Scopes,
         Self::ProviderBytes,
         Self::CachedTokens,
         Self::PendingTokens,
+        Self::DocumentKeyBytes,
+        Self::DocumentBytes,
+        Self::StateBytes,
+        Self::KeysPerApp,
+        Self::StateDepth,
+        Self::DocumentDepth,
+        Self::DocumentsPerPlace,
+        Self::DocumentsPerPage,
+        Self::UnsyncedDocuments,
     ];
 
     /// The largest allowed value.
@@ -131,13 +162,18 @@ impl Limit {
             | Self::ManifestBytes
             | Self::IconBytes => 1024 * 1024,
             Self::BundleFileBytes => 32 * 1024 * 1024,
+            Self::DocumentBytes => 4 * 1024 * 1024,
+            Self::StateBytes => 64 * 1024,
             Self::MessageBytes => 1024 * 1024 + 64 * 1024,
             Self::ListenersPerChannel
             | Self::ListenersPerInstance
             | Self::IdLength
             | Self::Apps
             | Self::Windows
-            | Self::PendingResults => 256,
+            | Self::PendingResults
+            | Self::DocumentKeyBytes
+            | Self::DocumentsPerPage
+            | Self::UnsyncedDocuments => 256,
             Self::Modules
             | Self::Workspaces
             | Self::AppChannels
@@ -146,16 +182,21 @@ impl Limit {
             | Self::IntentsPerApp
             | Self::PendingDeliveries
             | Self::Scopes
+            | Self::KeysPerApp
             | Self::CachedTokens
             | Self::PendingTokens => 64,
             Self::ProviderBytes => 256 * 1024,
             Self::WindowsPerApp | Self::ContextTypesPerIntent | Self::ContextTypesPerListener => 32,
-            Self::ImagesPerApp | Self::CallsPerOpeningWindow => 16,
-            Self::QueueDepth | Self::BundlePathBytes | Self::ErrorMessageChars => 1024,
+            Self::ImagesPerApp | Self::CallsPerOpeningWindow | Self::PendingSaves => 16,
+            Self::QueueDepth
+            | Self::BundlePathBytes
+            | Self::ErrorMessageChars
+            | Self::DocumentsPerPlace => 1024,
             Self::AppKeyLength => 59,
             Self::ManifestIssues => 20,
             Self::Redirects => 5,
-            Self::DeskIdLength => 100,
+            Self::DeskIdLength | Self::StateDepth => 100,
+            Self::DocumentDepth => 120,
         }
     }
 
@@ -194,10 +235,20 @@ impl Limit {
             Self::PendingDeliveries => "pending_deliveries",
             Self::PendingResults => "pending_results",
             Self::CallsPerOpeningWindow => "calls_per_opening_window",
+            Self::PendingSaves => "pending_saves",
             Self::Scopes => "scopes",
             Self::ProviderBytes => "provider_bytes",
             Self::CachedTokens => "cached_tokens",
             Self::PendingTokens => "pending_tokens",
+            Self::DocumentKeyBytes => "document_key_bytes",
+            Self::DocumentBytes => "document_bytes",
+            Self::StateBytes => "state_bytes",
+            Self::KeysPerApp => "keys_per_app",
+            Self::StateDepth => "state_depth",
+            Self::DocumentDepth => "document_depth",
+            Self::DocumentsPerPlace => "documents_per_place",
+            Self::DocumentsPerPage => "documents_per_page",
+            Self::UnsyncedDocuments => "unsynced_documents",
         }
     }
 

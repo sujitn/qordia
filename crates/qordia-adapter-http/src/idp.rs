@@ -8,7 +8,7 @@ use qordia_auth::{
     AccessToken, Claims, ExchangeId, ExposeSecret, IdpAnswer, IdpClient, IdpError, IdpRequest,
     Provider, RefreshToken, Report,
 };
-use qordia_core::{Limit, backoff};
+use qordia_core::{Limit, backoff, describe};
 use qordia_manifest::Auth;
 use reqwest::header::CONTENT_TYPE;
 use reqwest::redirect::Policy;
@@ -18,8 +18,8 @@ use tokio::runtime::Handle;
 use url::Url;
 use url::form_urlencoded::Serializer;
 
-use crate::id_token::verify;
-use crate::{FETCH_TIMEOUT, describe, read, tell};
+use crate::token::verify;
+use crate::{FETCH_TIMEOUT, client, read, tell};
 
 /// How long all the requests for one answer may take.
 const DEADLINE: Duration = Duration::from_secs(50);
@@ -55,11 +55,7 @@ impl HttpIdp {
     /// When the TLS stack cannot be set up.
     pub fn new(tasks: Handle, reports: SyncSender<Report>) -> Result<Self, IdpError> {
         // A redirect could take the code or the refresh token elsewhere.
-        let client = Client::builder().redirect(Policy::none());
-        let client = client
-            .timeout(FETCH_TIMEOUT)
-            .build()
-            .map_err(|error| unreachable(&error))?;
+        let client = client(Policy::none(), FETCH_TIMEOUT).map_err(|error| unreachable(&error))?;
         Ok(Self {
             client,
             tasks,
@@ -86,7 +82,8 @@ impl HttpIdp {
                     ("redirect_uri", redirect.as_str()),
                 ];
                 let tokens = self.tokens(provider.token, &form).await?;
-                let mut claims = verify(&tokens.id_token.unwrap_or_default(), &keys);
+                let claims = verify(&tokens.id_token.unwrap_or_default(), &keys);
+                let mut claims = claims.map_err(IdpError::from);
                 if let (Ok(claims), Some(url)) = (&mut claims, provider.user_info)
                     && claims.lack_name()
                 {
@@ -137,8 +134,7 @@ impl HttpIdp {
     }
 
     async fn provider(&self, auth: &Auth) -> Result<Provider, IdpError> {
-        let document = Url::parse(&Provider::document(&auth.issuer));
-        let document = document.map_err(|error| IdpError::Invalid(error.to_string()))?;
+        let document = Provider::document(&auth.issuer)?;
         Provider::parse(&self.get(document).await?, &auth.issuer)
     }
 

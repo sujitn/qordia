@@ -86,6 +86,17 @@ pub enum IdpError {
     Unreachable(String),
 }
 
+/// Why a token is not good.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
+pub struct TokenError(pub String);
+
+impl From<TokenError> for IdpError {
+    fn from(error: TokenError) -> Self {
+        Self::Invalid(error.0)
+    }
+}
+
 /// What the adapters report back to the runtime.
 #[derive(Debug)]
 pub enum Report {

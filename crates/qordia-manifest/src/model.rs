@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use qordia_core::{AppId, AppKey, Id, IdKind, Scope};
 use qordia_types::manifest_v1::{self, Icon, IntentHandler, Permission, Screenshot};
 use qordia_windows::Size;
+use qordia_workspace::{Key, PlatformId};
 use url::Url;
 
 /// Marker for [`WorkspaceId`].
@@ -28,6 +29,7 @@ pub struct Manifest {
     pub(crate) workspaces: Vec<Workspace>,
     pub(crate) start_workspace: Option<WorkspaceId>,
     pub(crate) auth: Option<Auth>,
+    pub(crate) state: State,
 }
 
 impl Manifest {
@@ -80,6 +82,12 @@ impl Manifest {
     pub const fn auth(&self) -> Option<&Auth> {
         self.auth.as_ref()
     }
+
+    /// How layouts and app state are kept.
+    #[must_use]
+    pub const fn state(&self) -> &State {
+        &self.state
+    }
 }
 
 /// How the desk's user signs in, through an OIDC provider.
@@ -100,11 +108,33 @@ pub struct Auth {
     pub longest: Option<Duration>,
 }
 
+/// How layouts and app state are kept.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct State {
+    /// How often the open windows are saved for the next start.
+    pub autosave: Duration,
+    /// The service that keeps them too, if there is one.
+    pub remote: Option<RemoteState>,
+    /// The team's saved workspace that users start with.
+    pub workspace: Option<Key>,
+}
+
+/// The state service.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemoteState {
+    /// Its URL: https, or http on a loopback host.
+    pub url: Url,
+    /// The scopes of an access token for it, which no app may have.
+    pub scopes: BTreeSet<Scope>,
+    /// Whether to listen for changes.
+    pub live: bool,
+}
+
 /// The desk's identity and branding.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Platform {
     /// `platform.id`: lowercase letters, digits and hyphens.
-    pub id: String,
+    pub id: PlatformId,
     /// Display name.
     pub name: String,
     /// Tray and window icon: a `file:` URL in the manifest's folder, or a network URL.

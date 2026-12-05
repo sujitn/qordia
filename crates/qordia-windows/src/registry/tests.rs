@@ -1,7 +1,7 @@
 //! The registry's lifecycle, caps and ids, with a property over any event sequence.
 
 use super::*;
-use crate::geometry::{Position, Size};
+use crate::geometry::{Corner, Size};
 use crate::host::HostError;
 use proptest::prelude::*;
 use qordia_core::CoreError;
@@ -12,7 +12,11 @@ fn app(name: &str) -> AppId {
 }
 
 const STATE: WindowState = WindowState {
-    position: Position { x: 40, y: 30 },
+    corner: Corner {
+        x: 40,
+        y: 30,
+        dpi: 96,
+    },
     size: Size::DEFAULT,
     focused: true,
 };
@@ -34,7 +38,7 @@ fn failed(instance: &InstanceId) -> HostEvent {
 fn moved(instance: &InstanceId, x: i32) -> HostEvent {
     HostEvent::Moved {
         instance: instance.clone(),
-        position: Position { x, y: 0 },
+        corner: Corner { x, y: 0, dpi: 96 },
     }
 }
 
@@ -43,6 +47,23 @@ fn focused(instance: &InstanceId, focused: bool) -> HostEvent {
         instance: instance.clone(),
         focused,
     }
+}
+
+#[test]
+fn the_desk_is_settled_once_its_windows_are_open_and_none_is_to_close() {
+    let (mut registry, ids) = (WindowRegistry::new(), SequentialIdGen::new());
+    let first = registry.reserve(&app("blotter"), &ids).unwrap();
+    assert!(!registry.is_settled() && !registry.is_closing());
+    registry.apply(&opened(&first)).unwrap();
+    assert!(registry.is_settled());
+    assert_eq!(registry.close_all(), std::slice::from_ref(&first));
+    let second = registry.reserve(&app("blotter"), &ids).unwrap();
+    assert!(registry.closes(&first) && !registry.closes(&second));
+    assert!(registry.is_closing());
+    registry.apply(&opened(&second)).unwrap();
+    assert!(!registry.is_settled());
+    registry.apply(&HostEvent::Closed(first)).unwrap();
+    assert!(registry.is_settled() && !registry.is_closing());
 }
 
 #[test]
@@ -100,7 +121,11 @@ fn an_open_window_keeps_what_the_host_last_reported() {
         assert_eq!(registry.apply(&report), Ok(Change::Ignored), "no change");
     }
     let expected = WindowState {
-        position: Position { x: 5, y: 0 },
+        corner: Corner {
+            x: 5,
+            y: 0,
+            dpi: 96,
+        },
         size: Size::MIN,
         focused: true,
     };

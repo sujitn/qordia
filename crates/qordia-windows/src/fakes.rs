@@ -6,8 +6,9 @@ use std::sync::Mutex;
 
 use qordia_core::{InstanceId, lock};
 
-use crate::geometry::{Position, Size};
-use crate::host::{HostError, WindowHost, WindowSpec};
+use crate::geometry::{Corner, Position, Size};
+use crate::host::{HostError, HostEvent, Spot, WindowHost, WindowSpec, WindowState};
+use crate::monitor::{Area, Monitor};
 
 /// A request the fake host received.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -17,7 +18,7 @@ pub enum Request {
     /// `WindowHost::close`.
     Close(InstanceId),
     /// `WindowHost::move_to`.
-    Move(InstanceId, Position),
+    Move(InstanceId, Spot),
     /// `WindowHost::resize`.
     Resize(InstanceId, Size),
     /// `WindowHost::focus`.
@@ -26,26 +27,100 @@ pub enum Request {
     ShowApps(bool),
     /// `WindowHost::show_launcher`.
     ShowLauncher(bool),
+    /// `WindowHost::quit`.
+    Quit,
+}
+
+impl Request {
+    /// What a window system reports once it has done what this asks of a window. One that opens
+    /// without a spot goes to the top left.
+    #[must_use]
+    pub fn report(&self) -> Option<HostEvent> {
+        Some(match self.clone() {
+            Self::Open(spec) => {
+                let spot = spec.spot.unwrap_or(Spot::Position(Position { x: 0, y: 0 }));
+                let state = WindowState {
+                    corner: corner(spot),
+                    size: spec.size,
+                    focused: true,
+                };
+                let instance = spec.instance;
+                HostEvent::Opened { instance, state }
+            }
+            Self::Close(instance) => HostEvent::Closed(instance),
+            Self::Move(instance, spot) => HostEvent::Moved {
+                instance,
+                corner: corner(spot),
+            },
+            Self::Resize(instance, size) => HostEvent::Resized { instance, size },
+            Self::Focus(instance) => HostEvent::Focused {
+                instance,
+                focused: true,
+            },
+            Self::ShowApps(_) | Self::ShowLauncher(_) | Self::Quit => return None,
+        })
+    }
+}
+
+/// Where a window is that went to `spot` on a monitor without scaling.
+fn corner(spot: Spot) -> Corner {
+    match spot {
+        Spot::Position(Position { x, y }) => Corner { x, y, dpi: 96 },
+        Spot::Corner(corner) => corner,
+    }
 }
 
 /// Records every request. Reports nothing by itself: tests feed `HostEvent`s to the code
 /// under test, the way the real host would later.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct FakeWindowHost {
     requests: Mutex<Vec<Request>>,
     refuse: Mutex<Option<HostError>>,
+    monitors: Mutex<Vec<Monitor>>,
+}
+
+/// A monitor of 1920 by 1080 pixels with nothing on it.
+#[must_use]
+pub fn monitor() -> Monitor {
+    let area = Area {
+        x: 0,
+        y: 0,
+        width: 1920,
+        height: 1080,
+    };
+    Monitor {
+        name: Some("main".to_owned()),
+        area,
+        work: area,
+        dpi: 96,
+    }
+}
+
+impl Default for FakeWindowHost {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl FakeWindowHost {
-    /// A host that accepts every request.
+    /// A host with one [`monitor`] that accepts every request.
     #[must_use]
     pub fn new() -> Self {
-        Self::default()
+        Self {
+            requests: Mutex::default(),
+            refuse: Mutex::default(),
+            monitors: Mutex::new(vec![monitor()]),
+        }
     }
 
     /// Makes every later request fail with `error`.
     pub fn refuse_with(&self, error: HostError) {
         *lock(&self.refuse) = Some(error);
+    }
+
+    /// Makes `monitors` the only ones.
+    pub fn plug(&self, monitors: Vec<Monitor>) {
+        *lock(&self.monitors) = monitors;
     }
 
     /// The requests received so far, oldest first.
@@ -77,8 +152,12 @@ impl WindowHost for FakeWindowHost {
         self.record(Request::Close(instance.clone()))
     }
 
-    fn move_to(&self, instance: &InstanceId, position: Position) -> Result<(), HostError> {
-        self.record(Request::Move(instance.clone(), position))
+    fn move_to(&self, instance: &InstanceId, spot: Spot) -> Result<(), HostError> {
+        self.record(Request::Move(instance.clone(), spot))
+    }
+
+    fn monitors(&self) -> Vec<Monitor> {
+        lock(&self.monitors).clone()
     }
 
     fn resize(&self, instance: &InstanceId, size: Size) -> Result<(), HostError> {
@@ -95,6 +174,10 @@ impl WindowHost for FakeWindowHost {
 
     fn show_launcher(&self, shown: bool) {
         lock(&self.requests).push(Request::ShowLauncher(shown));
+    }
+
+    fn quit(&self) {
+        lock(&self.requests).push(Request::Quit);
     }
 }
 
@@ -118,7 +201,7 @@ mod tests {
             content: Content::Bundle {
                 path: "/index.html".to_owned(),
             },
-            position: None,
+            spot: None,
             size: Size::DEFAULT,
             resizable: true,
         };

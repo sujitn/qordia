@@ -76,7 +76,8 @@ fn app(
     let size = issues.keep(size(&window, &at("window")));
     let listing = listing::check(record, &at, base, issues);
     let intents = intents::check(record, &at("interop.intents.listensFor"), issues);
-    let scopes = auth::app_scopes(record, &at("auth.scopes"), scopes, issues);
+    let listed = record.auth.as_ref().map_or(&[][..], |auth| &auth.scopes);
+    let scopes = auth::within_desk(listed, &at("auth.scopes"), scopes, issues);
     Some(App {
         id: id?,
         key: key?,
@@ -140,7 +141,7 @@ mod tests {
         let mut issues = Issues::default();
         let apps = apps(records, &BTreeSet::new(), &base(), &mut issues);
         let found = issues
-            .finish(())
+            .finish(Some(()))
             .err()
             .map(|e| e.issues().to_vec())
             .unwrap_or_default();

@@ -3,10 +3,12 @@
 use std::sync::{Arc, Mutex};
 
 use qordia_core::{InstanceId, lock};
-use qordia_windows::{Content, HostError, Position, Size, WindowHost, WindowSpec};
+use qordia_windows::{
+    Area, Content, Corner, HostError, Monitor, Position, Size, Spot, WindowHost, WindowSpec,
+};
 use tauri::{
-    AppHandle, LogicalPosition, LogicalSize, Manager, Runtime, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder,
+    AppHandle, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize, Runtime,
+    WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 use url::Url;
 
@@ -21,11 +23,15 @@ const PRELOAD: &str = include_str!("generated/preload.js");
 #[derive(Default)]
 pub(crate) struct Hidden(Mutex<bool>);
 
-/// Hides `window`, an app's or its intent resolver, if it opened while those are hidden.
+/// Shows `window`, an app's or its intent resolver, unless those are hidden.
 pub(crate) fn opened<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
     let hidden = window.state::<Hidden>();
     let hidden = lock(&hidden.0);
-    if *hidden { window.hide() } else { Ok(()) }
+    if *hidden {
+        window.hide()
+    } else {
+        window.show()
+    }
 }
 
 /// Opens app windows as Tauri webview windows.
@@ -74,9 +80,14 @@ impl<R: Runtime> WindowHost for TauriWindowHost<R> {
         self.ask(instance, WebviewWindow::close)
     }
 
-    fn move_to(&self, instance: &InstanceId, position: Position) -> Result<(), HostError> {
-        let position = LogicalPosition::new(position.x, position.y);
-        self.ask(instance, |window| window.set_position(position))
+    fn move_to(&self, instance: &InstanceId, spot: Spot) -> Result<(), HostError> {
+        self.ask(instance, |window| window.set_position(position(spot)))
+    }
+
+    fn monitors(&self) -> Vec<Monitor> {
+        monitors(&self.app)
+            .inspect_err(|error| tracing::warn!(%error, "cannot list the monitors"))
+            .unwrap_or_default()
     }
 
     fn resize(&self, instance: &InstanceId, size: Size) -> Result<(), HostError> {
@@ -121,6 +132,46 @@ impl<R: Runtime> WindowHost for TauriWindowHost<R> {
             show_launcher(&self.app);
         }
     }
+
+    fn quit(&self) {
+        self.app.exit(0);
+    }
+}
+
+fn position(spot: Spot) -> tauri::Position {
+    match spot {
+        Spot::Position(Position { x, y }) => LogicalPosition::new(x, y).into(),
+        Spot::Corner(Corner { x, y, .. }) => PhysicalPosition::new(x, y).into(),
+    }
+}
+
+/// The monitors, with the primary one first.
+fn monitors<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Vec<Monitor>> {
+    let mut monitors = app.available_monitors()?;
+    // The primary one is at the origin.
+    monitors.sort_by_key(|monitor| *monitor.position() != PhysicalPosition::new(0, 0));
+    Ok(monitors.iter().map(monitor).collect())
+}
+
+fn monitor(monitor: &tauri::Monitor) -> Monitor {
+    let area = |at: PhysicalPosition<i32>, size: PhysicalSize<u32>| Area {
+        x: at.x,
+        y: at.y,
+        width: size.width,
+        height: size.height,
+    };
+    let work = monitor.work_area();
+    Monitor {
+        name: monitor.name().cloned(),
+        area: area(*monitor.position(), *monitor.size()),
+        work: area(work.position, work.size),
+        dpi: dpi(monitor.scale_factor()),
+    }
+}
+
+/// The pixels per inch of something scaled by `factor`.
+pub(crate) fn dpi(factor: f64) -> u32 {
+    LogicalSize::new(96, 96).to_physical(factor).width
 }
 
 fn webview_url(spec: &WindowSpec) -> Result<WebviewUrl, HostError> {
@@ -149,13 +200,19 @@ fn build<R: Runtime>(
         .inner_size(width, height)
         .min_inner_size(min_width, min_height)
         .resizable(spec.resizable);
-    if let Some(Position { x, y }) = spec.position {
-        builder = builder.position(x.into(), y.into());
+    match spec.spot {
+        Some(Spot::Position(Position { x, y })) => builder = builder.position(x.into(), y.into()),
+        // The builder takes no physical pixels, so it moves there before anyone sees it.
+        Some(Spot::Corner(_)) => builder = builder.visible(false),
+        None => {}
     }
-    builder
-        .build()
-        .and_then(|window| opened(&window))
-        .map_err(|error| HostError::Failed(error.to_string()))
+    let built = builder.build().and_then(|window| {
+        if let Some(spot @ Spot::Corner(_)) = spec.spot {
+            window.set_position(position(spot))?;
+        }
+        opened(&window)
+    });
+    built.map_err(|error| HostError::Failed(error.to_string()))
 }
 
 /// The preload for the window of `spec`. It runs before the page's own scripts, on every page
@@ -202,7 +259,7 @@ mod tests {
             instance: InstanceId::generate(&SequentialIdGen::new()),
             title: "Blotter".to_owned(),
             content,
-            position: None,
+            spot: None,
             size: Size::DEFAULT,
             resizable: true,
         }

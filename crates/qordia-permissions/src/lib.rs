@@ -1,5 +1,6 @@
 //! Turns manifest permissions into decisions: which IPC commands an app may call, whose windows
-//! it may see and control, and which files of a static bundle a request may read.
+//! it may see and control, whose state it may use, and which files of a static bundle a request may
+//! read.
 //!
 //! Domain crate: pure Rust with no Tauri, no I/O and no async runtime. The runtime applies these
 //! decisions to every call, and the Tauri adapter translates them into capabilities and file
@@ -13,6 +14,7 @@ use std::collections::BTreeSet;
 
 use qordia_core::{AppId, AppKey, Classify, ErrorCode};
 use qordia_manifest::{App, AppSource, Permission};
+use qordia_types::state_event_v1::StateScope;
 
 pub use bundle::{PathRejection, bundle_file};
 pub use command::Command;
@@ -54,6 +56,11 @@ const fn grant(command: Command) -> Grant {
     match command {
         Command::ListApps | Command::LaunchApp => Grant::Listed(Permission::AppsLaunch),
         Command::SignOut => Grant::Listed(Permission::AuthSignOut),
+        Command::SaveWorkspace
+        | Command::RestoreWorkspace
+        | Command::ListWorkspaces
+        | Command::DeleteWorkspace
+        | Command::SetDefaultWorkspace => Grant::Listed(Permission::WorkspacesManage),
         Command::AnswerChoice | Command::GetSession | Command::SignIn | Command::CancelSignIn => {
             Grant::BuiltIn
         }
@@ -62,18 +69,24 @@ const fn grant(command: Command) -> Grant {
         | Command::Fdc3ChooseIntent
         | Command::CloseWindow
         | Command::CurrentWindow
+        | Command::DeleteState
         | Command::FocusWindow
         | Command::GetManifest
+        | Command::GetSavedState
+        | Command::GetState
         | Command::GetToken
         | Command::GetUser
         | Command::ListWindows
         | Command::MoveWindow
         | Command::ResizeWindow
+        | Command::SaveAppState
+        | Command::SetState
         | Command::WatchEvents => Grant::Everyone,
     }
 }
 
-/// Whether `app` may call `command` at all. [`check_window`] decides for which windows.
+/// Whether `app` may call `command` at all. [`check_window`] decides for which windows, and
+/// [`check_state`] for which state.
 ///
 /// # Errors
 ///
@@ -97,6 +110,21 @@ pub fn check_window(app: &App, owner: &AppId) -> Result<(), Denied> {
         return Ok(());
     }
     listed(app, Permission::WindowsManage)
+}
+
+/// Whether `app` may use the state in `scope`: its own always, and what apps share with
+/// `state.shared`.
+///
+/// # Errors
+///
+/// [`Denied`] when it may not.
+pub fn check_state(app: &App, scope: StateScope) -> Result<(), Denied> {
+    match scope {
+        StateScope::App => Ok(()),
+        StateScope::User | StateScope::Team | StateScope::Machine => {
+            listed(app, Permission::StateShared)
+        }
+    }
 }
 
 fn listed(app: &App, permission: Permission) -> Result<(), Denied> {

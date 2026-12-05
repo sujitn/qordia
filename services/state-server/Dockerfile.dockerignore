@@ -1,0 +1,6 @@
+*
+!Cargo.*
+!apps/shell/src-tauri
+!crates
+!services
+**/target

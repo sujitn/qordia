@@ -1,5 +1,4 @@
-//! Where windows are and how large, in logical pixels. Monitor clamping arrives with layouts
-//! in M5.
+//! Where windows are and how large.
 
 use qordia_types::windows_v1 as wire;
 
@@ -33,6 +32,53 @@ impl From<Position> for wire::Position {
             y: position.y.into(),
         }
     }
+}
+
+/// Where the top left corner of a window is on the desktop, in physical pixels, so it is exact on
+/// monitors that scale differently.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Corner {
+    /// Pixels from the left.
+    pub x: i32,
+    /// Pixels from the top.
+    pub y: i32,
+    /// The pixels per inch of the window, as the system scales it: 96 for no scaling.
+    pub dpi: u32,
+}
+
+impl Corner {
+    /// Where it is for apps.
+    #[must_use]
+    pub fn position(self) -> Position {
+        let axis = |pixels: i32| physical(logical(pixels.into(), self.dpi), DPI);
+        Position {
+            x: axis(self.x),
+            y: axis(self.y),
+        }
+    }
+}
+
+/// The pixels per inch where a logical pixel is a physical one.
+const DPI: u32 = 96;
+
+/// `pixels` physical ones as logical ones.
+pub(crate) fn logical(pixels: i64, dpi: u32) -> i64 {
+    scaled(pixels, DPI, dpi)
+}
+
+/// `pixels` logical ones as physical ones, or as many as there can be.
+pub(crate) fn physical(pixels: i64, dpi: u32) -> i32 {
+    let pixels = scaled(pixels, dpi, DPI);
+    i32::try_from(pixels).unwrap_or(if pixels < 0 { i32::MIN } else { i32::MAX })
+}
+
+/// `pixels * by / over`, rounded.
+fn scaled(pixels: i64, by: u32, over: u32) -> i64 {
+    let over = i64::from(over.max(1));
+    pixels
+        .saturating_mul(by.into())
+        .saturating_add(over / 2)
+        .div_euclid(over)
 }
 
 /// A window size in logical pixels, between [`Size::MIN`] and [`Size::MAX`] on each axis.

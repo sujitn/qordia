@@ -15,6 +15,7 @@ mod load;
 mod runtime;
 #[cfg(not(target_arch = "wasm32"))]
 mod startup;
+mod state;
 
 pub use error::{RuntimeError, to_platform_error};
 pub use events::{Event, EventSink};
@@ -25,3 +26,4 @@ pub use load::{
 pub use runtime::{Answer, AppSummary, Caller, IntentChoice, Ports, Reply, Runtime, TICK};
 #[cfg(not(target_arch = "wasm32"))]
 pub use startup::{ManifestSource, StartupError, manifest_source, sign_in_link};
+pub use state::{StateService, StateSync};

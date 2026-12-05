@@ -1,0 +1,31 @@
+# The state service and its database: docs/state-service.md.
+name: qordia-state
+
+services:
+  state:
+    build:
+      context: ../..
+      dockerfile: services/state-server/Dockerfile
+    init: true
+    restart: unless-stopped
+    ports: ['127.0.0.1:8787:8787']
+    environment:
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:?}@database/postgres
+      QORDIA_ISSUER: ${QORDIA_ISSUER:?}
+      QORDIA_AUDIENCE: ${QORDIA_AUDIENCE:?}
+    depends_on:
+      database: { condition: service_healthy }
+
+  database:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes: ['documents:/var/lib/postgresql']
+    healthcheck:
+      test: pg_isready -U postgres -h 127.0.0.1
+      interval: 2s
+      retries: 30
+
+volumes:
+  documents:

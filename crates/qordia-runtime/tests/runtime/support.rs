@@ -5,10 +5,12 @@ use std::cell::Cell;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::pin;
+use std::sync::mpsc::{Receiver, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
+use std::time::Duration;
 
-use qordia_auth::fakes::{FakeBrowser, FakeEntropy, FakeIdp, FakePresence, MemorySecrets};
+use qordia_auth::fakes::{FakeBrowser, FakeEntropy, FakeIdp, FakePresence, MemorySecrets, reports};
 use qordia_core::fakes::{FakeClock, SequentialIdGen};
 use qordia_core::{AppId, InstanceId, Timestamp, lock};
 use qordia_fdc3::fakes::RecordingTransport;
@@ -16,11 +18,12 @@ use qordia_manifest::Manifest;
 use qordia_permissions::Command;
 use qordia_runtime::{
     Caller, Event, EventSink, Fetch, FetchError, Fetched, ManifestSource, Ports, Runtime,
-    load_manifest,
+    StateService, StateSync, load_manifest,
 };
 use qordia_types::{ErrorCode, PlatformError};
-use qordia_windows::fakes::FakeWindowHost;
-use qordia_windows::{HostEvent, Position, Size, WindowState};
+use qordia_windows::fakes::{FakeWindowHost, Request};
+use qordia_windows::{Corner, HostEvent, Size, WindowState};
+use qordia_workspace::fakes::MemoryStore;
 use serde_json::{Value, json};
 use url::Url;
 
@@ -77,9 +80,16 @@ impl EventSink for Recorder {
     }
 }
 
+/// Where users sign in.
+pub(crate) const ISSUER: &str = "https://login.acme.example";
+
 /// Where the fake host opens every window.
 pub(crate) const STATE: WindowState = WindowState {
-    position: Position { x: 100, y: 80 },
+    corner: Corner {
+        x: 100,
+        y: 80,
+        dpi: 96,
+    },
     size: Size::DEFAULT,
     focused: true,
 };
@@ -116,10 +126,41 @@ pub(crate) struct Desk {
     pub(crate) secrets: Arc<MemorySecrets>,
     pub(crate) presence: Arc<FakePresence>,
     pub(crate) entropy: Arc<FakeEntropy>,
+    /// Who signs in.
+    pub(crate) user: Cell<&'static str>,
+    /// What is on the computer, for a desk that starts later.
+    pub(crate) store: Arc<MemoryStore>,
+    /// Hears when a sync is due.
+    pub(crate) due: Receiver<()>,
     posted: Cell<u32>,
 }
 
 impl Desk {
+    /// A new run of this desk.
+    pub(crate) fn again(&self) -> Self {
+        let next = desk_on(self.store.clone());
+        next.runtime.start();
+        next
+    }
+
+    /// Does what the runtime asked of the host until it asks for no more, and returns that.
+    pub(crate) fn serve(&self) -> Vec<Request> {
+        let mut served = Vec::new();
+        while let requests @ [_, ..] = &self.host.take()[..] {
+            for event in requests.iter().filter_map(Request::report) {
+                self.runtime.on_host_event(&event).unwrap();
+            }
+            served.extend_from_slice(requests);
+        }
+        served
+    }
+
+    /// Lets `time` pass.
+    pub(crate) fn wait(&self, time: Duration) {
+        self.clock.advance(time);
+        self.runtime.tick();
+    }
+
     /// Reports the window of `instance` open, as the host would.
     pub(crate) fn opened(&self, instance: &InstanceId) {
         let instance = instance.clone();
@@ -190,23 +231,45 @@ impl Desk {
 }
 
 pub(crate) fn desk() -> Desk {
-    desk_for(now(load_manifest(&fixture("qordia.json"), &no_fetch())).unwrap())
+    desk_on(Arc::default())
+}
+
+/// The desk, with what `store` has.
+fn desk_on(store: Arc<MemoryStore>) -> Desk {
+    let manifest = now(load_manifest(&fixture("qordia.json"), &no_fetch()));
+    desk_for(manifest.unwrap(), store)
 }
 
 /// The same desk, where users sign in and the chart may use the scope `trades`.
 pub(crate) fn desk_with_sign_in() -> Desk {
+    desk_for(manifest_with_sign_in(), Arc::default())
+}
+
+/// The manifest of [`desk_with_sign_in`], which names a state service too.
+pub(crate) fn manifest_with_sign_in() -> Manifest {
     let text = std::fs::read(fixture_path("qordia.json")).unwrap();
     let mut manifest: Value = serde_json::from_slice(&text).unwrap();
     manifest["auth"] = json!({
-        "issuer": "https://login.acme.example", "clientId": "desk", "scopes": ["trades"],
+        "issuer": ISSUER, "clientId": "desk", "scopes": ["trades", "documents"],
         "session": { "idleMinutes": 15 },
     });
     manifest["apps"][1]["auth"] = json!({ "scopes": ["openid", "trades"] });
+    manifest["state"]["remote"] = json!({
+        "url": "https://state.acme.example", "scopes": ["documents"],
+    });
     let location = Url::from_file_path(fixture_path("qordia.json")).unwrap();
-    desk_for(qordia_manifest::parse(manifest.to_string().as_bytes(), &location).unwrap())
+    qordia_manifest::parse(manifest.to_string().as_bytes(), &location).unwrap()
 }
 
-fn desk_for(manifest: Manifest) -> Desk {
+pub(crate) fn desk_for(manifest: Manifest, store: Arc<MemoryStore>) -> Desk {
+    desk_with(manifest, store, None)
+}
+
+pub(crate) fn desk_with(
+    manifest: Manifest,
+    store: Arc<MemoryStore>,
+    service: Option<Arc<dyn StateService>>,
+) -> Desk {
     let (host, events) = (
         Arc::new(FakeWindowHost::new()),
         Arc::new(Recorder::default()),
@@ -218,6 +281,7 @@ fn desk_for(manifest: Manifest) -> Desk {
         Arc::new(FakeBrowser::default()),
     );
     let secrets = Arc::new(MemorySecrets::default());
+    let (due, dues) = sync_channel(1);
     let (presence, entropy) = (
         Arc::new(FakePresence::default()),
         Arc::new(FakeEntropy::default()),
@@ -233,6 +297,8 @@ fn desk_for(manifest: Manifest) -> Desk {
         secrets: secrets.clone(),
         presence: presence.clone(),
         entropy: entropy.clone(),
+        state: store.clone(),
+        sync: service.map(|service| StateSync { service, due }),
     };
     Desk {
         runtime: Runtime::new(manifest, ports),
@@ -245,8 +311,49 @@ fn desk_for(manifest: Manifest) -> Desk {
         secrets,
         presence,
         entropy,
+        user: Cell::new("alice"),
+        store,
+        due: dues,
         posted: Cell::new(0),
     }
+}
+
+/// The launcher's page calls `command`.
+pub(crate) fn launcher(desk: &Desk, command: Command) -> Answered {
+    desk.call_as(&Caller::Launcher, command, &json!({}))
+}
+
+/// The provider and the browser do once what they were asked.
+pub(crate) fn respond(desk: &Desk) {
+    let auth = desk.runtime.manifest().auth().unwrap();
+    let now = desk.clock.advance(Duration::ZERO);
+    for report in reports(auth, desk.user.get(), &desk.idp, &desk.browser, now) {
+        desk.runtime.on_auth_report(report);
+    }
+}
+
+/// Signs the user in, and returns the answer the launcher got.
+pub(crate) fn sign_in(desk: &Desk) -> Answered {
+    let answer = launcher(desk, Command::SignIn);
+    // The sign-in page's address, the page itself, and the code.
+    for _ in 0..3 {
+        respond(desk);
+    }
+    answer
+}
+
+/// A desk where alice has signed in, with her start workspace open.
+pub(crate) fn signed_in() -> Desk {
+    let desk = desk_with_sign_in();
+    desk.runtime.start();
+    sign_in(&desk);
+    for request in desk.host.take() {
+        if let Request::Open(spec) = request {
+            desk.opened(&spec.instance);
+        }
+    }
+    desk.events.take();
+    desk
 }
 
 pub(crate) fn app(id: &str) -> AppId {

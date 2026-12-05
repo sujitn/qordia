@@ -3,7 +3,8 @@
 use qordia_core::{AppId, AppKey, InstanceId};
 use url::Url;
 
-use crate::geometry::{Position, Size};
+use crate::geometry::{Corner, Position, Size};
+use crate::monitor::Monitor;
 
 /// The `WindowHost` port: creates, places and closes native windows. `qordia-adapter-tauri`
 /// implements it, and `fakes::FakeWindowHost` records requests for tests.
@@ -29,13 +30,13 @@ pub trait WindowHost: Send + Sync {
     /// [`HostError`] when the host has no such window or cannot take the request.
     fn close(&self, instance: &InstanceId) -> Result<(), HostError>;
 
-    /// Requests that the window of `instance` move its top left corner to `position`. The host
+    /// Requests that the window of `instance` move its top left corner to `spot`. The host
     /// reports [`HostEvent::Moved`] once it has.
     ///
     /// # Errors
     ///
     /// As [`Self::close`].
-    fn move_to(&self, instance: &InstanceId, position: Position) -> Result<(), HostError>;
+    fn move_to(&self, instance: &InstanceId, spot: Spot) -> Result<(), HostError>;
 
     /// Requests that the content of the window of `instance` become `size`. The host reports
     /// [`HostEvent::Resized`] once it has.
@@ -53,11 +54,26 @@ pub trait WindowHost: Send + Sync {
     /// As [`Self::close`].
     fn focus(&self, instance: &InstanceId) -> Result<(), HostError>;
 
+    /// The monitors, with the primary one first. Empty when they are not known.
+    fn monitors(&self) -> Vec<Monitor>;
+
     /// Shows or hides every app window, those that open from now on too.
     fn show_apps(&self, shown: bool);
 
     /// Shows the launcher, with the session as it is now, or closes it.
     fn show_launcher(&self, shown: bool);
+
+    /// Ends the desk.
+    fn quit(&self);
+}
+
+/// Where a window goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Spot {
+    /// Where an app says.
+    Position(Position),
+    /// Where it was before, exactly.
+    Corner(Corner),
 }
 
 /// What the host reports about a window it was asked for.
@@ -82,7 +98,7 @@ pub enum HostEvent {
         /// Its instance.
         instance: InstanceId,
         /// Where its top left corner is now.
-        position: Position,
+        corner: Corner,
     },
     /// The window changed size.
     Resized {
@@ -121,7 +137,7 @@ impl HostEvent {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WindowState {
     /// Its top left corner.
-    pub position: Position,
+    pub corner: Corner,
     /// The size of its content.
     pub size: Size,
     /// Whether it has the keyboard.
@@ -142,7 +158,7 @@ pub struct WindowSpec {
     /// What the window shows.
     pub content: Content,
     /// Where its top left corner goes, or `None` to leave it to the window system.
-    pub position: Option<Position>,
+    pub spot: Option<Spot>,
     /// Initial size.
     pub size: Size,
     /// Whether the user can resize the window.

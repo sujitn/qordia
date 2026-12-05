@@ -21,7 +21,7 @@ fn done(json: Result<String, String>) -> Value {
 /// Posts `message` as the page of `instance`.
 fn post(desk: &Desk, instance: &str, message: &str) -> Value {
     let args = json!({ "message": message }).to_string();
-    done(desk.call(instance, "fdc3_post", &args, 0))
+    done(desk.call(0, instance, "fdc3_post", &args, 0))
 }
 
 /// A desk with one blotter open and connected, and its instance id.
@@ -46,7 +46,7 @@ fn a_connected_instance_is_answered() {
     let icon = &info["message"]["payload"]["implementationMetadata"]["appMetadata"]["icons"];
     assert_eq!(icon[0]["src"], "https://desk.example/icons/blotter.png");
     let stranger = post(&desk, "stranger", &request);
-    assert_eq!(stranger["answer"]["Err"]["code"], "not_found");
+    assert_eq!(stranger["answers"][0][1]["Err"]["code"], "not_found");
 }
 
 #[test]
@@ -67,14 +67,14 @@ fn a_call_does_at_once_what_a_desktop_would() {
     desk.connect(&second, 0).unwrap();
     // The answer to a call, and each event it led to with its window.
     let call = |command, args: &Value| {
-        let mut out = done(desk.call(&first, command, &args.to_string(), 0));
+        let mut out = done(desk.call(0, &first, command, &args.to_string(), 0));
         let events = out["events"].as_array().unwrap().iter().map(|happened| {
             assert_eq!(happened["to"], json!([first, second]));
             let event = &happened["event"];
             json!([event["window"]["instanceId"], event["type"]])
         });
         let events: Vec<Value> = events.collect();
-        (out["answer"].take(), json!(events))
+        (out["answers"][0][1].take(), json!(events))
     };
     let asked = json!({ "Ok": null });
     let id = json!({ "instanceId": first });
@@ -92,7 +92,7 @@ fn a_call_does_at_once_what_a_desktop_would() {
     assert_eq!(current["Ok"]["size"], larger["size"]);
     let (refused, _) = call("launch_app", &json!({ "appId": "blotter" }));
     assert_eq!(refused["Err"]["code"], "permission_denied");
-    let closed = done(desk.call(&first, "close_window", "{}", 0));
+    let closed = done(desk.call(0, &first, "close_window", "{}", 0));
     assert_eq!(closed["events"][0]["event"]["type"], "app.closed");
 }
 
@@ -110,9 +110,13 @@ fn a_user_has_signed_in_to_a_desk_that_needs_one() {
     let now = 1_796_211_045_000;
     let desk = Desk::new(&manifest.to_string(), now).unwrap();
     let blotter = desk.open("blotter").unwrap();
-    let call = |command, args| done(desk.call(&blotter, command, args, now))["answer"].take();
+    let call =
+        |command, args| done(desk.call(0, &blotter, command, args, now))["answers"][0][1].take();
     let token = call("get_token", r#"{ "scopes": ["trades"] }"#);
-    assert_eq!(token["Ok"], "access-token offline_access openid trades");
+    assert_eq!(
+        token["Ok"],
+        "alice's token for offline_access openid trades"
+    );
     assert_eq!(call("get_user", "{}")["Ok"]["id"], "alice");
     assert_eq!(
         call("list_windows", "{}")["Ok"].as_array().unwrap().len(),
@@ -131,10 +135,10 @@ fn mistakes_are_reported_as_text() {
     );
     assert!(desk.open("").is_err());
     assert!(desk.connect("", 0).is_err());
-    let malformed = &post(&desk, &blotter, "{}")["answer"]["Err"]["message"];
+    let malformed = &post(&desk, &blotter, "{}")["answers"][0][1]["Err"]["message"];
     let malformed = malformed.as_str().unwrap();
     assert!(malformed.starts_with("malformed message"), "{malformed}");
-    assert!(desk.call(&blotter, "format_disk", "{}", 0).is_err());
-    assert!(desk.call(&blotter, "list_windows", "{", 0).is_err());
-    assert!(desk.call("", "list_windows", "{}", 0).is_err());
+    assert!(desk.call(0, &blotter, "format_disk", "{}", 0).is_err());
+    assert!(desk.call(0, &blotter, "list_windows", "{", 0).is_err());
+    assert!(desk.call(0, "", "list_windows", "{}", 0).is_err());
 }

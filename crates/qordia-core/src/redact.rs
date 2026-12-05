@@ -1,9 +1,27 @@
 //! Keeps secrets out of logs.
 
+use std::io::{self, Write};
+
 const REDACTED: &str = "[redacted]";
 
 /// The longest word left in: a UUID, such as an instance id.
 const LONGEST: usize = 36;
+
+/// Writes lines of a log to `W` without the secrets in them.
+pub struct Clean<W>(pub W);
+
+impl<W: Write> Write for Clean<W> {
+    /// `line` must be a whole one, so no secret is split.
+    fn write(&mut self, line: &[u8]) -> io::Result<usize> {
+        let clean = redact(&String::from_utf8_lossy(line));
+        self.0.write_all(clean.as_bytes())?;
+        Ok(line.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.0.flush()
+    }
+}
 
 /// `text` without the words that look like tokens, being longer than a UUID, and without the
 /// values of `code=` and of anything whose name ends in `token`.
@@ -59,6 +77,14 @@ mod tests {
     use proptest::prelude::*;
 
     const INSTANCE: &str = "6f1c2b1e-8f43-4c1b-9d55-0a1b2c3d4e5f";
+
+    #[test]
+    fn a_log_has_no_secrets() {
+        let mut log = Clean(Vec::new());
+        log.write_all(b"code=one&state=s").unwrap();
+        log.flush().unwrap();
+        assert_eq!(log.0, b"code=[redacted]&state=s");
+    }
 
     #[test]
     fn ordinary_lines_stay_whole() {

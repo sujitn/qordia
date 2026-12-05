@@ -3,27 +3,37 @@
 mod calls;
 mod choices;
 mod fdc3;
+mod layouts;
+mod monitors;
+mod saving;
 mod session;
+mod state;
+mod sync;
 mod windows;
 
+use std::collections::BTreeMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use core::time::Duration;
 use qordia_auth::{Broker, Browser, Entropy, IdpClient, Presence, SecretStore};
-use qordia_core::{AppId, Clock, IdGen, InstanceId, Timestamp, lock};
+use qordia_core::{AppId, Clock, IdGen, InstanceId, lock};
 use qordia_fdc3::{Agent, Directory, Transport};
 use qordia_manifest::{App, Manifest};
 use qordia_permissions::Access;
-use qordia_types::session_v1::SessionState;
 use qordia_windows::{WindowError, WindowHost, WindowRegistry};
+use qordia_workspace::{Documents, StateStore};
 
 pub use calls::{Answer, AppSummary, Caller, Reply};
 pub use choices::IntentChoice;
 
 use crate::error::RuntimeError;
 use crate::events::EventSink;
-use windows::{Placement, Waiting};
+use crate::state::StateSync;
+use layouts::Layout;
+use monitors::Monitors;
+use session::Session;
+use windows::{Owned, Start, Waiting};
 
 /// How often the host lets time pass, with [`Runtime::tick`]. A wait times out at most this
 /// long after its deadline.
@@ -51,6 +61,10 @@ pub struct Ports {
     pub presence: Arc<dyn Presence>,
     /// Randomness for sign-ins.
     pub entropy: Arc<dyn Entropy>,
+    /// Keeps layouts and state on this computer.
+    pub state: Arc<dyn StateStore>,
+    /// Keeps them for the user's other computers, if the manifest names a state service.
+    pub sync: Option<StateSync>,
 }
 
 /// One running desk: its manifest, its windows, its FDC3 desktop agent and the ports it works
@@ -62,12 +76,20 @@ pub struct Runtime {
     waiting: Mutex<Vec<Waiting>>,
     /// Drives the user's session, if the manifest has `auth`.
     broker: Option<Mutex<Broker<Reply>>>,
-    /// The state of the session, and since when. Held only to read or write it.
-    session: Mutex<(SessionState, Timestamp)>,
-    /// The instances told to close when their session was over. Held only to read or write it.
-    leaving: Mutex<Vec<InstanceId>>,
+    /// Held only to read or write it.
+    session: Mutex<Session>,
+    /// What belongs to each app window. Held only to read or write it.
+    owned: Mutex<BTreeMap<InstanceId, Owned>>,
+    /// The desk's layout. The registry may be taken while it is held, but no port is called.
+    layout: Mutex<Layout>,
+    /// Held only to read or write it.
+    monitors: Mutex<Monitors>,
+    /// Held while apps hear what a state key has become.
+    telling: Mutex<()>,
     /// Whether the secret store still has a session that is over. Changes with the broker held.
     uncleared: AtomicBool,
+    /// Layouts and state.
+    documents: Documents,
     ports: Ports,
 }
 
@@ -79,16 +101,24 @@ impl Runtime {
         let broker = manifest
             .auth()
             .map(|auth| Broker::new(manifest.desk_id(), auth));
-        let state = broker.as_ref().map_or(SessionState::Active, Broker::state);
+        let documents = Documents {
+            store: Arc::clone(&ports.state),
+            by: InstanceId::generate(&*ports.ids).to_string().into(),
+            edited: ports.sync.as_ref().map(|sync| sync.due.clone()),
+        };
         Self {
             manifest,
             registry: Mutex::new(WindowRegistry::new()),
             agent: Mutex::new(agent),
             waiting: Mutex::new(Vec::new()),
+            session: Mutex::new(Session::new(broker.as_ref())),
             broker: broker.map(Mutex::new),
-            session: Mutex::new((state, Timestamp::EPOCH)),
-            leaving: Mutex::new(Vec::new()),
+            owned: Mutex::new(BTreeMap::new()),
+            layout: Mutex::new(Layout::default()),
+            monitors: Mutex::new(Monitors::default()),
+            telling: Mutex::new(()),
             uncleared: AtomicBool::new(false),
+            documents,
             ports,
         }
     }
@@ -117,11 +147,13 @@ impl Runtime {
     /// nobody is signed in, [`RuntimeError::Window`] at a window cap, and [`RuntimeError::Host`]
     /// when the host refuses the request.
     pub fn launch_app(&self, app: &AppId) -> Result<InstanceId, RuntimeError> {
-        self.launch(app, Placement::default())
+        self.launch(app, Start::default())
     }
 
     /// Lets time pass, which fails what has waited too long. The host calls it every [`TICK`].
     pub fn tick(&self) {
+        self.layout_tick();
+        self.check_monitors();
         self.session_tick();
         self.fdc3_tick();
         self.expire_waiting();

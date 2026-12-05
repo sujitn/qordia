@@ -1,14 +1,11 @@
-import type { App, Connection } from '@qordia/protocol';
+import type { Connection } from '@qordia/protocol';
 
+import { type ThisApp, createApp } from './app';
 import { type Auth, createAuth } from './auth';
 import type { Events } from './events';
+import { type State, createState } from './state';
 import { type Windows, createWindows } from './windows';
-
-/** The app this page belongs to. */
-export interface ThisApp {
-  /** The app's entry in the desk's manifest. */
-  getManifest(): Promise<App>;
-}
+import { type Workspaces, createWorkspaces } from './workspaces';
 
 /** What Qordia adds to FDC3. Every call rejects with a `QordiaError`. */
 export interface Platform {
@@ -16,6 +13,8 @@ export interface Platform {
   events: Events;
   app: ThisApp;
   auth: Auth;
+  state: State;
+  workspaces: Workspaces;
 }
 
 /** The platform over `connection`, for tests. Apps use their page's, which this package exports. */
@@ -30,7 +29,9 @@ export function createPlatform(connection: Connection): Platform {
           }
         }),
     },
-    app: { getManifest: () => connection.invoke('get_manifest') },
+    app: createApp(connection),
     auth: createAuth(connection),
+    state: createState(connection),
+    workspaces: createWorkspaces(connection),
   };
 }

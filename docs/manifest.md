@@ -45,7 +45,8 @@ A URL must be https, or http on `localhost`, `127.0.0.1` or `[::1]` for local de
 | `apps` | yes | The desk's apps, as FDC3 App Directory v2 records (below). |
 | `workspaces` | no | Named sets of apps to open together: `{ "id", "title", "apps": [{ "appId" }] }`. |
 | `auth` | no | How users sign in ([below](#sign-in)). Without it, nobody does. |
-| `modules`, `state` | no | Platform modules and the central state service. Accepted and checked now; they take effect in later releases. |
+| `state` | no | How layouts and app state are kept ([below](#layouts-and-state)). |
+| `modules` | no | Platform modules. Accepted and checked now; they take effect in a later release. |
 
 ### Apps
 
@@ -81,6 +82,8 @@ Qordia adds three fields:
   its own origin only. It gets nothing else:
   - `apps.launch`: open windows of the desk's apps.
   - `windows.manage`: see, control and hear from the windows of every app.
+  - `state.shared`: read and change the state that apps share.
+  - `workspaces.manage`: save, restore, list and delete the user's workspaces.
   - `auth.signOut`: sign the user out of the desk.
 - `auth.scopes`: the OAuth scopes the app may get access tokens for. `openid`, `profile` and `email`
   also let it know the user's id, name and email address.
@@ -121,6 +124,27 @@ desk's registration, as an optional claim of the ID token.
 `pnpm --filter @qordia/shell dev:sign-in` runs a desk against a test provider. To try your own,
 copy `examples/sign-in-desk.json` to `examples/tenant.local.json`, which git ignores, put your issuer
 and client id in it, and run `dev:tenant`. [Sign-in and tokens](security/auth.md) has the details.
+
+### Layouts and state
+
+Every desk keeps its layouts and its apps' state on the user's computer. The `state` section changes
+how, and can add a [state service](state-service.md), which brings them to the user's other
+computers:
+
+```json
+"state": {
+  "remote": { "url": "https://state.acme.example", "scopes": ["api://qordia-state/documents"] },
+  "defaults": { "workspace": "Morning" }
+}
+```
+
+| Field | What it is |
+|---|---|
+| `local.autosaveSeconds` | How often the open windows are saved for the next start: 5 or more, and 30 by default. |
+| `remote.url` | The state service: https, or http on localhost. |
+| `remote.scopes` | The scopes of an access token for the service. They must be in `auth.scopes`, and no app may have them. |
+| `remote.live` | Whether changes made elsewhere arrive at once. `true` by default. |
+| `defaults.workspace` | The team's saved workspace, for users who have no last session and no default of their own. |
 
 ### Where an app loads from
 

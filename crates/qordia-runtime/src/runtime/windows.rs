@@ -9,7 +9,9 @@ use qordia_core::{AppId, InstanceId, Limit, Timestamp, lock};
 use qordia_manifest::{App, AppSource};
 use qordia_permissions::check_window;
 use qordia_types::windows_v1::{WindowEvent, WindowEventType, WindowInfo};
-use qordia_windows::{Change, Content, HostEvent, Position, Size, Window, WindowError, WindowSpec};
+use qordia_windows::{Change, Content, HostEvent, Size, Spot, Window, WindowError, WindowSpec};
+use qordia_workspace::UserKey;
+use serde_json::Value;
 
 use super::Runtime;
 use super::calls::{Answer, Reply};
@@ -19,11 +21,21 @@ use crate::events::Event;
 /// How long a call waits for a window to open.
 const OPEN_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Where a new window goes. What is missing comes from the window system and the manifest.
-#[derive(Clone, Copy, Debug, Default)]
-pub(super) struct Placement {
-    pub(super) position: Option<Position>,
+/// What a new window starts with. What is missing comes from the window system and the manifest.
+#[derive(Debug, Default)]
+pub(super) struct Start {
+    pub(super) spot: Option<Spot>,
     pub(super) size: Option<Size>,
+    /// What its app kept when it was saved.
+    pub(super) state: Option<Value>,
+}
+
+/// What belongs to an app window.
+pub(super) struct Owned {
+    /// Whose session it opened in.
+    pub(super) user: UserKey,
+    /// What its app keeps for when it is restored.
+    pub(super) state: Option<Value>,
 }
 
 /// A call to describe a window that is still opening.
@@ -35,23 +47,20 @@ pub(super) struct Waiting {
 
 impl Runtime {
     /// Reserves an instance of `app` and asks the host for its window.
-    pub(super) fn launch(
-        &self,
-        app: &AppId,
-        placement: Placement,
-    ) -> Result<InstanceId, RuntimeError> {
+    pub(super) fn launch(&self, app: &AppId, start: Start) -> Result<InstanceId, RuntimeError> {
         let app = self.app(app)?;
         let instance = self.registry().reserve(&app.id, &*self.ports.ids)?;
-        self.open_window(app, &instance, placement)?;
+        self.open_window(app, &instance, start)?;
         Ok(instance)
     }
 
-    /// Asks the host for the window of `instance`, reserved for `app`, unless the desk is locked.
+    /// Asks the host for the window of `instance`, reserved for `app`, unless the desk is locked or a
+    /// layout waits.
     pub(super) fn open_window(
         &self,
         app: &App,
         instance: &InstanceId,
-        placement: Placement,
+        start: Start,
     ) -> Result<(), RuntimeError> {
         let spec = WindowSpec {
             app: app.id.clone(),
@@ -59,14 +68,21 @@ impl Runtime {
             key: app.key.clone(),
             title: app.title.clone(),
             content: content(&app.source),
-            position: placement.position,
-            size: placement.size.unwrap_or(app.size),
+            spot: start.spot,
+            size: start.size.unwrap_or(app.size),
             resizable: app.resizable,
         };
-        let asked = self.check_active();
-        let asked = asked.and_then(|()| Ok(self.ports.host.open(spec)?));
+        let asked = self.user().and_then(|user| {
+            if self.is_layout_due() {
+                return Err(RuntimeError::Unsettled);
+            }
+            let state = start.state;
+            lock(&self.owned).insert(instance.clone(), Owned { user, state });
+            Ok(self.ports.host.open(spec)?)
+        });
         if asked.is_err() {
             // A refused request gets no report from the host, so free the slot here.
+            lock(&self.owned).remove(instance);
             self.registry().release(instance)?;
         }
         asked
@@ -84,7 +100,7 @@ impl Runtime {
             instance_id: window.instance.to_string(),
             app_id: window.app.to_string(),
             title: self.app(&window.app)?.title.clone(),
-            position: window.state.position.into(),
+            position: window.state.corner.position().into(),
             size: window.state.size.into(),
             focused: window.state.focused,
         })
@@ -150,17 +166,17 @@ impl Runtime {
         match change {
             Change::Event(what, window) => {
                 if what == WindowEventType::AppClosed {
-                    self.fdc3_gone(&window.instance);
+                    self.gone(&window.instance);
                 }
                 self.publish(what, &window)?;
                 if what == WindowEventType::AppLaunched {
                     let opened = window.instance.clone();
-                    self.close_if_leaving(&opened);
+                    self.close_if_over(&opened);
                     self.resume(|call| call.instance == opened, &Ok(window));
                 }
             }
             Change::Failed(instance) => {
-                self.fdc3_gone(&instance);
+                self.gone(&instance);
                 let error = match event {
                     HostEvent::OpenFailed { reason, .. } => reason.clone().into(),
                     _ => RuntimeError::NeverOpened,
@@ -169,7 +185,14 @@ impl Runtime {
             }
             Change::Ignored => {}
         }
+        self.open_next();
         Ok(())
+    }
+
+    /// The window of `instance` has closed, or never opened.
+    fn gone(&self, instance: &InstanceId) {
+        lock(&self.owned).remove(instance);
+        self.fdc3_gone(instance);
     }
 
     /// Tells every instance whose app may control `window` what happened to it.
@@ -178,18 +201,30 @@ impl Runtime {
             type_: what,
             window: self.info(window)?,
         });
-        let apps = self.manifest.apps().iter();
-        let hearing = apps.filter(|app| check_window(app, &window.app).is_ok());
-        let hearing: BTreeSet<&AppId> = hearing.map(|app| &app.id).collect();
-        let audience: Vec<InstanceId> = {
-            let registry = self.registry();
-            let instances = registry
-                .instances()
-                .filter(|(_, app)| hearing.contains(app));
-            instances.map(|(instance, _)| instance.clone()).collect()
-        };
+        let audience = self.instances_of(|app| check_window(app, &window.app).is_ok());
         self.ports.events.publish(&event, &audience);
         Ok(())
+    }
+
+    /// Every instance of the apps that `picks` accepts.
+    pub(super) fn instances_of(&self, picks: impl Fn(&App) -> bool) -> Vec<InstanceId> {
+        let apps = self.manifest.apps().iter().filter(|app| picks(app));
+        let picked: BTreeSet<&AppId> = apps.map(|app| &app.id).collect();
+        let registry = self.registry();
+        let instances = registry.instances().filter(|(_, app)| picked.contains(app));
+        instances.map(|(instance, _)| instance.clone()).collect()
+    }
+
+    /// Every instance of `user`'s, of the apps that `picks` accepts.
+    pub(super) fn windows_of(
+        &self,
+        user: &UserKey,
+        picks: impl Fn(&App) -> bool,
+    ) -> Vec<InstanceId> {
+        let mut instances = self.instances_of(picks);
+        let owned = lock(&self.owned);
+        instances.retain(|instance| owned.get(instance).is_some_and(|o| o.user == *user));
+        instances
     }
 
     /// The calls waiting for a window to open. The registry may be read while they are held,

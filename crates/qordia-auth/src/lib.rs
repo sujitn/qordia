@@ -21,14 +21,14 @@ mod tokens;
 
 pub use attempt::{Attempt, Secrets, desk_of};
 pub use broker::{Action, Broker, Input};
-pub use claims::Claims;
+pub use claims::{Bearer, Claims};
 pub use error::AuthError;
 pub use ports::{
     Browser, BrowserError, Entropy, ExchangeId, IdpAnswer, IdpClient, IdpError, IdpRequest,
-    NoEntropy, Presence, Report, SecretStore, StoreError,
+    NoEntropy, Presence, Report, SecretStore, StoreError, TokenError,
 };
 pub use provider::Provider;
-pub use scopes::{AppScopes, check_scopes};
+pub use scopes::{AppScopes, check_scopes, state_scopes};
 pub use secrecy::{ExposeSecret, SecretString};
 pub use secret::{AccessToken, RefreshToken};
 pub use session::{Active, Exchange, Live, Locked, Refreshing, Session, SignedOut, SigningIn, Why};

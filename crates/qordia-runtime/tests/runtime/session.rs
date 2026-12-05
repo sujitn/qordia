@@ -3,52 +3,12 @@
 use core::time::Duration;
 
 use qordia_auth::SecretStore;
-use qordia_auth::fakes::reports;
 use qordia_permissions::Command;
-use qordia_runtime::Caller;
 use qordia_types::ErrorCode;
 use qordia_windows::fakes::Request;
 use serde_json::{Value, json};
 
-use crate::support::{Answered, Desk, app, desk, desk_with_sign_in};
-
-/// The launcher's page calls `command`.
-fn launcher(desk: &Desk, command: Command) -> Answered {
-    desk.call_as(&Caller::Launcher, command, &json!({}))
-}
-
-/// The provider and the browser do once what they were asked.
-fn respond(desk: &Desk) {
-    let auth = desk.runtime.manifest().auth().unwrap();
-    let now = desk.clock.advance(Duration::ZERO);
-    for report in reports(auth, &desk.idp, &desk.browser, now) {
-        desk.runtime.on_auth_report(report);
-    }
-}
-
-/// Signs alice in, and returns the answer the launcher got.
-fn sign_in(desk: &Desk) -> Answered {
-    let answer = launcher(desk, Command::SignIn);
-    // The sign-in page's address, the page itself, and the code.
-    for _ in 0..3 {
-        respond(desk);
-    }
-    answer
-}
-
-/// A desk where alice has signed in, with her start workspace open.
-fn signed_in() -> Desk {
-    let desk = desk_with_sign_in();
-    desk.runtime.start();
-    sign_in(&desk);
-    for request in desk.host.take() {
-        if let Request::Open(spec) = request {
-            desk.opened(&spec.instance);
-        }
-    }
-    desk.events.take();
-    desk
-}
+use crate::support::{app, desk, desk_with_sign_in, launcher, respond, sign_in, signed_in};
 
 #[test]
 fn apps_open_once_the_user_has_signed_in() {
@@ -103,7 +63,7 @@ fn an_app_gets_tokens_for_the_scopes_it_declares() {
     let ask = |scope| desk.call(&chart, Command::GetToken, &json!({ "scopes": [scope] }));
     let token = ask("trades");
     respond(&desk);
-    assert_eq!(token.ok(), "access-token offline_access openid trades");
+    assert_eq!(token.ok(), "alice's token for offline_access openid trades");
     let (code, why) = ask("admin").error();
     assert_eq!(code, ErrorCode::PermissionDenied);
     assert_eq!(
@@ -126,7 +86,7 @@ fn a_locked_desk_shows_only_the_launcher() {
     desk.runtime.tick();
     let hidden = [Request::ShowApps(false), Request::ShowLauncher(true)];
     assert_eq!(desk.host.take(), hidden);
-    assert_eq!(desk.event_types(), ["session.changed"]);
+    assert_eq!(desk.event_types(), ["workspace.saving", "session.changed"]);
     assert_eq!(launcher(&desk, Command::GetSession).ok(), "locked");
 
     // No app can open a window or bring one back.
@@ -154,9 +114,14 @@ fn signing_out_tells_every_app_and_then_closes_it() {
         .len();
     launcher(&desk, Command::SignOut);
     let events = desk.events.take();
-    let [(_, audience)] = &events[..] else {
+    // They can save their work, and the desk is saved.
+    let [(_, audience), (saving, asked)] = &events[..] else {
         panic!("{events:?}")
     };
+    assert_eq!(
+        (&saving["type"], asked),
+        (&json!("workspace.saving"), audience)
+    );
     assert_eq!(audience.len(), instances);
     assert_eq!(desk.idp.take_revoked().len(), 1);
     desk.host.take();
@@ -176,16 +141,16 @@ fn a_new_session_starts_without_the_windows_of_the_last() {
     launcher(&desk, Command::SignOut);
     desk.host.take();
     sign_in(&desk);
-    let requests = desk.host.take();
-    // They close before the rest are shown.
-    assert!(requests[..3].contains(&Request::Close(chart)));
+    // They close before the rest are shown, and the rest open once they have.
+    let before = desk.host.requests();
+    assert!(before[..3].contains(&Request::Close(chart)));
+    assert_eq!(before[3..], [Request::ShowApps(true)]);
     assert!(matches!(
-        requests[3..],
+        desk.serve()[4..],
         [
-            Request::ShowApps(true),
             Request::Open(_),
             Request::Open(_),
-            Request::ShowLauncher(false),
+            Request::ShowLauncher(false)
         ]
     ));
 }
@@ -199,6 +164,8 @@ fn a_window_that_opens_after_its_session_closes() {
     desk.host.take();
     desk.opened(&late);
     assert_eq!(desk.host.take(), [Request::Close(late)]);
+    desk.wait(Duration::from_secs(5));
+    desk.host.take();
     desk.open("chart");
     assert!(matches!(desk.host.take()[..], [Request::Open(_)]));
 }

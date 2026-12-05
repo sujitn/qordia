@@ -16,7 +16,8 @@ use qordia_permissions::Command;
 use qordia_runtime::{Answer, Caller, Event, EventSink, Ports, Runtime};
 use qordia_types::PlatformError;
 use qordia_windows::fakes::{FakeWindowHost, Request};
-use qordia_windows::{HostEvent, Position, WindowSpec, WindowState};
+use qordia_windows::{HostEvent, WindowSpec};
+use qordia_workspace::fakes::MemoryStore;
 use serde::Serialize;
 use serde_json::{Value, json};
 use url::Url;
@@ -37,11 +38,15 @@ pub struct Desk {
     events: Arc<Events>,
     clock: Arc<FakeClock>,
     provider: Provider,
+    answers: Arc<Mutex<Vec<Answered>>>,
     /// The window with the keyboard.
     focused: Cell<Option<InstanceId>>,
 }
 
-/// What the runtime did with one call, as JSON for the test kit.
+/// The number of a call, and its answer as `{ "Ok" }` or `{ "Err" }`.
+type Answered = (u32, Result<Answer, PlatformError>);
+
+/// What the runtime did with one input, as JSON for the test kit.
 #[derive(Serialize)]
 struct Done {
     /// Each desktop agent message, with the instance it goes to, in order.
@@ -50,9 +55,7 @@ struct Done {
     events: Vec<Happened>,
     /// The app instances to start.
     launches: Vec<Started>,
-    /// The answer to a call, as `{ "Ok" }` or `{ "Err" }`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    answer: Option<Result<Answer, PlatformError>>,
+    answers: Vec<Answered>,
 }
 
 #[derive(Serialize)]
@@ -116,6 +119,8 @@ impl Desk {
             secrets: Arc::new(MemorySecrets::default()),
             presence: Arc::new(FakePresence::default()),
             entropy: Arc::new(FakeEntropy::default()),
+            state: Arc::new(MemoryStore::new()),
+            sync: None,
         };
         let desk = Self {
             runtime: Runtime::new(manifest, ports),
@@ -124,8 +129,10 @@ impl Desk {
             events,
             clock,
             provider,
+            answers: Arc::default(),
             focused: Cell::new(None),
         };
+        desk.runtime.start();
         let (user, sign_in) = (Caller::Launcher, Command::SignIn);
         desk.runtime
             .call(&user, sign_in, &json!({}), Box::new(drop));
@@ -135,7 +142,7 @@ impl Desk {
             let closed = desk.runtime.on_host_event(&HostEvent::Closed(instance));
             closed.map_err(|e| e.to_string())?;
         }
-        desk.done(None)?;
+        desk.done()?;
         Ok(desk)
     }
 
@@ -163,17 +170,19 @@ impl Desk {
         let instance = InstanceId::parse(instance_id).map_err(|e| e.to_string())?;
         let joined = self.runtime.fdc3_connect(&instance, || {});
         joined.map_err(|e| e.to_string())?;
-        self.done(None)
+        self.done()
     }
 
     /// Runs `command` with `args`, as JSON, for the page in the window of `instance_id`, at
-    /// `now`. Returns what the runtime did, as JSON, with the answer.
+    /// `now`. Returns what the runtime did, as JSON. Its answer to this call has the `number` of
+    /// it, and may come with a later input.
     ///
     /// # Errors
     ///
     /// When the instance id or the JSON is malformed, or there is no such command.
     pub fn call(
         &self,
+        number: u32,
         instance_id: &str,
         command: &str,
         args: &str,
@@ -184,22 +193,27 @@ impl Desk {
         let known = Command::named(command);
         let command = known.ok_or_else(|| format!("no command is named `{command}`"))?;
         let args: Value = serde_json::from_str(args).map_err(|e| e.to_string())?;
-        let answer = Arc::new(Mutex::new(None));
-        let slot = Arc::clone(&answer);
-        let reply = move |given| {
-            *lock(&slot) = Some(given);
-        };
+        let answers = Arc::clone(&self.answers);
+        let reply = move |answer| lock(&answers).push((number, answer));
         self.runtime.call(&caller, command, &args, Box::new(reply));
-        self.done(Some(&answer))
+        self.done()
+    }
+
+    /// Lets time pass until `now`. Returns what the runtime did, as JSON.
+    ///
+    /// # Errors
+    ///
+    /// When the runtime refuses what its window host reports.
+    pub fn tick(&self, now: u64) -> Result<String, String> {
+        self.clock.set(Timestamp::from_millis(now));
+        self.runtime.tick();
+        self.done()
     }
 }
 
-/// Where a call's answer arrives.
-type Slot = Mutex<Option<Result<Answer, PlatformError>>>;
-
 impl Desk {
-    /// What the runtime did, as JSON, with any answer.
-    fn done(&self, answer: Option<&Slot>) -> Result<String, String> {
+    /// What the runtime did, as JSON.
+    fn done(&self) -> Result<String, String> {
         let launches = self.settle()?;
         let messages = self.sent.take().into_iter();
         let done = Done {
@@ -208,25 +222,26 @@ impl Desk {
                 .collect(),
             events: std::mem::take(&mut *lock(&self.events.0)),
             launches,
-            answer: answer.and_then(|slot| lock(slot).take()),
+            answers: std::mem::take(&mut *lock(&self.answers)),
         };
         serde_json::to_string(&done).map_err(|e| e.to_string())
     }
 
     /// Does at once what the runtime asked of the sign-in provider and its window host, and
     /// returns the windows it opened. Every window is open once this returns, so no call waits for
-    /// one, and one pass is enough.
+    /// one.
     fn settle(&self) -> Result<Vec<Started>, String> {
         self.provider.answer(&self.runtime, self.clock.now());
         let mut launches = Vec::new();
-        for request in self.host.take() {
+        // Windows that close may make room for others, which open in the second pass.
+        for request in (0..2).flat_map(|_| self.host.take()) {
             if let Request::Open(spec) = &request {
                 launches.push(Started {
                     instance_id: spec.instance.to_string(),
                     app_id: spec.app.to_string(),
                 });
             }
-            for report in self.reports(request) {
+            for report in self.reports(&request) {
                 let taken = self.runtime.on_host_event(&report);
                 taken.map_err(|e| e.to_string())?;
             }
@@ -234,43 +249,19 @@ impl Desk {
         Ok(launches)
     }
 
-    /// What a desktop would report after `request`. New windows open at its top left corner
-    /// unless told otherwise, with the keyboard.
-    fn reports(&self, request: Request) -> Vec<HostEvent> {
-        let focus = |instance: &InstanceId, focused| HostEvent::Focused {
-            instance: instance.clone(),
-            focused,
-        };
-        let blur = |next: &InstanceId| {
-            let last = self.focused.replace(Some(next.clone()));
-            let last = last.filter(|last| last != next);
-            last.map(|last| focus(&last, false))
-        };
-        match request {
-            Request::Open(WindowSpec {
-                instance,
-                position,
-                size,
-                ..
-            }) => {
-                let state = WindowState {
-                    position: position.unwrap_or(Position { x: 0, y: 0 }),
-                    size,
-                    focused: true,
-                };
-                let blurred = blur(&instance);
-                let opened = HostEvent::Opened { instance, state };
-                blurred.into_iter().chain([opened]).collect()
+    /// What a desktop would report after `request`. A window that opens has the keyboard.
+    fn reports(&self, request: &Request) -> impl Iterator<Item = HostEvent> {
+        let focused = match request {
+            Request::Open(WindowSpec { instance, .. }) | Request::Focus(instance) => {
+                let last = self.focused.replace(Some(instance.clone()));
+                last.filter(|last| last != instance)
             }
-            Request::Focus(instance) => {
-                let blurred = blur(&instance);
-                let focused = focus(&instance, true);
-                blurred.into_iter().chain([focused]).collect()
-            }
-            Request::Move(instance, position) => vec![HostEvent::Moved { instance, position }],
-            Request::Resize(instance, size) => vec![HostEvent::Resized { instance, size }],
-            Request::Close(instance) => vec![HostEvent::Closed(instance)],
-            Request::ShowApps(_) | Request::ShowLauncher(_) => Vec::new(),
-        }
+            _ => None,
+        };
+        let blurred = focused.map(|instance| HostEvent::Focused {
+            instance,
+            focused: false,
+        });
+        blurred.into_iter().chain(request.report())
     }
 }

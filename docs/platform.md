@@ -1,8 +1,8 @@
 # The platform SDK
 
-`@qordia/platform` adds to FDC3 what it leaves out: the desk's windows, and its user. `@qordia/react`
-has hooks for FDC3 and windows. Every call is async, and needs only the runtime and npm. `pnpm reference`
-builds the full reference into `docs/api`.
+`@qordia/platform` adds to FDC3 what it leaves out: the desk's windows, its user, state that apps keep,
+and workspaces. `@qordia/react` has hooks for FDC3 and windows. Every call is async, and needs only the
+runtime and npm. `pnpm reference` builds the full reference into `docs/api`.
 
 ```ts
 import { events, windows } from '@qordia/platform';
@@ -42,6 +42,57 @@ await auth.onSignOut(() => saveDraft());
 ```
 
 Ask for a token before each call. The runtime reuses and renews them.
+
+## State
+
+An app can keep any JSON on the desk, and hear when it changes:
+
+```ts
+import { state } from '@qordia/platform';
+
+await state.set('zoom', 2);
+// With the theme now, and each time it changes.
+await state.subscribe('theme', applyTheme, { scope: 'user' });
+```
+
+The `scope` says who shares a key:
+
+| Scope | Who shares it | Needs `state.shared` |
+|---|---|---|
+| `app` (default) | This app, for this user | no |
+| `user` | Every app of this user | yes |
+| `team` | Everyone on the desk's state service. Read-only | yes |
+| `machine` | Everyone who signs in to the desk with this computer account. It never leaves the computer | yes |
+
+With a [state service](manifest.md#layouts-and-state), state in the `app` and `user` scopes follows the
+user to their other computers. If two of them change a key while apart, the later change wins. To keep
+a value on this computer, set it with `sensitive: true`.
+
+An app has at most 64 keys of its own, and a value is at most 64 KiB of JSON.
+
+## Workspaces
+
+The desk saves its windows while it runs and when the user quits, and opens with them the next time.
+An app can keep something for each of its windows:
+
+```ts
+import { app } from '@qordia/platform';
+
+render(await app.getSavedState());
+await app.onSaveState(() => ({ scroll: window.scrollY }));
+```
+
+An app with the `workspaces.manage` permission also saves the desk under a name, and brings it back:
+
+```ts
+import { workspaces } from '@qordia/platform';
+
+await workspaces.save('Morning');
+await workspaces.restore('Morning');
+```
+
+That closes every window, and opens those of the workspace where they were, with their channels, what
+those held, and their state. No other app opens until then: `windows.open` fails with `conflict`.
 
 ## Errors
 

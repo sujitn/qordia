@@ -43,6 +43,19 @@ impl Channels {
         self.channels.get_mut(id)
     }
 
+    /// Whether `id` is a user channel.
+    pub(crate) fn is_user(&self, id: &str) -> bool {
+        self.get(id)
+            .is_some_and(|channel| matches!(channel.kind, Kind::User))
+    }
+
+    /// The user and app channels, which every instance may use.
+    pub(crate) fn shared(&self) -> impl Iterator<Item = (&str, &Channel)> {
+        let channels = self.channels.iter();
+        let shared = channels.filter(|(_, channel)| channel.is_shared());
+        shared.map(|(id, channel)| (id.as_str(), channel))
+    }
+
     /// The channel `id` when it exists and `instance` may use it.
     ///
     /// # Errors
@@ -55,6 +68,14 @@ impl Channels {
             Ok(channel)
         } else {
             Err(ChannelError::AccessDenied)
+        }
+    }
+
+    /// Forgets every context on a user or app channel.
+    pub(crate) fn clear(&mut self) {
+        let channels = self.channels.values_mut();
+        for channel in channels.filter(|channel| channel.is_shared()) {
+            channel.clear(None);
         }
     }
 

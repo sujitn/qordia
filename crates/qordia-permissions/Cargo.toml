@@ -12,6 +12,7 @@ publish.workspace = true
 percent-encoding = { workspace = true }
 qordia-core = { workspace = true }
 qordia-manifest = { workspace = true }
+qordia-types = { workspace = true }
 thiserror = { workspace = true }
 url = { workspace = true }
 

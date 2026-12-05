@@ -608,13 +608,13 @@ Tasks:
 - Manifest: a `state` section with `local.autosaveSeconds`, `remote.url`, `remote.live` and `defaults.workspace`.
 
 Acceptance:
-- [ ] Save, quit, relaunch and restore reproduces the windows, channels and app state.
-- [ ] A layout saved on machine A restores on machine B for the same user.
-- [ ] Two writers on the same layout produce a conflict that resolves per policy, with property tests on the policy.
-- [ ] Offline edits sync once the server is reachable again, and the offline queue respects its cap.
-- [ ] Unplugging a monitor never places a window off-screen.
-- [ ] A `sensitive` key never appears in server requests (test it).
-- [ ] The client and the server use the same `qordia-workspace` code (jscpd and dependency check prove no copy).
+- [x] Save, quit, relaunch and restore reproduces the windows, channels and app state.
+- [x] A layout saved on machine A restores on machine B for the same user.
+- [x] Two writers on the same layout produce a conflict that resolves per policy, with property tests on the policy.
+- [x] Offline edits sync once the server is reachable again, and the offline queue respects its cap.
+- [x] Unplugging a monitor never places a window off-screen.
+- [x] A `sensitive` key never appears in server requests (test it).
+- [x] The client and the server use the same `qordia-workspace` code (jscpd and dependency check prove no copy).
 
 Phase 2 (not in this milestone): admin publishing of team layouts, layout locking, version history and rollback, and an audit trail UI.
 

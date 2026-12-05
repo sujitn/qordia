@@ -7,6 +7,7 @@
 
 mod geometry;
 mod host;
+mod monitor;
 mod registry;
 
 #[cfg(any(test, feature = "fakes"))]
@@ -14,8 +15,9 @@ pub mod fakes;
 
 use qordia_core::{Classify, CoreError, ErrorCode, InstanceId};
 
-pub use geometry::{Position, Size};
-pub use host::{Content, HostError, HostEvent, WindowHost, WindowSpec, WindowState};
+pub use geometry::{Corner, Position, Size};
+pub use host::{Content, HostError, HostEvent, Spot, WindowHost, WindowSpec, WindowState};
+pub use monitor::{Area, Monitor, bring_back, locate, restore};
 pub use registry::{Change, Window, WindowRegistry};
 
 /// Errors from the window registry and window geometry.

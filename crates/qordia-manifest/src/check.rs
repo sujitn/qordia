@@ -5,11 +5,12 @@ use std::collections::BTreeSet;
 
 use qordia_core::{AppId, Limit};
 use qordia_types::manifest_v1 as record;
+use qordia_workspace::PlatformId;
 
 use crate::error::{Issue, Issues, ManifestError};
 use crate::location::Base;
 use crate::model::{Manifest, Platform, Workspace, WorkspaceId};
-use crate::{apps, auth};
+use crate::{apps, auth, state};
 
 pub(crate) const SPLIT: &str = "split the desk into several manifests";
 
@@ -21,6 +22,7 @@ pub(crate) fn check(
     let platform = platform(&manifest.platform, base, &mut issues);
     let scopes = auth::desk_scopes(manifest.auth.as_ref(), &mut issues);
     let apps = apps::apps(&manifest.apps, &scopes, base, &mut issues);
+    let state = state::check(manifest, &scopes, &mut issues);
     let auth = manifest.auth.as_ref();
     let auth = auth.and_then(|record| auth::check(record, scopes, &mut issues));
     let known: BTreeSet<&str> = manifest.apps.iter().map(|a| a.app_id.as_str()).collect();
@@ -39,8 +41,8 @@ pub(crate) fn check(
         SPLIT,
         &mut issues,
     );
-    let desk_id = desk_id(base, &platform.id, &mut issues);
-    issues.finish(Manifest {
+    let desk_id = desk_id(base, &manifest.platform.id, &mut issues);
+    issues.finish(platform.map(|platform| Manifest {
         location: base.url().clone(),
         desk_id,
         platform,
@@ -48,7 +50,8 @@ pub(crate) fn check(
         workspaces,
         start_workspace,
         auth,
-    })
+        state,
+    }))
 }
 
 /// Whether `count` is within `limit`; reports an issue at `path` when it is not.
@@ -113,8 +116,10 @@ fn is_platform_id(id: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
-fn platform(record: &record::Platform, base: &Base, issues: &mut Issues) -> Platform {
-    if !is_platform_id(&record.id) {
+fn platform(record: &record::Platform, base: &Base, issues: &mut Issues) -> Option<Platform> {
+    let id = PlatformId::parse(&record.id).ok();
+    let id = id.filter(|id| is_platform_id(id.as_str()));
+    if id.is_none() {
         issues.push(Issue::new(
             "platform.id",
             format!("`{}` is not a valid desk id", record.id),
@@ -127,11 +132,11 @@ fn platform(record: &record::Platform, base: &Base, issues: &mut Issues) -> Plat
         .icon
         .as_deref()
         .and_then(|raw| issues.keep(base.resolve(raw, "platform.icon")));
-    Platform {
-        id: record.id.clone(),
+    Some(Platform {
+        id: id?,
         name: record.name.clone(),
         icon,
-    }
+    })
 }
 
 /// The workspaces that pass every check, or `None` when there are too many to check.

@@ -104,7 +104,7 @@ impl Desk {
 
     /// The claims of a good ID token for a sign-in on `page`, changed by `change`.
     pub(crate) fn claims(&self, page: &Url, change: &Value) -> Claims {
-        let claims = id_token(self.broker.auth(), &field(page, "nonce"), self.now);
+        let claims = id_token(self.broker.auth(), "alice", &field(page, "nonce"), self.now);
         serde_json::from_value(changed(claims, change)).unwrap()
     }
 

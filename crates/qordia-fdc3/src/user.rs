@@ -79,7 +79,7 @@ impl Agent {
         from: &InstanceId,
         id: String,
     ) -> JoinUserChannelResponsePayload {
-        if matches!(self.channels.get(&id).map(|c| &c.kind), Some(Kind::User)) {
+        if self.channels.is_user(&id) {
             self.switch(turn, from, Some(id));
             JoinUserChannelSuccessResponsePayload {}.into()
         } else {
@@ -91,6 +91,7 @@ impl Agent {
     /// Puts `from` on the user channel `id`, or on none, and tells it, as the proxy expects
     /// even when nothing changed.
     fn switch(&mut self, turn: &mut Turn<'_>, from: &InstanceId, id: Option<String>) {
+        self.starts_on.remove(from);
         if let Some(connection) = self.connections.get_mut(from) {
             connection.user_channel.clone_from(&id);
         }
@@ -102,10 +103,7 @@ impl Agent {
     }
 
     fn current_channel(&self, from: &InstanceId) -> GetCurrentChannelResponsePayload {
-        let id = self
-            .connections
-            .get(from)
-            .and_then(|c| c.user_channel.as_deref());
+        let id = self.user_channel(from);
         let channel = id.map(|id| channels::describe(id, &Kind::User));
         GetCurrentChannelSuccessResponsePayload { channel }.into()
     }

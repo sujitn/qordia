@@ -8,9 +8,10 @@ use std::thread;
 use std::time::Duration;
 
 use qordia_core::{InstanceId, lock};
-use qordia_windows::{HostError, HostEvent, Position, Size, WindowState};
+use qordia_windows::{Corner, HostError, HostEvent, Size, WindowState};
 use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
 
+use crate::host::dpi;
 use crate::{desk, pages, window_of};
 
 /// How long news gathers before it is reported: a frame at 60 Hz.
@@ -133,10 +134,10 @@ fn events<R: Runtime>(
         (News::OpenFailed(reason), _) => vec![HostEvent::OpenFailed { instance, reason }],
         (_, None) => Vec::new(),
         (News::Opened, Some(window)) => {
-            let opened = |(position, size)| HostEvent::Opened {
+            let opened = |(corner, size)| HostEvent::Opened {
                 instance,
                 state: WindowState {
-                    position,
+                    corner,
                     size,
                     focused,
                 },
@@ -151,12 +152,12 @@ fn events<R: Runtime>(
             // A minimised window keeps the place it had, even if it is restored meanwhile.
             let shown = || !window.is_minimized().unwrap_or(true);
             let place = shown().then(|| place(&window)).flatten();
-            let Some((position, size)) = place.filter(|_| shown()) else {
+            let Some((corner, size)) = place.filter(|_| shown()) else {
                 return vec![focus];
             };
             let moved = HostEvent::Moved {
                 instance: instance.clone(),
-                position,
+                corner,
             };
             vec![moved, HostEvent::Resized { instance, size }, focus]
         }
@@ -164,15 +165,16 @@ fn events<R: Runtime>(
 }
 
 /// Where `window` is, unless it has just gone.
-fn place<R: Runtime>(window: &WebviewWindow<R>) -> Option<(Position, Size)> {
+fn place<R: Runtime>(window: &WebviewWindow<R>) -> Option<(Corner, Size)> {
     let scale = window.scale_factor().ok()?;
-    let position = window.outer_position().ok()?.to_logical(scale);
+    let corner = window.outer_position().ok()?;
     let size = window.inner_size().ok()?.to_logical(scale);
-    let position = Position {
-        x: position.x,
-        y: position.y,
+    let corner = Corner {
+        x: corner.x,
+        y: corner.y,
+        dpi: dpi(scale),
     };
-    Some((position, Size::nearest(size.width, size.height)))
+    Some((corner, Size::nearest(size.width, size.height)))
 }
 
 #[cfg(test)]

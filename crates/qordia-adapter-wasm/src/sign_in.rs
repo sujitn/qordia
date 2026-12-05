@@ -20,7 +20,7 @@ impl Provider {
         };
         // A sign-in asks three times, and each call that waits for a token once.
         for _ in 0..=Limit::PendingTokens.max() {
-            for report in reports(auth, &self.idp, &self.browser, now) {
+            for report in reports(auth, "alice", &self.idp, &self.browser, now) {
                 runtime.on_auth_report(report);
             }
         }

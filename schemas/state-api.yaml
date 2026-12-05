@@ -1,0 +1,211 @@
+openapi: 3.1.0
+info:
+  title: Qordia state service
+  version: '1'
+  description: |
+    Keeps each user's layouts and state for the desks of one company, so they follow the user from
+    machine to machine.
+
+    It stores documents and refuses a stale write. It never looks inside one: which of two edits
+    wins, and migrations, are the desk's work (`qordia-workspace`). So any service that can replace
+    a document on condition can be one.
+
+    Who the user is comes from the access token, never from the URL.
+  license:
+    name: MIT OR Apache-2.0
+    identifier: MIT OR Apache-2.0
+servers:
+  - url: https://state.example.com
+security:
+  - accessToken: []
+
+paths:
+  /v1/capabilities:
+    get:
+      operationId: getCapabilities
+      summary: What a desk needs to know of this service
+      responses:
+        '200':
+          description: Its capabilities.
+          content:
+            application/json:
+              schema:
+                $ref: state.v1.json#/definitions/Capabilities
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /v1/{desk}/{scope}/{kind}:
+    parameters:
+      - $ref: '#/components/parameters/desk'
+      - $ref: '#/components/parameters/scope'
+      - $ref: '#/components/parameters/kind'
+    get:
+      operationId: listDocuments
+      summary: The documents in one place
+      parameters:
+        - name: after
+          in: query
+          description: The `next` of the page before.
+          schema: { type: string }
+      responses:
+        '200':
+          description: A page of keys and their ETags.
+          content:
+            application/json:
+              schema:
+                $ref: state.v1.json#/definitions/DocumentPage
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /v1/{desk}/{scope}/{kind}/{key}:
+    parameters:
+      - $ref: '#/components/parameters/desk'
+      - $ref: '#/components/parameters/scope'
+      - $ref: '#/components/parameters/kind'
+      - $ref: '#/components/parameters/key'
+    get:
+      operationId: readDocument
+      summary: One document
+      responses:
+        '200':
+          description: The document.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema:
+                $ref: state.v1.json
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      operationId: writeDocument
+      summary: Create or replace a document
+      description: |
+        Needs `If-None-Match: *` to create it, or `If-Match` with the ETag of the one it replaces.
+      parameters:
+        - $ref: '#/components/parameters/ifMatch'
+        - name: If-None-Match
+          in: header
+          description: '`*`: only if there is no such document.'
+          schema: { type: string, const: '*' }
+      requestBody:
+        required: true
+        description: At most 4 MiB.
+        content:
+          application/json:
+            schema:
+              $ref: state.v1.json
+      responses:
+        '204':
+          description: Kept.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/ReadOnly' }
+        '412': { $ref: '#/components/responses/Stale' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '428': { $ref: '#/components/responses/Unconditional' }
+    delete:
+      operationId: removeDocument
+      summary: Delete a document
+      parameters:
+        - $ref: '#/components/parameters/ifMatch'
+      responses:
+        '204':
+          description: Gone, with nothing left of it.
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/ReadOnly' }
+        '412': { $ref: '#/components/responses/Stale' }
+        '428': { $ref: '#/components/responses/Unconditional' }
+
+  /v1/{desk}/events:
+    parameters:
+      - $ref: '#/components/parameters/desk'
+    get:
+      operationId: watchDocuments
+      summary: Hear of changes as they happen
+      description: |
+        Optional: see `live` in the capabilities. Ends when the access token does. A desk also looks
+        for changes every minute, so one missed here is only late.
+      responses:
+        '200':
+          description: One event for each change to the user's or their team's documents.
+          content:
+            text/event-stream:
+              schema:
+                $ref: state.v1.json#/definitions/DocumentChanged
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+components:
+  securitySchemes:
+    accessToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        From the desk's sign-in provider, for this service's audience. Documents belong to the
+        token's issuer and subject.
+
+  parameters:
+    desk:
+      name: desk
+      in: path
+      required: true
+      description: The desk's `platform.id`, so desks that share a service keep their own layouts.
+      schema: { type: string }
+    scope:
+      name: scope
+      in: path
+      required: true
+      description: "`user` is the token's user. `team` is everyone who uses the service, and read-only."
+      schema: { type: string, enum: [user, team] }
+    kind:
+      name: kind
+      in: path
+      required: true
+      schema: { type: string, enum: [workspace, state, settings] }
+    key:
+      name: key
+      in: path
+      required: true
+      description: Percent-encoded, at most 256 bytes before that. Never `.` or `..`.
+      schema: { type: string }
+    ifMatch:
+      name: If-Match
+      in: header
+      description: The ETag of the document the desk last saw.
+      schema: { type: string }
+
+  headers:
+    ETag:
+      description: Changes with every write, and never comes back, even for a document made again.
+      schema: { type: string }
+
+  responses:
+    Invalid:
+      description: The key, the place or the document is malformed (`invalid_input`).
+      content: &error
+        application/json:
+          schema:
+            $ref: error.v1.json
+    Unauthenticated:
+      description: No access token, or one that is not good here (`unauthenticated`).
+      content: *error
+    ReadOnly:
+      description: Users may not write to this scope (`permission_denied`).
+      content: *error
+    NotFound:
+      description: There is no such document, or no live updates (`not_found`).
+      content: *error
+    Stale:
+      description: The document is not the one the desk last saw (`conflict`). It reads it, decides which edit wins, and tries again.
+      content: *error
+    TooLarge:
+      description: The document is too large, or the user has too many (`limit_exceeded`).
+      content: *error
+    Unconditional:
+      description: The request has neither `If-Match` nor `If-None-Match` (`invalid_input`).
+      content: *error

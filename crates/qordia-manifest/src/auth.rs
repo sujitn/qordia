@@ -51,14 +51,13 @@ pub(crate) fn check(
     })
 }
 
-/// The scopes of the app whose `auth.scopes` field is at `path`, all of them the desk's.
-pub(crate) fn app_scopes(
-    record: &record::App,
+/// The scopes `listed` at `path`, all of them the desk's.
+pub(crate) fn within_desk(
+    listed: &[String],
     path: &str,
     desk: &BTreeSet<Scope>,
     issues: &mut Issues,
 ) -> BTreeSet<Scope> {
-    let listed = record.auth.as_ref().map_or(&[][..], |auth| &auth.scopes);
     let scopes = scopes(listed, path, issues);
     for scope in scopes.difference(desk) {
         let problem = format!("`{scope}` is not one of the desk's scopes");
@@ -82,16 +81,19 @@ fn scopes(listed: &[String], path: &str, issues: &mut Issues) -> BTreeSet<Scope>
 
 /// The issuer stays as written, because the provider's documents must match it exactly.
 fn issuer(raw: &str) -> Result<String, Issue> {
-    let issue = |problem: String| {
-        let fix = "use the provider's https issuer URL, such as `https://login.acme.example`";
-        Issue::new("auth.issuer", problem, fix)
-    };
+    let fix = "use the provider's https issuer URL, such as `https://login.acme.example`";
+    service(raw, "auth.issuer", fix).map(|_| raw.to_owned())
+}
+
+/// The URL `raw` at `path`, which a service's own paths go after.
+pub(crate) fn service(raw: &str, path: &str, fix: &str) -> Result<Url, Issue> {
+    let issue = |problem: String| Issue::new(path, problem, fix);
     let url = Url::parse(raw).map_err(|e| issue(format!("`{raw}` is not a valid URL: {e}")))?;
     check_network(&url).map_err(|refusal| issue(refusal.to_string()))?;
     if url.query().is_some() || url.fragment().is_some() {
         return Err(issue(format!("`{raw}` has a query or a fragment")));
     }
-    Ok(raw.to_owned())
+    Ok(url)
 }
 
 fn redirect_address(raw: &str) -> Result<Url, Issue> {

@@ -32,6 +32,8 @@ const IO_LIBS: &[&str] = &[
     "axum",
     "rusqlite",
     "sqlx",
+    "postgres*",
+    "r2d2*",
     "keyring*",
     "webbrowser",
 ];
