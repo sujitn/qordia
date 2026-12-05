@@ -1,0 +1,3 @@
+PyJWT[crypto]==2.15.1
+# What the crypto extra needs, pinned so a release of the day does not come with it.
+cryptography==50.0.2

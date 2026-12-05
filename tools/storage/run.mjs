@@ -1,9 +1,11 @@
 // `pnpm test:storage`: each provider against its real database, and the conformance suite against
-// each storage service, on databases in Docker, with tokens of a sign-in provider on this computer.
-// `node tools/storage/run.mjs @qordia/storage-s3` tests only the providers named.
+// each storage service, on databases in Docker, and against the sample service in Python, with
+// tokens of a sign-in provider on this computer. `node tools/storage/run.mjs @qordia/storage-s3`
+// tests only the providers named, and `python` the sample, which needs no Docker.
 import { deepEqual, equal } from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { existsSync } from 'node:fs';
 
 import { toSegment } from '@qordia/protocol/storage';
 import { testIssuer } from '@qordia/storage-conformance';
@@ -17,6 +19,8 @@ const AUDIENCE = 'qordia.state';
 const TARGET = process.env['CARGO_TARGET_DIR'] ?? 'target';
 const RUST = `${TARGET}/debug/qordia-state-server${process.platform === 'win32' ? '.exe' : ''}`;
 const SERVER = 'packages/storage-server/dist/main.js';
+const SAMPLE = 'examples/storage-python';
+const VENV = `${TARGET}/storage-python/venv`;
 /** How long a service may take to start, and to answer, in ms. */
 const START = 60_000;
 const ANSWER = 30_000;
@@ -26,7 +30,8 @@ const ANSWER = 30_000;
 
 const named = process.argv.slice(2);
 const chosen = DATABASES.filter(({ provider }) => named.length === 0 || named.includes(provider));
-if (chosen.length === 0) throw new Error(`no provider is named ${named.join(' or ')}`);
+const python = named.length === 0 || named.includes('python');
+if (chosen.length === 0 && !python) throw new Error(`no provider is named ${named.join(' or ')}`);
 if (chosen.some(({ rust }) => rust)) run('cargo', ['build', '-p', 'qordia-state-server'], '.');
 const issuer = await testIssuer();
 /** @type {string[]} */
@@ -35,6 +40,7 @@ try {
   for (const database of chosen) {
     await report(`the tests on ${database.provider}`, () => test(database));
   }
+  if (python) await report('the tests of the Python sample', testPython);
 } finally {
   await issuer.close();
 }
@@ -71,6 +77,28 @@ async function test(database) {
     }
     stop();
   }
+}
+
+/** Runs the suite on the sample service in Python, which keeps documents in memory. */
+async function testPython() {
+  const service = await start('the Python sample', venv(), [`${SAMPLE}/server.py`], {});
+  try {
+    await report(`conformance of ${service.name}`, () => conform(service));
+  } finally {
+    service.stop();
+  }
+}
+
+/** The Python of the sample's virtual environment, which it makes and fills if need be. */
+function venv() {
+  const windows = process.platform === 'win32';
+  const python = windows ? `${VENV}/Scripts/python.exe` : `${VENV}/bin/python`;
+  if (!existsSync(python)) {
+    execFileSync(windows ? 'python' : 'python3', ['-m', 'venv', VENV], { stdio: 'inherit' });
+  }
+  const pip = ['-m', 'pip', 'install', '--quiet', '--disable-pip-version-check'];
+  execFileSync(python, [...pip, '-r', `${SAMPLE}/requirements.txt`], { stdio: 'inherit' });
+  return python;
 }
 
 /**
