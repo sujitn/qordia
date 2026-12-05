@@ -685,13 +685,15 @@ Desktop runtime (no DB credentials)
 - Docs: "Store layouts in your own database" (Option A), "Implement the storage protocol" (Option B), and a security page on why the desktop never holds database credentials.
 
 ### Acceptance
-- [ ] With `@qordia/storage-sqlserver` behind `@qordia/storage-server`, a layout saved on machine A restores on machine B for the same user, with no Rust installed anywhere in the setup.
-- [ ] A scan of the runtime, manifest, webview storage and IPC traffic finds no database connection string or credential (test it).
-- [ ] A request with another user's token cannot read or overwrite this user's documents, whatever the URL says (conformance test).
-- [ ] Two writers on the same layout get a `412` for the stale write, and the client resolves it by the existing policy.
-- [ ] Every first-party provider and the reference Rust server pass the same conformance suite.
-- [ ] A sample Option B server in another language (for example a 100-line Python or .NET example) passes `@qordia/storage-conformance`.
-- [ ] With `state.local.mode = memory`, nothing is written to disk on the client.
+- [x] With `@qordia/storage-sqlserver` behind `@qordia/storage-server`, a layout saved on machine A restores on machine B for the same user, with no Rust installed anywhere in the setup.
+- [x] A scan of the runtime, manifest, webview storage and IPC traffic finds no database connection string or credential (test it).
+- [x] A request with another user's token cannot read or overwrite this user's documents, whatever the URL says (conformance test).
+- [x] Two writers on the same layout get a `412` for the stale write, and the client resolves it by the existing policy.
+- [x] Every first-party provider and the reference Rust server pass the same conformance suite.
+- [x] A sample Option B server in another language (for example a 100-line Python or .NET example) passes `@qordia/storage-conformance`.
+- [x] With `state.local.mode = memory`, nothing is written to disk on the client. Scope: the desk's own copy of the user's layouts and state. What apps store in their pages stays in WebView2's profile, and the refresh token in the OS keyring (docs/manifest.md).
+
+Left open when E12 was done (5 Dec 2026): routing by kind (design point 7) and the MySQL and Azure Blob providers, with no milestone yet; the CLI's `storage` commands (M8), publishing the image and chart (M9), building the image from the lockfile (E7), role checks for `team` writes (E6), storage audit events (E4), and policy for `state.local.mode`, with `off`, and the remote URLs (E2), each tracked there.
 
 ### Prompt
 ```
