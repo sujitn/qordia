@@ -1,9 +1,11 @@
 // The second half of `pnpm test:state`: a layout saved on one computer opens on another, edits made
 // offline sync later, a stale write gets 412 and the desk keeps the newer edit, as ADR 0007 says,
-// and sensitive state never leaves the computer, nor anything of the database reaches it. The desks
-// talk to `@qordia/storage-server`, with documents in memory, or in the database of the provider
-// named, such as `node tools/state/sync.mjs @qordia/storage-sqlserver`.
+// and sensitive state never leaves the computer, nor anything of the database reaches it. A desk
+// with `state.local.mode` `memory` does the same, and writes nothing of the user's to disk. The
+// desks talk to `@qordia/storage-server`, with documents in memory, or in the database of the
+// provider named, such as `node tools/state/sync.mjs @qordia/storage-sqlserver`.
 import { deepEqual, equal, ok } from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
 import { basename, sep } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
@@ -29,10 +31,14 @@ import { serveState } from './service.mjs';
 /** @typedef {import('./service.mjs').Sent} Sent */
 /** @typedef {Awaited<ReturnType<typeof serveState>>} Service */
 /** @typedef {ReturnType<typeof recordDesk>} Recorder */
+/** @typedef {{ id: string, memory: boolean }} Desk */
+/** @typedef {ReturnType<typeof scan>} Scan */
 
-const DIR = 'target/sync';
-const LOG = `${DIR}/runtime.log`;
-const ID = 'sync-test';
+/** A desk that keeps its own copy of the user's documents on disk, as desks do, and one in memory. */
+const DESKS = [
+  { id: 'sync-test', memory: false },
+  { id: 'sync-memory', memory: true },
+];
 const POSITION = { x: 333, y: 222 };
 const SIZE = { width: 555, height: 444 };
 /** Where the chart is when this desk saves the layout that another desk's newer one beats. */
@@ -71,7 +77,11 @@ try {
   stops.unshift(() => {
     service.close();
   });
-  await check(service, signing);
+  for (const desk of DESKS) {
+    await service.clear();
+    said.length = 0;
+    await check(desk, service, signing);
+  }
   console.log(`Sync on ${named ?? 'memory'}: all checks passed.`);
 } finally {
   for (const stop of stops) {
@@ -84,24 +94,27 @@ try {
 }
 
 /**
- * Runs the desk at home, then at the office, and checks what they kept and said.
+ * Runs `desk` at home, then at the office, and checks what it kept and said.
+ * @param {Desk} desk
  * @param {Service} service
  * @param {Awaited<ReturnType<typeof serveSignIn>>} signing
  */
-async function check(service, signing) {
-  const desk = writeDesk(DIR, manifest(service.url, signing.issuer));
-  forget(ID);
-  await drive(
-    desk,
-    LOG,
-    recorded((port, recorder) => atHome(port, service, recorder)),
-    signing.env,
-  );
-  checkControls(checkNoCredential(service, signing.env));
-  forget(ID);
-  await drive(desk, LOG, recorded(atTheOffice), signing.env);
-  checkNoCredential(service, signing.env);
+async function check(desk, service, signing) {
+  const dir = `target/${desk.id}`;
+  const log = `${dir}/runtime.log`;
+  const written = writeDesk(dir, manifest(desk, service.url, signing.issuer));
+  forget(desk.id);
+  const home = recorded((port, recorder) => atHome(port, service, recorder));
+  await drive(written, log, home, signing.env);
+  const found = checkNoCredential(dir, desk, service, signing.env);
+  if (desk.memory) checkNothingKept(desk, found);
+  else checkControls(found);
+  forget(desk.id);
+  await drive(written, log, recorded(atTheOffice), signing.env);
+  const later = checkNoCredential(dir, desk, service, signing.env);
+  if (desk.memory) checkNothingKept(desk, later);
   checkWhatWasSent(service.requests);
+  console.log(`${desk.id}: all checks passed.`);
 }
 
 /**
@@ -222,19 +235,21 @@ function recorded(test) {
 }
 
 /**
- * Checks that no file of the desk or the runtime, nor what its pages and the runtime said, nor what
- * it sent the service, nor the runtime's environment `env` has the database's password or address.
- * Returns the scan.
+ * Checks that no file of `desk`, in its folders or in `dir`, nor what its pages and the runtime
+ * said, nor what it sent the service, nor the runtime's environment `env` has the database's
+ * password or address. Returns the scan.
+ * @param {string} dir
+ * @param {Desk} desk
  * @param {Service} service
  * @param {Record<string, string>} env
  */
-function checkNoCredential(service, env) {
+function checkNoCredential(dir, desk, service, env) {
   const texts = {
     ipc: said.join('\n'),
     traffic: service.requests.map(({ text }) => text).join('\n'),
     environment: JSON.stringify({ ...process.env, ...env }),
   };
-  const found = scan([DIR, ...deskFolders(ID)], texts);
+  const found = scan([dir, ...deskFolders(desk.id)], texts);
   for (const needle of [PASSWORD, ...(started ? [started.address] : [])]) {
     deepEqual(found.where(needle), [], 'the desk learned how to reach the database');
   }
@@ -244,7 +259,7 @@ function checkNoCredential(service, env) {
 
 /**
  * Checks that the scan `found` each of `MARKS` where the desk put it, and the runtime's log.
- * @param {ReturnType<typeof scan>} found
+ * @param {Scan} found
  */
 function checkControls(found) {
   /** @type {[string, (at: string) => boolean][]} */
@@ -259,6 +274,21 @@ function checkControls(found) {
   for (const [mark, place] of controls) {
     ok(found.where(mark).some(place), `the scan did not find ${mark} where it is`);
   }
+}
+
+/**
+ * Checks that `desk`, which keeps the user's documents in memory, wrote none of them in its folders,
+ * which the scan `found` read. WebView2 keeps files of its own there.
+ * @param {Desk} desk
+ * @param {Scan} found
+ */
+function checkNothingKept(desk, found) {
+  const folders = deskFolders(desk.id);
+  ok(folders.length > 0, 'the desk has no folder for the scan to read');
+  const files = folders.flatMap((folder) => readdirSync(folder));
+  ok(!files.some((name) => name.startsWith('state.db')), 'the desk made a file of documents');
+  const inFolders = (/** @type {string} */ at) => folders.some((folder) => at.startsWith(folder));
+  deepEqual(found.where(MARKS.state).filter(inFolders), [], 'the state was written to disk');
 }
 
 /**
@@ -335,17 +365,20 @@ async function arrives(service, value) {
 }
 
 /**
- * A desk with one app, whose user signs in at `issuer`, with its state service at `url`.
+ * The manifest of `desk`, with one app, whose user signs in at `issuer`, with its state service at
+ * `url`.
+ * @param {Desk} desk
  * @param {string} url
  * @param {string} issuer
  */
-function manifest(url, issuer) {
+function manifest(desk, url, issuer) {
   const chart = { ...testApp('chart'), permissions: ['workspaces.manage', 'auth.signOut'] };
+  const remote = { url, scopes: ['state'] };
   return {
-    platform: { id: ID, name: `Sync test ${MARKS.manifest}`, startWorkspace: 'all' },
+    platform: { id: desk.id, name: `Sync test ${MARKS.manifest}`, startWorkspace: 'all' },
     auth: { issuer, clientId: 'desk', scopes: ['profile', 'state'] },
     apps: [chart],
     workspaces: [{ id: 'all', title: 'All', apps: [{ appId: 'chart' }] }],
-    state: { remote: { url, scopes: ['state'] } },
+    state: desk.memory ? { local: { mode: 'memory' }, remote } : { remote },
   };
 }

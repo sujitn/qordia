@@ -39,9 +39,25 @@ impl SqliteStore {
     ///
     /// [`StoreError::Unavailable`] when SQLite does not even work in memory.
     pub fn open(path: &Path) -> Result<Self, StoreError> {
-        let opened = open_file(path).or_else(|error| {
-            tracing::error!(%error, "the desk forgets its layouts and state when it quits");
-            Connection::open_in_memory().and_then(connect)
+        match open_file(path) {
+            Ok(connection) => Ok(Self(Mutex::new(connection))),
+            Err(error) => {
+                tracing::error!(%error, "the desk forgets its layouts and state when it quits");
+                Self::in_memory()
+            }
+        }
+    }
+
+    /// A store that lasts as long as the desk runs, and writes nothing to disk, not even while it
+    /// sorts.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Unavailable`] when SQLite does not work in memory.
+    pub fn in_memory() -> Result<Self, StoreError> {
+        let opened = Connection::open_in_memory().and_then(|connection| {
+            connection.pragma_update(None, "temp_store", "MEMORY")?;
+            connect(connection)
         });
         let connection = opened.map_err(|error| StoreError::unavailable(&error))?;
         Ok(Self(Mutex::new(connection)))
@@ -183,6 +199,18 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let store = SqliteStore::open(&folder.path().join("new/state.db")).unwrap();
         check_store(&store, &PlatformId::parse("trading").unwrap()).unwrap();
+    }
+
+    #[test]
+    fn memory_is_a_store_that_keeps_nothing_in_files() {
+        let store = SqliteStore::in_memory().unwrap();
+        check_store(&store, &PlatformId::parse("trading").unwrap()).unwrap();
+        let connection = lock(&store.0);
+        let temp_store: i64 = connection
+            .pragma_query_value(None, "temp_store", |row| row.get(0))
+            .unwrap();
+        // 2 is MEMORY.
+        assert_eq!(temp_store, 2);
     }
 
     #[test]

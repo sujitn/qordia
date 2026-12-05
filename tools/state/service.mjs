@@ -80,17 +80,38 @@ class StateService {
    * @param {string} value
    */
   async has(value) {
+    for await (const { document } of this.#documents()) {
+      if (document.includes(value)) return true;
+    }
+    return false;
+  }
+
+  /** Removes every document of the service, and forgets the requests, as when it started. */
+  async clear() {
+    for await (const { namespace, key, etag } of this.#documents()) {
+      if ((await this.provider.delete(namespace, key, etag)) !== 'deleted') {
+        throw new Error(`cannot remove ${key}`);
+      }
+    }
+    this.requests.length = 0;
+    this.before = undefined;
+    this.failure = undefined;
+    this.down = false;
+  }
+
+  /** Each document of the service, where it is, and its ETag. */
+  async *#documents() {
     let cursor = null;
     // Each pass reads one page of up to 256 documents, of which a test has few.
     for (let page = 0; page < 100; page += 1) {
       const found = await this.provider.scan(cursor, 256);
       for (const { namespace, key } of found.found) {
-        if ((await this.provider.get(namespace, key))?.document.includes(value)) return true;
+        const stored = await this.provider.get(namespace, key);
+        if (stored) yield { namespace, key, ...stored };
       }
       cursor = found.cursor;
-      if (cursor === null) return false;
+      if (cursor === null) return;
     }
-    return false;
   }
 
   close() {

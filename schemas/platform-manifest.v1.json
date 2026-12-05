@@ -566,8 +566,17 @@
         "autosaveSeconds": {
           "description": "How often the open windows are saved for the next start, in seconds: 5 or more, and 30 by default.",
           "type": "integer"
+        },
+        "mode": {
+          "$ref": "#/definitions/LocalMode"
         }
       }
+    },
+    "LocalMode": {
+      "title": "LocalMode",
+      "description": "Where the desk keeps its own copy of the user's layouts and state. `cache`, the default, keeps it in a file on the user's computer. `memory` writes none of it to disk and forgets it when the desk quits, so it comes back only from the state service.",
+      "type": "string",
+      "enum": ["cache", "memory"]
     },
     "RemoteState": {
       "title": "RemoteState",

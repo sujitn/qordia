@@ -15,6 +15,13 @@ export type AppType = 'web';
  */
 export type Permission =
   'apps.launch' | 'windows.manage' | 'state.shared' | 'workspaces.manage' | 'auth.signOut';
+/**
+ * Where the desk keeps its own copy of the user's layouts and state. `cache`, the default, keeps it in a file on the user's computer. `memory` writes none of it to disk and forgets it when the desk quits, so it comes back only from the state service.
+ *
+ * This interface was referenced by `PlatformManifest`'s JSON-Schema
+ * via the `definition` "LocalMode".
+ */
+export type LocalMode = 'cache' | 'memory';
 
 /**
  * A Qordia desk: its branding, apps, workspaces, modules, sign-in and state service. The runtime reads it at start-up, so the same runtime binary runs any desk. Relative paths and URLs in it resolve against the manifest's own location.
@@ -454,6 +461,7 @@ export interface LocalState {
    * How often the open windows are saved for the next start, in seconds: 5 or more, and 30 by default.
    */
   autosaveSeconds?: number;
+  mode?: LocalMode;
 }
 /**
  * The state service, which keeps layouts and state for the user's other computers.

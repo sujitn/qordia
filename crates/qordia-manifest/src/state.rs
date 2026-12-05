@@ -4,7 +4,7 @@ use core::time::Duration;
 use std::collections::BTreeSet;
 
 use qordia_core::Scope;
-use qordia_types::manifest_v1 as record;
+use qordia_types::manifest_v1::{self as record, LocalMode};
 use qordia_workspace::Key;
 
 use crate::auth::{service, within_desk};
@@ -21,13 +21,15 @@ pub(crate) fn check(
     issues: &mut Issues,
 ) -> State {
     let state = manifest.state.clone().unwrap_or_default();
-    let seconds = state.local.and_then(|local| local.autosave_seconds);
+    let local = state.local.unwrap_or_default();
     let remote = state.remote.as_ref();
     let workspace = state.defaults.and_then(|defaults| defaults.workspace);
     State {
-        autosave: seconds
+        autosave: local
+            .autosave_seconds
             .and_then(|seconds| issues.keep(autosave(seconds)))
             .unwrap_or(AUTOSAVE),
+        local: local.mode.unwrap_or(LocalMode::Cache),
         remote: remote.and_then(|remote| check_remote(remote, &manifest.apps, desk, issues)),
         workspace: workspace.and_then(|name| issues.keep(team_workspace(&name))),
     }
@@ -115,7 +117,15 @@ mod tests {
     fn a_desk_keeps_its_windows_without_being_told() {
         let state = desk(&json!({})).unwrap().state().clone();
         assert_eq!(state.autosave, Duration::from_secs(30));
+        assert_eq!(state.local, LocalMode::Cache);
         assert_eq!((state.remote, state.workspace), (None, None));
+    }
+
+    #[test]
+    fn a_desk_may_keep_nothing_on_disk() {
+        let local = json!({ "local": { "mode": "memory" } });
+        assert_eq!(desk(&local).unwrap().state().local, LocalMode::Memory);
+        assert!(desk(&json!({ "local": { "mode": "disk" } })).is_err());
     }
 
     #[test]

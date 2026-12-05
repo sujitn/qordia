@@ -23,7 +23,7 @@ use qordia_adapter_tauri::{
 };
 use qordia_auth::{Report, desk_of};
 use qordia_core::Limit;
-use qordia_manifest::Manifest;
+use qordia_manifest::{LocalMode, Manifest};
 use qordia_runtime::{
     ManifestSource, Ports, Runtime, StateSync, load_bytes, load_manifest, manifest_source,
     sign_in_link,
@@ -175,8 +175,11 @@ fn setup(
     let (reports, reported) = sync_channel(Limit::QueueDepth.max());
     let tasks = tauri::async_runtime::handle().inner().clone();
     let random = Arc::new(OsRandom::default());
-    // Not the roaming folder, as Windows copies that to the user's other computers.
-    let state = app.path().app_local_data_dir()?.join("state.db");
+    let state = match manifest.state().local {
+        // Not the roaming folder, as Windows copies that to the user's other computers.
+        LocalMode::Cache => SqliteStore::open(&app.path().app_local_data_dir()?.join("state.db"))?,
+        LocalMode::Memory => SqliteStore::in_memory()?,
+    };
     let remote = manifest.state().remote.as_ref();
     let service = remote.map(|remote| HttpStateService::new(remote.url.clone(), tasks.clone()));
     let service = service.transpose()?;
@@ -192,7 +195,7 @@ fn setup(
         secrets: Arc::new(OsKeyring::new()?),
         presence: Arc::new(OsPresence),
         entropy: random,
-        state: Arc::new(SqliteStore::open(&state)?),
+        state: Arc::new(state),
         sync: service.map(|service| StateSync {
             service: Arc::new(service),
             due,
