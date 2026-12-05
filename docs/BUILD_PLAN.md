@@ -693,7 +693,7 @@ Desktop runtime (no DB credentials)
 - [x] A sample Option B server in another language (for example a 100-line Python or .NET example) passes `@qordia/storage-conformance`.
 - [x] With `state.local.mode = memory`, nothing is written to disk on the client. Scope: the desk's own copy of the user's layouts and state. What apps store in their pages stays in WebView2's profile, and the refresh token in the OS keyring (docs/manifest.md).
 
-Left open when E12 was done (5 Dec 2026): routing by kind (design point 7) and the MySQL and Azure Blob providers, with no milestone yet; the CLI's `storage` commands (M8), publishing the image and chart (M9), building the image from the lockfile (E7), role checks for `team` writes and page storage in memory mode (E6), storage audit events (E4), and policy for `state.local.mode`, with `off`, and the remote URLs (E2), each tracked there.
+Left open when E12 was done (5 Dec 2026): the CLI's `storage` commands (M8), publishing the image and chart (M9), building the image from the lockfile (E7), role checks for `team` writes, routing by kind and page storage in memory mode (E6), a sync before the desk quits (E9), storage audit events (E4), policy for `state.local.mode`, with `off`, and the remote URLs (E2), and the MySQL and Azure Blob providers (after the pilot), each tracked there.
 
 ### Prompt
 ```
@@ -801,6 +801,7 @@ Tasks:
 - **State server:** tenant isolation, retention and per-user deletion (GDPR), backups and HA guidance.
 - **From E12 (tracked TODO):** with `state.local.mode` `memory`, what pages store stays off the disk too: one InPrivate session shared by every webview of the desk, or a profile removed when it quits, on Windows and macOS.
 - **From E12 (tracked TODO):** role checks for writes to `team` scope in `@qordia/storage-server`, the Rust state service and the conformance suite. Until then, team documents are read-only to desks.
+- **From E12 (tracked TODO):** routing by kind (E12, design point 7): `state.remote.kinds` sends a kind to another service with its own scopes, such as layouts to the company's own API and state to `@qordia/storage-server`. E2's lock on the `state.remote` URLs covers the URL of each kind too, so that routing cannot redirect a user's data.
 
 Acceptance:
 - [ ] Two apps without a shared `session` cannot read each other's cookies or storage (test it).
@@ -821,6 +822,7 @@ Tasks:
 - **VDI:** test on Citrix and Azure Virtual Desktop with non-persistent profiles and no GPU; document where the WebView2 user data folder should live.
 - **Window management spike:** Tauri multi-webview for docking groups and tabs (Part D), since it is still unstable and trading users expect it.
 - **Accessibility:** first-party modules meet WCAG 2.2 AA, work with Narrator, NVDA and VoiceOver, and support high contrast (E5 provides the high-contrast theme mode). Add axe checks to CI. Prepare a VPAT.
+- **From E12 (tracked TODO):** the desk syncs once, for a few seconds at most, before it quits or signs out. Without it, the changes since the last sync wait for the next start on that computer, and a desk with `state.local.mode` `memory`, or on a non-persistent profile, loses them.
 
 Acceptance:
 - [ ] Killing a webview process reloads the app within the retry budget.
@@ -949,6 +951,8 @@ Do enterprise milestone E7. List the keys, secrets and accounts it needs and whe
 ```
 
 ## After the pilot
+
+- **From E12 (tracked TODO):** `@qordia/storage-mysql` and `@qordia/storage-azure-blob`, when a customer needs one. Each passes `checkProvider` against the real database in Docker, and the conformance suite behind `@qordia/storage-server`. Until then, a company with either writes its own provider or its own service.
 
 ## E11: Coexistence, .NET client and procurement pack (needs E1 and M7; about 2 weeks)
 
