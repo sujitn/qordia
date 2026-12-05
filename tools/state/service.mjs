@@ -5,17 +5,35 @@ import { text } from 'node:stream/consumers';
 
 import { listen } from '../runtime/launch.mjs';
 
-/** @param {string} segment */
-const decoded = (segment) => Buffer.from(segment, 'base64url').toString();
+const UTF8 = new TextDecoder('utf-8', { fatal: true });
 
 /**
- * The place and document that a path names, with the desk and key that are in base64url there.
+ * The text in a segment, or `undefined` unless the segment is its one spelling in base64url.
+ * @param {string} segment
+ */
+function decoded(segment) {
+  const bytes = Buffer.from(segment, 'base64url');
+  try {
+    return bytes.toString('base64url') === segment ? UTF8.decode(bytes) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The place and document that a path names, with the desk and key that are in base64url there,
+ * or `undefined` if it names none.
  * @param {string} pathname
  */
 function named(pathname) {
   const [desk = '', scope, kind, key] = pathname.split('/').slice(2);
-  const place = [decoded(desk), scope, kind].join('/');
-  return { place, at: key === undefined ? undefined : `${place}/${decoded(key)}` };
+  const parts = [decoded(desk), scope, kind];
+  const text = key === undefined ? '' : decoded(key);
+  if (parts.includes(undefined) || text === undefined) {
+    return undefined;
+  }
+  const place = parts.join('/');
+  return { place, at: key === undefined ? undefined : `${place}/${text}` };
 }
 
 /**
@@ -60,16 +78,21 @@ export async function serveState() {
 
   /**
    * @param {import('node:http').IncomingMessage} request
-   * @param {ReturnType<typeof named> | undefined} name
+   * @param {string} pathname
+   * @param {ReturnType<typeof named>} name
    * @param {string} body
    * @returns {{ status: number, etag?: string, body?: string }}
    */
-  function answer(request, name, body) {
+  function answer(request, pathname, name, body) {
     if (service.down) {
       return { status: 503 };
     }
-    if (name === undefined) {
+    if (pathname === '/v1/capabilities') {
       return { status: 200, body: JSON.stringify({ id: 'test', live: false }) };
+    }
+    if (name === undefined) {
+      // It has no stream of changes, and every other path names a place.
+      return { status: pathname.endsWith('/events') ? 404 : 400 };
     }
     if (name.at === undefined) {
       return { status: 200, body: JSON.stringify(list(`${name.place}/`)) };
@@ -85,11 +108,11 @@ export async function serveState() {
     text(request)
       .then((body) => {
         const { pathname } = new URL(request.url ?? '', service.url);
-        const name = pathname === '/v1/capabilities' ? undefined : named(pathname);
+        const name = named(pathname);
         const path = name?.at ?? name?.place ?? pathname;
         const { method, url, rawHeaders } = request;
         requests.push([method, url, path, ...rawHeaders, body].join('\n'));
-        const { status, etag, body: found } = answer(request, name, body);
+        const { status, etag, body: found } = answer(request, pathname, name, body);
         response.writeHead(status, etag ? { etag } : {}).end(found);
       })
       .catch(console.error);

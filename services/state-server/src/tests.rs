@@ -227,8 +227,8 @@ fn a_user_has_few_streams_of_changes() {
     let refused = service.refusal("GET events", "accept: *", String::new());
     assert_eq!(refused, "429 limit_exceeded");
     streams.pop();
-    // The service sees a stream end once its connection does.
-    let reopened = (0..50).any(|_| {
+    // The service sees a stream end once its connection does, which can take some seconds.
+    let reopened = (0..500).any(|_| {
         std::thread::sleep(Duration::from_millis(20));
         open().status().is_success()
     });

@@ -8,7 +8,7 @@ use qordia_auth::AccessToken;
 use qordia_core::{Limit, describe, lock};
 use qordia_manifest::check_network;
 use qordia_runtime::StateService;
-use qordia_types::state_v1::{Capabilities, DocumentPage, StateDocument};
+use qordia_types::state_v1::{Capabilities, DocumentKind, DocumentPage, StateDocument};
 use qordia_workspace::{
     Etag, Expected, Key, Page, Place, PlatformId, StateStore, StoreError, Stored, encode,
     to_segment,
@@ -164,17 +164,19 @@ impl HttpStore {
         key: &Key,
     ) -> Result<RequestBuilder, StoreError> {
         let (desk, scope, kind) = path(place)?;
-        let path = [&desk, scope, kind, &to_segment(key.as_str())];
+        let key = to_segment(key.as_str());
+        let path = [desk.as_str(), &scope, &kind, &key];
         Ok(self.client.request(method, endpoint(&self.url, &path)))
     }
 }
 
 /// The path of `place` in the protocol: its desk, scope and kind.
-fn path(place: &Place) -> Result<(String, &'static str, &'static str), StoreError> {
+fn path(place: &Place) -> Result<(String, String, String), StoreError> {
     let (scope, kind) = place
         .synced()
         .ok_or_else(|| StoreError::Denied(format!("{place} never leaves this computer")))?;
-    Ok((to_segment(place.desk.as_str()), scope, kind.name()))
+    let kind = DocumentKind::from(kind).to_string();
+    Ok((to_segment(place.desk.as_str()), scope.to_string(), kind))
 }
 
 fn endpoint(service: &Url, path: &[&str]) -> Url {
@@ -259,7 +261,7 @@ impl StateStore for HttpStore {
 
     fn list(&self, place: &Place, after: Option<&Key>) -> Result<Page, StoreError> {
         let (desk, scope, kind) = path(place)?;
-        let mut url = endpoint(&self.url, &[&desk, scope, kind]);
+        let mut url = endpoint(&self.url, &[&desk, &scope, &kind]);
         if let Some(after) = after {
             url.query_pairs_mut()
                 .append_pair("after", &to_segment(after.as_str()));

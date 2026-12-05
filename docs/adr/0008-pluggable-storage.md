@@ -67,8 +67,11 @@ itself, and desks also look every minute, which covers services with several rep
   The issuer is required, because some providers sign tokens for other tenants with the same keys.
 - The user comes from the token only, and the provider only sees the namespace the server made, so
   no URL reaches another user's documents.
-- Limits and the document schemas are generated from `qordia_core::Limit` and `schemas/` into
-  `@qordia/protocol/storage`. The key and desk rules are pinned to Rust's by the conformance suite.
+- The protocol's limits and checks for its documents are generated from `qordia_core::Limit` and
+  `schemas/` into `@qordia/protocol/storage`. `xtask` reads the limits from `limits.rs` rather than
+  linking `qordia-core`, which links the code that codegen writes, and `cargo xtask check codegen`
+  fails unless `state-api.yaml` states each of them as `Limit` has it. The key and desk rules are
+  pinned to Rust's by the conformance suite.
 - Only "401 before anything else" is pinned among the refusals, so an honest service that checks in
   another order passes.
 

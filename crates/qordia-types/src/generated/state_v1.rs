@@ -11,10 +11,8 @@ pub struct Capabilities {
 ///Something changed in a place. The desk then reads what did.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
 pub struct DocumentChanged {
-    ///`workspace`, `state`, `settings` or `theme`.
-    pub kind: ::std::string::String,
-    ///`user` or `team`.
-    pub scope: ::std::string::String,
+    pub kind: DocumentKind,
+    pub scope: DocumentScope,
 }
 ///A document in a page.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
@@ -86,7 +84,7 @@ impl ::std::convert::TryFrom<::std::string::String> for DocumentKind {
 ///Some of the documents in one place, in the order of their keys.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
 pub struct DocumentPage {
-    ///At most 256.
+    ///Each document's key and ETag.
     pub documents: ::std::vec::Vec<DocumentEntry>,
     ///The last key of this page, as it is, if there are more. The desk sends it back, in base64url, as `after`.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]

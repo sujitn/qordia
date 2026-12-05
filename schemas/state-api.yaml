@@ -18,9 +18,9 @@ info:
     Who the user is comes from the access token, never from the URL.
 
     Text in a path or a query, such as a key, is base64url of its UTF-8 without padding (RFC 4648,
-    section 5), so no router, proxy or firewall changes it. Bodies have it as it is. A segment can
-    be 342 characters long, so a service behind IIS or HTTP.sys raises `UrlSegmentMaxLength` from
-    its default of 260.
+    section 5), so no router, proxy or firewall changes it. Bodies have it as it is.
+    A segment can be 342 characters long, so a service behind IIS or HTTP.sys raises
+    `UrlSegmentMaxLength` from its default of 260.
 
     Limits:
     - A key is 1 to 256 bytes of UTF-8 with no control characters (Unicode `Cc`), no white space
@@ -111,7 +111,6 @@ paths:
           schema: { type: string, const: '*' }
       requestBody:
         required: true
-        description: At most 4 MiB.
         content:
           application/json:
             schema:

@@ -1,7 +1,8 @@
 //! `codegen`: JSON Schemas in `schemas/` become Rust types in `qordia-types` (typify) and
 //! TypeScript types in `@qordia/protocol` (json-schema-to-typescript). The FDC3 message
 //! schemas in `schemas/ipc/fdc3/` become one Rust module (see `dacp`); TypeScript gets the same
-//! types from `@finos/fdc3-schema`. It also bundles the `window.fdc3` preload from
+//! types from `@finos/fdc3-schema`. `@qordia/protocol` also gets the Storage Protocol's limits and
+//! standalone checks for its documents. It also bundles the `window.fdc3` preload from
 //! `@qordia/sdk-fdc3` into the Tauri adapter, so building the runtime needs no Node. The output is
 //! committed; `cargo xtask check codegen` fails when it no longer matches its sources, or when the
 //! FDC3 copies differ from the published ones.
@@ -13,10 +14,9 @@ use std::path::Path;
 use typespace::TypespaceTrait;
 use typespace::settings::ContainerType;
 
-use crate::dacp;
 use crate::failure::{self, Context, Failure, Result};
-use crate::process;
 use crate::repo::{self, extension};
+use crate::{dacp, process, protocol};
 
 const RUST_DIR: &str = "crates/qordia-types/src/generated";
 const TS_DIR: &str = "packages/protocol/src/generated";
@@ -78,6 +78,7 @@ pub(crate) fn check(root: &Path) -> Result {
         violations.push("run `cargo xtask codegen` and commit the result".to_owned());
     }
     violations.extend(dacp::drift(root, &files)?);
+    violations.extend(protocol::unstated(root)?);
     failure::from_violations("codegen", &violations)
 }
 
@@ -100,7 +101,7 @@ fn render(root: &Path, files: &[String]) -> Result<Vec<Output>> {
         .iter()
         .filter(|f| f.starts_with("schemas/") && !f.starts_with(&fdc3) && extension(f) == "json")
         .collect();
-    let mut outputs = Vec::with_capacity(schemas.len() * 2 + 4);
+    let mut outputs = Vec::with_capacity(schemas.len() * 2 + 6);
     let mut modules = Vec::with_capacity(schemas.len() + 1);
     for schema in schemas {
         let module = module_name(schema);
@@ -120,6 +121,14 @@ fn render(root: &Path, files: &[String]) -> Result<Vec<Output>> {
     outputs.push(Output {
         path: format!("{TS_DIR}/index.ts"),
         text: ts_index(&modules),
+    });
+    outputs.push(Output {
+        path: format!("{TS_DIR}/limits.ts"),
+        text: protocol::typescript(root)?,
+    });
+    outputs.push(Output {
+        path: format!("{TS_DIR}/checks.ts"),
+        text: node(root, &["tools/codegen-checks.mjs"])?,
     });
     // TypeScript takes the FDC3 types from `@finos/fdc3-schema`, so they are Rust only.
     let bundle = serde_json::from_value(dacp::bundle(root, files)?)

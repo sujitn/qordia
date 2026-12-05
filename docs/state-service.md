@@ -19,7 +19,8 @@ docker compose --env-file .env -f services/state-server/compose.yaml up
 ```
 
 It listens on port 8787 of this computer. Desks on other computers need HTTPS, so put a reverse proxy
-in front of it.
+in front of it. A segment of a path can be 342 characters long, so a proxy on IIS or HTTP.sys needs
+`UrlSegmentMaxLength` raised from its default of 260.
 
 Without Docker, `cargo run -p qordia-state-server` takes these settings from the environment:
 

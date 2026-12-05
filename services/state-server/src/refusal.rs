@@ -19,8 +19,8 @@ pub(crate) enum Refusal {
     NoKeys,
     #[error("there is no such place")]
     NoPlace,
-    #[error("the path is malformed: {0}")]
-    Path(String),
+    #[error("the URL is malformed: {0}")]
+    Url(String),
     #[error("the user has too many streams of changes open: {0}")]
     Streams(CoreError),
     #[error("the body is no document: {0}")]
@@ -42,7 +42,7 @@ impl Classify for Refusal {
         match self {
             Self::NoToken | Self::Token(_) => ErrorCode::Unauthenticated,
             Self::NoKeys => ErrorCode::Unavailable,
-            Self::NoPlace | Self::Path(_) | Self::Body(_) | Self::Unconditional => {
+            Self::NoPlace | Self::Url(_) | Self::Body(_) | Self::Unconditional => {
                 ErrorCode::InvalidInput
             }
             Self::TooLong | Self::Streams(_) => ErrorCode::LimitExceeded,

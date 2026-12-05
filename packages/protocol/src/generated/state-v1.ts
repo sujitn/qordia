@@ -51,7 +51,7 @@ export interface Revision {
  */
 export interface DocumentPage {
   /**
-   * At most 256.
+   * Each document's key and ETag.
    */
   documents: DocumentEntry[];
   /**
@@ -84,14 +84,8 @@ export interface DocumentEntry {
  * via the `definition` "DocumentChanged".
  */
 export interface DocumentChanged {
-  /**
-   * `user` or `team`.
-   */
-  scope: string;
-  /**
-   * `workspace`, `state`, `settings` or `theme`.
-   */
-  kind: string;
+  scope: DocumentScope;
+  kind: DocumentKind;
   [k: string]: unknown;
 }
 /**

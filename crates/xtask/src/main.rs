@@ -16,6 +16,7 @@ mod hygiene;
 mod layers;
 mod miri;
 mod process;
+mod protocol;
 mod purity;
 mod repo;
 

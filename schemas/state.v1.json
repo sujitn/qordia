@@ -53,7 +53,7 @@
       "required": ["documents"],
       "properties": {
         "documents": {
-          "description": "At most 256.",
+          "description": "Each document's key and ETag.",
           "type": "array",
           "items": {
             "$ref": "#/definitions/DocumentEntry"
@@ -89,14 +89,8 @@
       "additionalProperties": true,
       "required": ["scope", "kind"],
       "properties": {
-        "scope": {
-          "description": "`user` or `team`.",
-          "type": "string"
-        },
-        "kind": {
-          "description": "`workspace`, `state`, `settings` or `theme`.",
-          "type": "string"
-        }
+        "scope": { "$ref": "#/definitions/DocumentScope" },
+        "kind": { "$ref": "#/definitions/DocumentKind" }
       }
     },
     "Capabilities": {

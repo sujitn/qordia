@@ -89,8 +89,8 @@ impl Service {
     /// Tells the other desks of the user whose documents in `place` changed.
     fn changed(&self, place: Place) {
         let change = place.synced().map(|(scope, kind)| DocumentChanged {
-            kind: kind.name().to_owned(),
-            scope: scope.to_owned(),
+            kind: kind.into(),
+            scope,
         });
         let listeners = lock(&self.listeners);
         let sender = listeners.get(&(place.desk, place.owner));
@@ -128,17 +128,26 @@ impl FromRequestParts<Arc<Service>> for User {
 impl User {
     /// The place at a path.
     fn place(self, desk: &str, scope: &str, kind: &str) -> Result<Place, Refusal> {
-        let place = Place::at(parsed(desk, PlatformId::parse)?, self.key, scope, kind);
+        let place = Place::at(
+            parsed("the desk", desk, PlatformId::parse)?,
+            self.key,
+            scope,
+            kind,
+        );
         place.ok_or(Refusal::NoPlace)
     }
 }
 
-/// The desk or key in a segment of a path. One that is too long is malformed here, as the path
-/// names no document.
-fn parsed<T>(segment: &str, parse: fn(&str) -> Result<T, CoreError>) -> Result<T, Refusal> {
-    let text = from_segment(segment);
-    let text = text.ok_or_else(|| Refusal::Path("a segment is not base64url".to_owned()))?;
-    parse(&text).map_err(|error| Refusal::Path(error.to_string()))
+/// `what` of a URL, a desk or a key in base64url. One that is too long is malformed here, as the
+/// URL names no document.
+fn parsed<T>(
+    what: &str,
+    text: &str,
+    parse: fn(&str) -> Result<T, CoreError>,
+) -> Result<T, Refusal> {
+    let text = from_segment(text);
+    let text = text.ok_or_else(|| Refusal::Url(format!("{what} is not base64url")))?;
+    parse(&text).map_err(|error| Refusal::Url(format!("{what}: {error}")))
 }
 
 async fn capabilities(State(service): Shared, _: User) -> Json<Capabilities> {
@@ -158,7 +167,8 @@ async fn list(
     Query(After { after }): Query<After>,
 ) -> Result<Json<DocumentPage>, Refusal> {
     let place = user.place(&desk, &scope, &kind)?;
-    let after = after.map(|after| parsed(&after, Key::parse)).transpose()?;
+    let after = after.map(|after| parsed("`after`", &after, Key::parse));
+    let after = after.transpose()?;
     let page = service.with(move |store| Ok(store.list(&place, after.as_ref())?));
     let page = page.await?;
     let entry = |(key, etag): (Key, Etag)| DocumentEntry {
@@ -176,7 +186,10 @@ async fn read(
     user: User,
     Path([desk, scope, kind, key]): Path<[String; 4]>,
 ) -> Result<Response, Refusal> {
-    let (place, key) = (user.place(&desk, &scope, &kind)?, parsed(&key, Key::parse)?);
+    let (place, key) = (
+        user.place(&desk, &scope, &kind)?,
+        parsed("the key", &key, Key::parse)?,
+    );
     let answer = service.with(move |store| {
         let stored = store.read(&place, &key)?.ok_or(Refusal::NotFound)?;
         let etag = [(header::ETAG, quoted(&stored.etag))];
@@ -192,7 +205,10 @@ async fn write(
     headers: HeaderMap,
     body: Body,
 ) -> Result<impl IntoResponse, Refusal> {
-    let (place, key) = (user.place(&desk, &scope, &kind)?, parsed(&key, Key::parse)?);
+    let (place, key) = (
+        user.place(&desk, &scope, &kind)?,
+        parsed("the key", &key, Key::parse)?,
+    );
     place.check_writable()?;
     let expected = expected(&headers)?;
     let body = to_bytes(body, Limit::DocumentBytes.max()).await;
@@ -214,7 +230,10 @@ async fn remove(
     Path([desk, scope, kind, key]): Path<[String; 4]>,
     headers: HeaderMap,
 ) -> Result<StatusCode, Refusal> {
-    let (place, key) = (user.place(&desk, &scope, &kind)?, parsed(&key, Key::parse)?);
+    let (place, key) = (
+        user.place(&desk, &scope, &kind)?,
+        parsed("the key", &key, Key::parse)?,
+    );
     place.check_writable()?;
     let Expected::Is(etag) = expected(&headers)? else {
         return Err(Refusal::Unconditional);
@@ -234,7 +253,7 @@ async fn events(
     Path(desk): Path<String>,
 ) -> Result<impl IntoResponse, Refusal> {
     let ends = Instant::now() + user.lasts.min(STREAM);
-    let desk = parsed(&desk, PlatformId::parse)?;
+    let desk = parsed("the desk", &desk, PlatformId::parse)?;
     let changes = service.listen((desk, Owner::User(user.key)))?;
     let events = unfold(changes, move |mut changes| async move {
         let change = timeout_at(ends, changes.recv()).await.ok()?.ok()?;

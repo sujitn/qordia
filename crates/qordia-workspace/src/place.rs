@@ -71,15 +71,16 @@ pub enum SyncedKind {
 impl SyncedKind {
     /// Every kind.
     pub const ALL: [Self; 4] = [Self::Workspace, Self::Settings, Self::State, Self::Theme];
+}
 
-    /// Its name in the state service's protocol.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Workspace => "workspace",
-            Self::State => "state",
-            Self::Settings => "settings",
-            Self::Theme => "theme",
+/// Its name in the state service's protocol.
+impl From<SyncedKind> for DocumentKind {
+    fn from(kind: SyncedKind) -> Self {
+        match kind {
+            SyncedKind::Workspace => Self::Workspace,
+            SyncedKind::State => Self::State,
+            SyncedKind::Settings => Self::Settings,
+            SyncedKind::Theme => Self::Theme,
         }
     }
 }
@@ -125,10 +126,10 @@ impl Place {
     /// The place's scope and kind in the state service's protocol, or `None` for one that never
     /// leaves this computer.
     #[must_use]
-    pub const fn synced(&self) -> Option<(&'static str, SyncedKind)> {
+    pub const fn synced(&self) -> Option<(DocumentScope, SyncedKind)> {
         match (&self.owner, self.kind) {
-            (Owner::User(_), Kind::Synced(kind)) => Some(("user", kind)),
-            (Owner::Team, Kind::Synced(kind)) => Some(("team", kind)),
+            (Owner::User(_), Kind::Synced(kind)) => Some((DocumentScope::User, kind)),
+            (Owner::Team, Kind::Synced(kind)) => Some((DocumentScope::Team, kind)),
             _ => None,
         }
     }
@@ -189,8 +190,8 @@ impl fmt::Display for Place {
             Owner::Machine => f.write_str("machine/"),
         }?;
         match self.kind {
-            Kind::Synced(kind) => f.write_str(kind.name()),
-            Kind::Marks(kind) => write!(f, "marks.{}", kind.name()),
+            Kind::Synced(kind) => write!(f, "{}", DocumentKind::from(kind)),
+            Kind::Marks(kind) => write!(f, "marks.{}", DocumentKind::from(kind)),
             Kind::Session => f.write_str("session"),
             Kind::Sensitive => f.write_str("sensitive"),
         }
@@ -213,11 +214,14 @@ mod tests {
         let alice = Owner::User(UserKey::of("https://login.example", "alice"));
         let state = Kind::Synced(SyncedKind::State);
         let user = place("trading", alice.clone(), state);
-        assert_eq!(user.synced(), Some(("user", SyncedKind::State)));
+        assert_eq!(
+            user.synced(),
+            Some((DocumentScope::User, SyncedKind::State))
+        );
         assert_eq!(user.marks().unwrap().kind, Kind::Marks(SyncedKind::State));
         assert_eq!(
             place("trading", Owner::Team, state).synced().unwrap().0,
-            "team"
+            DocumentScope::Team
         );
         for (owner, kind) in [
             (Owner::Machine, state),
@@ -232,7 +236,7 @@ mod tests {
     #[test]
     fn a_place_is_where_its_scope_and_kind_say() {
         let alice = UserKey::of("https://login.example", "alice");
-        let at = |scope, kind| {
+        let at = |scope: &str, kind: &str| {
             let desk = PlatformId::parse("trading").unwrap();
             Place::at(desk, alice.clone(), scope, kind)
         };
@@ -240,7 +244,8 @@ mod tests {
             for owner in [Owner::User(alice.clone()), Owner::Team] {
                 let place = place("trading", owner, Kind::Synced(kind));
                 let (scope, kind) = place.synced().unwrap();
-                assert_eq!(at(scope, kind.name()), Some(place));
+                let kind = DocumentKind::from(kind).to_string();
+                assert_eq!(at(&scope.to_string(), &kind), Some(place));
             }
         }
         assert_eq!(at("machine", "state"), None);
