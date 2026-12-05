@@ -15,17 +15,13 @@ python -m venv .venv
 QORDIA_ISSUER=https://login.example.com QORDIA_AUDIENCE=qordia.state .venv/bin/python server.py
 ```
 
-| Setting | What it is |
-|---|---|
-| `QORDIA_ISSUER` | The sign-in provider of the desks, exactly as in their manifests. The service reads its discovery document |
-| `QORDIA_AUDIENCE` | The `aud` of the access tokens for this service |
-| `QORDIA_LISTEN` | Where to listen. `127.0.0.1:8787` unless set |
-
-Then check it as two users, with their access tokens for the service:
+It takes `QORDIA_ISSUER`, `QORDIA_AUDIENCE` and `QORDIA_LISTEN`, as the storage server does in
+[docs/storage-server.md](../../docs/storage-server.md). Then check it as two users, with their access
+tokens for the service:
 
 ```sh
-npx @qordia/storage-conformance --url http://127.0.0.1:8787 --token <a user's token> \
-  --other-token <another user's token>
+QORDIA_TOKEN=<a user's token> QORDIA_OTHER_TOKEN=<another user's token> \
+  npx @qordia/storage-conformance --url http://127.0.0.1:8787
 ```
 
 It has no streams of changes, so the suite skips their checks. In this repository,

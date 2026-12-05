@@ -107,9 +107,10 @@ too deep (413) for the protocol anyway.
 ### The desk
 
 - No database client is in the runtime. An `xtask` check fails the build if one gets in.
-- `state.remote.kinds` can send one kind to another service, such as layouts to one and state to
-  another.
+- `state.remote.kinds`, to send one kind to another service, such as layouts to one and state to
+  another, is not built yet (BUILD_PLAN, E12).
 - `state.local.mode` is `cache` (the default) or `memory`, which keeps nothing of the state on disk.
+  What pages store is outside it.
 
 ## Other milestones
 
@@ -119,7 +120,8 @@ too deep (413) for the protocol anyway.
 | E3 | A `machine` scope, with device certificates |
 | E4 | The server writes audit events. Until then it logs one line for each request, without tokens, keys or documents |
 | E5 | Theme documents in the `theme` kind |
-| E6 | Team writes by role. Until then the team scope is read-only |
+| E6 | Team writes by role. Until then the team scope is read-only. With `memory`, pages' storage off the disk too |
+| M8 | `qordia storage serve`, `test`, `export` and `import` |
 
 ## Consequences
 

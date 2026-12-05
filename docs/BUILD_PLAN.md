@@ -693,7 +693,7 @@ Desktop runtime (no DB credentials)
 - [x] A sample Option B server in another language (for example a 100-line Python or .NET example) passes `@qordia/storage-conformance`.
 - [x] With `state.local.mode = memory`, nothing is written to disk on the client. Scope: the desk's own copy of the user's layouts and state. What apps store in their pages stays in WebView2's profile, and the refresh token in the OS keyring (docs/manifest.md).
 
-Left open when E12 was done (5 Dec 2026): routing by kind (design point 7) and the MySQL and Azure Blob providers, with no milestone yet; the CLI's `storage` commands (M8), publishing the image and chart (M9), building the image from the lockfile (E7), role checks for `team` writes (E6), storage audit events (E4), and policy for `state.local.mode`, with `off`, and the remote URLs (E2), each tracked there.
+Left open when E12 was done (5 Dec 2026): routing by kind (design point 7) and the MySQL and Azure Blob providers, with no milestone yet; the CLI's `storage` commands (M8), publishing the image and chart (M9), building the image from the lockfile (E7), role checks for `team` writes and page storage in memory mode (E6), storage audit events (E4), and policy for `state.local.mode`, with `off`, and the remote URLs (E2), each tracked there.
 
 ### Prompt
 ```
@@ -799,6 +799,7 @@ Tasks:
 - **RBAC:** IdP group claims (E3) map to roles. The app directory, team layouts, modules and team theme are filtered by role on the client and on the state server.
 - **Admin service (moved here from Part D):** a small service next to the state server that serves signed manifests, the app directory, team layouts, team settings and theme, and fleet heartbeat data. It reuses `qordia-types`, `qordia-policy` and `qordia-workspace`.
 - **State server:** tenant isolation, retention and per-user deletion (GDPR), backups and HA guidance.
+- **From E12 (tracked TODO):** with `state.local.mode` `memory`, what pages store stays off the disk too: one InPrivate session shared by every webview of the desk, or a profile removed when it quits, on Windows and macOS.
 - **From E12 (tracked TODO):** role checks for writes to `team` scope in `@qordia/storage-server`, the Rust state service and the conformance suite. Until then, team documents are read-only to desks.
 
 Acceptance:

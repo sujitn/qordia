@@ -17,8 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import jwt
 
-# The limits of the protocol, as `Limit` of @qordia/protocol/storage has them, from
-# crates/qordia-core/src/limits.rs.
+# The limits in schemas/state-api.yaml.
 KEY_BYTES = 256
 DESK_LENGTH = 256
 BODY_BYTES = 4 * 1024 * 1024
@@ -29,7 +28,6 @@ DOCUMENTS_PER_PAGE = 256
 SCOPES = {"user", "team"}
 KINDS = {"workspace", "state", "settings", "theme"}
 ALGORITHMS = ["RS256", "PS256", "ES256"]
-BASE64URL = re.compile(r"[A-Za-z0-9_-]*")
 # Unicode's control characters (`Cc`).
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
@@ -65,7 +63,7 @@ def stale() -> Refusal:
     return Refusal(412, "conflict", "the document has changed since it was read")
 
 
-def keys_of(issuer: str) -> jwt.PyJWKClient:
+def signing_keys(issuer: str) -> jwt.PyJWKClient:
     """The signing keys of `issuer`, where its discovery document says."""
     url = f"{issuer.rstrip('/')}/.well-known/openid-configuration"
     with urllib.request.urlopen(url, timeout=15) as response:
@@ -79,7 +77,7 @@ def keys_of(issuer: str) -> jwt.PyJWKClient:
     return jwt.PyJWKClient(jwks_uri, timeout=15)
 
 
-KEYS = keys_of(ISSUER)
+SIGNING_KEYS = signing_keys(ISSUER)
 
 
 def user_of(authorization: str | None) -> tuple[str, str]:
@@ -90,7 +88,7 @@ def user_of(authorization: str | None) -> tuple[str, str]:
     try:
         claims = jwt.decode(
             token,
-            KEYS.get_signing_key_from_jwt(token),
+            SIGNING_KEYS.get_signing_key_from_jwt(token),
             algorithms=ALGORITHMS,
             audience=AUDIENCE,
             issuer=ISSUER,
@@ -106,18 +104,15 @@ def user_of(authorization: str | None) -> tuple[str, str]:
 
 def text_of(segment: str, what: str) -> str:
     """The text in a segment of the URL: base64url of its UTF-8, without padding."""
-    malformed = invalid(f"the URL is malformed: {what} is not base64url")
-    if not BASE64URL.fullmatch(segment):
-        raise malformed
     try:
         raw = base64.urlsafe_b64decode(segment + "=" * (-len(segment) % 4))
-        text = raw.decode("utf-8")
+        # One spelling only, which also refuses other characters, and other bits at the end of the
+        # last character, which would decode the same.
+        if base64.urlsafe_b64encode(raw).rstrip(b"=").decode() == segment:
+            return raw.decode("utf-8")
     except ValueError:
-        raise malformed from None
-    # One spelling only: other bits at the end of the last character would decode the same.
-    if base64.urlsafe_b64encode(raw).rstrip(b"=").decode() != segment:
-        raise malformed
-    return text
+        pass
+    raise invalid(f"the URL is malformed: {what} is not base64url")
 
 
 def desk_of(segment: str) -> str:
@@ -140,13 +135,9 @@ def key_of(segment: str, what: str = "the key") -> str:
 class Names(dict):
     """An object of a document, which knows whether it had a name twice."""
 
-    twice = False
-
-
-def names(pairs: list[tuple[str, object]]) -> Names:
-    found = Names(pairs)
-    found.twice = len(found) < len(pairs)
-    return found
+    def __init__(self, pairs: list[tuple[str, object]]):
+        super().__init__(pairs)
+        self.twice = len(self) < len(pairs)
 
 
 def finite(text: str) -> float:
@@ -185,7 +176,7 @@ def readable(body: bytes) -> bytes:
     try:
         document = json.loads(
             body.decode("utf-8"),
-            object_pairs_hook=names,
+            object_pairs_hook=Names,
             parse_int=integer,
             parse_float=finite,
             parse_constant=no_constant,
@@ -216,7 +207,6 @@ class Store:
 
     def __init__(self):
         self.lock = threading.Lock()
-        # Each place's documents: their ETags and their bytes, as they came.
         self.places: dict[tuple, dict[str, tuple[str, bytes]]] = {}
 
     def get(self, place: tuple, key: str) -> tuple[str, bytes] | None:
@@ -265,17 +255,17 @@ STORE = Store()
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
-    # How long a connection may keep a thread waiting, in seconds.
+    # Seconds.
     timeout = 60
 
     def answer(self) -> None:
-        self.read = self.started = False
+        self.consumed = self.started = False
         try:
             user = user_of(self.headers.get("Authorization"))
             self.route(user, self.body())
         except Refusal as refusal:
-            # A body left unread would be taken for the next request.
-            self.close_connection = not self.read
+            if not self.consumed:
+                self.discard()
             self.refuse(refusal)
         except Exception:
             self.log_error("a request failed: %s", traceback.format_exc())
@@ -283,25 +273,43 @@ class Handler(BaseHTTPRequestHandler):
             if not self.started:
                 self.refuse(Refusal(503, "unavailable", "the storage service has a problem"))
 
-    # POST and PATCH too, so that they hear 401 or 405 rather than 501, as the reference has it.
-    do_GET = do_PUT = do_DELETE = do_POST = do_PATCH = answer
+    do_GET = do_PUT = do_DELETE = answer
 
-    def body(self) -> bytes:
+    def length(self) -> int:
         lengths = self.headers.get_all("Content-Length", ["0"])
         framed = len(lengths) == 1 and re.fullmatch("[0-9]{1,15}", lengths[0])
         # http.server reads no chunked body.
         if not framed or "Transfer-Encoding" in self.headers:
             raise invalid("the body needs one Content-Length")
-        length = int(lengths[0])
-        self.read = True
+        return int(lengths[0])
+
+    def drain(self, length: int) -> None:
+        while length > 0:
+            read = len(self.rfile.read(min(length, 1 << 16)))
+            length = length - read if read else 0
+
+    def body(self) -> bytes:
+        length = self.length()
+        self.consumed = True
         if length <= BODY_BYTES:
             return self.rfile.read(length)
         # Read to its end and dropped, so that the client hears why rather than having its
         # connection cut. Only a user with a good token gets this far.
-        while length > 0:
-            read = len(self.rfile.read(min(length, 1 << 16)))
-            length = length - read if read else 0
+        self.drain(length)
         raise Refusal(413, "limit_exceeded", "the body is too long")
+
+    def discard(self) -> None:
+        """Drops the body of a request refused before it was read, so that the connection can carry
+        the next one, as a desk whose token has just expired needs. A body that has no one length,
+        or that is too long, closes the connection instead, as it would be taken for a request."""
+        try:
+            length = self.length()
+        except Refusal:
+            length = None
+        if length is None or length > BODY_BYTES:
+            self.close_connection = True
+        else:
+            self.drain(length)
 
     def route(self, user: tuple[str, str], body: bytes) -> None:
         url = urllib.parse.urlsplit(self.path)
@@ -356,8 +364,8 @@ class Handler(BaseHTTPRequestHandler):
         headers = {"WWW-Authenticate": "Bearer"} if refusal.status == 401 else {}
         self.send_json(refusal.status, {"code": refusal.code, "message": refusal.message}, headers)
 
-    def send_json(self, status: int, answer: object, headers: dict[str, str] | None = None) -> None:
-        self.send(status, json.dumps(answer).encode(), headers)
+    def send_json(self, status: int, payload: object, headers: dict[str, str] | None = None) -> None:
+        self.send(status, json.dumps(payload).encode(), headers)
 
     def send(
         self, status: int, body: bytes | None = None, headers: dict[str, str] | None = None
@@ -381,7 +389,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class Server(ThreadingHTTPServer):
-    # How many connections may wait to be accepted. Desks open several at once.
+    # Desks open several connections at once.
     request_queue_size = 64
 
 

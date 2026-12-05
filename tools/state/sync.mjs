@@ -108,7 +108,7 @@ async function check(desk, service, signing) {
   await drive(written, log, home, signing.env);
   const found = checkNoCredential(dir, desk, service, signing.env);
   if (desk.memory) checkNothingKept(desk, found);
-  else checkControls(found);
+  else checkControls(desk, found);
   forget(desk.id);
   await drive(written, log, recorded(atTheOffice), signing.env);
   const later = checkNoCredential(dir, desk, service, signing.env);
@@ -258,14 +258,26 @@ function checkNoCredential(dir, desk, service, env) {
 }
 
 /**
- * Checks that the scan `found` each of `MARKS` where the desk put it, and the runtime's log.
+ * Whether a file is in a folder of `desk`.
+ * @param {Desk} desk
+ */
+function inFoldersOf(desk) {
+  const folders = deskFolders(desk.id);
+  return (/** @type {string} */ at) => folders.some((folder) => at.startsWith(folder));
+}
+
+/**
+ * Checks that the scan `found` each of `MARKS` where `desk` put it, and the runtime's log.
+ * @param {Desk} desk
  * @param {Scan} found
  */
-function checkControls(found) {
+function checkControls(desk, found) {
+  const inFolders = inFoldersOf(desk);
   /** @type {[string, (at: string) => boolean][]} */
   const controls = [
     [MARKS.manifest, (at) => at.endsWith('qordia.json')],
-    [MARKS.state, (at) => basename(at).startsWith('state.db')],
+    // In its folders as `checkNothingKept` has them, which shows that it can find the state there.
+    [MARKS.state, (at) => inFolders(at) && basename(at).startsWith('state.db')],
     [MARKS.state, (at) => at === 'ipc'],
     [MARKS.state, (at) => at === 'traffic'],
     [MARKS.page, (at) => at.includes(`${sep}EBWebView${sep}`)],
@@ -287,8 +299,11 @@ function checkNothingKept(desk, found) {
   ok(folders.length > 0, 'the desk has no folder for the scan to read');
   const files = folders.flatMap((folder) => readdirSync(folder));
   ok(!files.some((name) => name.startsWith('state.db')), 'the desk made a file of documents');
-  const inFolders = (/** @type {string} */ at) => folders.some((folder) => at.startsWith(folder));
-  deepEqual(found.where(MARKS.state).filter(inFolders), [], 'the state was written to disk');
+  deepEqual(
+    found.where(MARKS.state).filter(inFoldersOf(desk)),
+    [],
+    'the state was written to disk',
+  );
 }
 
 /**

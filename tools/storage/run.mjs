@@ -30,8 +30,9 @@ const ANSWER = 30_000;
 
 const named = process.argv.slice(2);
 const chosen = DATABASES.filter(({ provider }) => named.length === 0 || named.includes(provider));
-const python = named.length === 0 || named.includes('python');
-if (chosen.length === 0 && !python) throw new Error(`no provider is named ${named.join(' or ')}`);
+const withPython = named.length === 0 || named.includes('python');
+if (chosen.length === 0 && !withPython)
+  throw new Error(`no provider is named ${named.join(' or ')}`);
 if (chosen.some(({ rust }) => rust)) run('cargo', ['build', '-p', 'qordia-state-server'], '.');
 const issuer = await testIssuer();
 /** @type {string[]} */
@@ -40,7 +41,7 @@ try {
   for (const database of chosen) {
     await report(`the tests on ${database.provider}`, () => test(database));
   }
-  if (python) await report('the tests of the Python sample', testPython);
+  if (withPython) await report('conformance of the Python sample', testPython);
 } finally {
   await issuer.close();
 }
@@ -81,9 +82,10 @@ async function test(database) {
 
 /** Runs the suite on the sample service in Python, which keeps documents in memory. */
 async function testPython() {
-  const service = await start('the Python sample', venv(), [`${SAMPLE}/server.py`], {});
+  const python = venv();
+  const service = await start('the Python sample', python, [`${SAMPLE}/server.py`], {});
   try {
-    await report(`conformance of ${service.name}`, () => conform(service));
+    await conform(service);
   } finally {
     service.stop();
   }
