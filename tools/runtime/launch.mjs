@@ -154,7 +154,7 @@ export function listen(server) {
 }
 
 /** A port that was free a moment ago. */
-async function freePort() {
+export async function freePort() {
   const server = createServer();
   const port = await listen(server);
   server.close();

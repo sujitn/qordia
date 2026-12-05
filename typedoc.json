@@ -8,7 +8,9 @@
     "packages/testing",
     "packages/sdk-fdc3",
     "packages/protocol",
-    "packages/storage-provider-kit"
+    "packages/storage-provider-kit",
+    "packages/storage-server",
+    "packages/storage-conformance"
   ],
   "packageOptions": { "entryPoints": ["src/index.ts"] },
   "out": "docs/api",

@@ -13,9 +13,10 @@ export default defineConfig({
     coverage: {
       // Every file of the SDK counts, tested or not.
       include: [
-        'packages/{protocol,sdk-fdc3,platform,react,testing,storage-provider-kit}/src/**/*.{ts,tsx}',
+        'packages/{protocol,sdk-fdc3,platform,react,testing,storage-provider-kit,storage-server,storage-conformance}/src/**/*.{ts,tsx}',
       ],
-      exclude: ['**/generated/**', '**/*.{test,fixture}.*'],
+      // The commands of the storage packages are run by `pnpm test:storage`.
+      exclude: ['**/generated/**', '**/*.{test,fixture}.*', 'packages/storage-*/src/{main,cli}.ts'],
       reporter: ['text'],
       thresholds: { lines: 90, functions: 90, branches: 90, statements: 90 },
     },

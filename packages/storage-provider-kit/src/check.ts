@@ -17,7 +17,7 @@ interface Context {
 /** An HTTP ETag's characters, without the quotes. */
 const ETAG = /^[!#-~]+$/;
 /** In the byte order of their UTF-8, which is not that of their UTF-16. */
-const ORDERED = ['!', 'A', 'B', 'a', 'b', 'é', '￿', '😀'];
+const ORDERED = ['!', 'A', 'B', 'a', 'b', 'é', '\uffff', '😀'];
 const WRITERS = 8;
 /** How many pages a scan may take, of the whole database. */
 const PAGES = 10_000;
@@ -161,7 +161,7 @@ const CHECKS: Record<string, (context: Context) => Promise<void>> = {
       'a list has another ETag',
     );
     deepEqual(await keys(provider, at, 'B', 3), ['a', 'b', 'é']);
-    deepEqual(await keys(provider, at, 'b0', 2), ['é', '￿']);
+    deepEqual(await keys(provider, at, 'b0', 2), ['é', '\uffff']);
     deepEqual(await keys(provider, at, '😀', 5), []);
     deepEqual(await keys(provider, namespace('empty'), null, 5), []);
   },

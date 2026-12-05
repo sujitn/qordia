@@ -1,0 +1,37 @@
+{
+  "name": "@qordia/storage-conformance",
+  "version": "0.0.0",
+  "description": "Checks that a storage service speaks the Qordia Storage Protocol v1: npx @qordia/storage-conformance --url <url> --token <token> --other-token <token>.",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sujitn/qordia.git",
+    "directory": "packages/storage-conformance"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "sideEffects": false,
+  "bin": {
+    "storage-conformance": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "@qordia/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsup src/index.ts src/cli.ts --format esm --dts --clean",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@qordia/protocol": "workspace:*",
+    "jose": "6.2.19"
+  }
+}

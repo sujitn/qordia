@@ -405,3 +405,7 @@ validate16.errors = vErrors;
 return errors === 0;
 }
 
+/** Every DocumentScope. */
+export const documentScopes: readonly DocumentScope[] = ["user","team"];
+/** Every DocumentKind. */
+export const documentKinds: readonly DocumentKind[] = ["workspace","state","settings","theme"];

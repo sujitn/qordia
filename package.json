@@ -18,9 +18,11 @@
     "conformance": "node tools/conformance/run.mjs",
     "test:sign-in": "node tools/sign-in/run.mjs && node tools/sign-in/link.mjs",
     "test:state": "node tools/state/run.mjs && node tools/state/sync.mjs",
+    "test:storage": "pnpm --filter @qordia/storage-server... build && node tools/storage/run.mjs",
     "changeset": "changeset"
   },
   "devDependencies": {
+    "@qordia/storage-conformance": "workspace:*",
     "@changesets/cli": "^3.1.0",
     "@eslint/js": "^10.0.1",
     "@types/estree": "^1.0.11",

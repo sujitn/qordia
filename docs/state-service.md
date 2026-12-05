@@ -4,7 +4,8 @@ The state service keeps users' layouts and state, so they follow each user from 
 A desk works without it, and then keeps them on the computer only.
 
 This one keeps them in Postgres. Any other service that follows `schemas/state-api.yaml` will do too:
-it replaces documents on condition, and the desks do the rest (ADR 0007).
+it replaces documents on condition, and the desks do the rest (ADR 0007). To keep them in another
+database, see [Storage in your own database](storage-server.md).
 
 Desks send each edit within seconds, and look for those from other computers at least every minute.
 Edits made offline wait on the computer.

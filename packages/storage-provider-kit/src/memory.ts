@@ -16,7 +16,7 @@ export class MemoryProvider implements StorageProvider {
   readonly #namespaces = new Map<string, Map<string, Stored>>();
   #versions = 0;
 
-  id() {
+  id(): Promise<string> {
     return Promise.resolve(this.#id);
   }
 

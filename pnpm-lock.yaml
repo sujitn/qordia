@@ -14,6 +14,9 @@ importers:
       '@eslint/js':
         specifier: ^10.0.1
         version: 10.0.1(eslint@10.16.0)
+      '@qordia/storage-conformance':
+        specifier: workspace:*
+        version: link:packages/storage-conformance
       '@types/estree':
         specifier: ^1.0.11
         version: 1.0.11
@@ -178,11 +181,36 @@ importers:
         specifier: ^14.0.3
         version: 14.0.3
 
+  packages/storage-conformance:
+    dependencies:
+      '@qordia/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      jose:
+        specifier: 6.2.19
+        version: 6.2.19
+
   packages/storage-provider-kit:
     dependencies:
       '@qordia/protocol':
         specifier: workspace:*
         version: link:../protocol
+
+  packages/storage-server:
+    dependencies:
+      '@qordia/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      '@qordia/storage-provider-kit':
+        specifier: workspace:*
+        version: link:../storage-provider-kit
+      jose:
+        specifier: 6.2.19
+        version: 6.2.19
+    devDependencies:
+      '@qordia/storage-conformance':
+        specifier: workspace:*
+        version: link:../storage-conformance
 
   packages/testing:
     dependencies:

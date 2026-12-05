@@ -65,3 +65,11 @@ export interface StorageProvider {
   /** Lets go of the database. */
   close(): Promise<void>;
 }
+
+/**
+ * What a provider package exports as its default: it makes the provider from the server's
+ * settings, such as `QORDIA_POSTGRES_URL`, when the server starts.
+ */
+export type CreateProvider = (
+  env: Readonly<Record<string, string | undefined>>,
+) => Promise<StorageProvider>;

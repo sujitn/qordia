@@ -62,7 +62,9 @@ apart, so they get no other part of it. `scan` pages through every document's lo
 `qordia storage export`, and every provider has it, so every service can move its documents. The
 interface has no `watch`: the server tells desks of changes itself, and desks also look every
 minute, which covers services with several replicas. `checkProvider` of the kit is the contract
-that every provider passes against its real database.
+that every provider passes against its real database. A provider package's default export is a
+`CreateProvider`, which makes the provider from the environment, so the server loads any of them by
+name (`QORDIA_STORAGE_PROVIDER`).
 
 ### The server
 
