@@ -273,7 +273,8 @@ class Handler(BaseHTTPRequestHandler):
             if not self.started:
                 self.refuse(Refusal(503, "unavailable", "the storage service has a problem"))
 
-    do_GET = do_PUT = do_DELETE = answer
+    # POST and PATCH too, so that they hear 401 or 405, as from the Node server, rather than 501.
+    do_GET = do_PUT = do_DELETE = do_POST = do_PATCH = answer
 
     def length(self) -> int:
         lengths = self.headers.get_all("Content-Length", ["0"])
