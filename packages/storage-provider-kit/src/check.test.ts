@@ -65,6 +65,19 @@ class Shared extends MemoryProvider {
   }
 }
 
+/** Keeps each document under its namespace and key joined by a slash, as a bucket might. */
+class Joined extends MemoryProvider {
+  override get(namespace: string, key: string) {
+    return super.get('', `${namespace}/${key}`);
+  }
+  override put(namespace: string, key: string, document: string, ifMatch: string | null) {
+    return super.put('', `${namespace}/${key}`, document, ifMatch);
+  }
+  override delete(namespace: string, key: string, ifMatch: string) {
+    return super.delete('', `${namespace}/${key}`, ifMatch);
+  }
+}
+
 class Utf16 extends MemoryProvider {
   override list(namespace: string, after: string | null, limit: number) {
     return super.list(namespace, null, 1_024).then((entries) => {
@@ -96,6 +109,7 @@ describe('checkProvider', () => {
     ['keeps documents as they came', 'reformats JSON', once(new Reformatting())],
     ['keeps the longest namespaces and keys', 'has a short column', once(new Short())],
     ['keeps namespaces apart', 'has one namespace', once(new Shared())],
+    ['keeps namespaces apart', 'joins namespaces and keys', once(new Joined())],
     ['lists in the byte order of UTF-8, a page at a time', 'sorts UTF-16', once(new Utf16())],
     ['lets one of many writers win', 'races', once(new Racy())],
     ['scans every document, a page at a time', 'scans forever', once(new Endless())],

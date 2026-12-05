@@ -10,7 +10,11 @@
     "packages/protocol",
     "packages/storage-provider-kit",
     "packages/storage-server",
-    "packages/storage-conformance"
+    "packages/storage-conformance",
+    "packages/storage-postgres",
+    "packages/storage-sqlserver",
+    "packages/storage-mongodb",
+    "packages/storage-s3"
   ],
   "packageOptions": { "entryPoints": ["src/index.ts"] },
   "out": "docs/api",

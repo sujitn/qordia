@@ -30,9 +30,22 @@ QORDIA_STORAGE_PROVIDER=<provider package> QORDIA_ISSUER=https://login.example.c
 | `QORDIA_TLS_CERT`, `QORDIA_TLS_KEY` | Files of a certificate and its key, in PEM, to serve HTTPS. Without them, put a proxy with HTTPS in front |
 
 Each provider package takes its own settings, such as the address of its database, from the
-environment too. Access tokens must be JWTs, signed with RS256, PS256 or ES256. Who the user is
-comes from the token, so nobody reads or changes the documents of another user. The team's documents
-are read-only to desks until E6.
+environment too:
+
+| Provider | Settings |
+|---|---|
+| `@qordia/storage-postgres` | `QORDIA_POSTGRES_URL`, such as `postgres://user:password@host/database?sslmode=verify-full`. Postgres 13 or later. It uses the tables of the Rust service, so both can share a database |
+| `@qordia/storage-sqlserver` | `QORDIA_SQLSERVER_CONNECTION`, such as `Server=host,1433;Database=qordia;User Id=qordia;Password=...;Encrypt=true`. SQL Server 2019 or later, or Azure SQL |
+| `@qordia/storage-mongodb` | `QORDIA_MONGODB_URL`, such as `mongodb://user:password@host/qordia?authSource=admin`, naming the database. MongoDB 6 or later |
+| `@qordia/storage-s3` | `QORDIA_S3_BUCKET`, and `QORDIA_S3_PREFIX`, a folder of at most 64 bytes such as `qordia/`, to share it. `QORDIA_S3_ENDPOINT` for a store other than AWS, such as MinIO, which needs conditional writes. The region and credentials come from the AWS SDK's own settings, such as `AWS_REGION` and a role |
+
+Each makes its tables, or its indexes, if they are not there. After that, its user needs only to read
+and write them. The S3 provider needs a bucket that is there, and leaves an empty object where it
+deletes a document.
+
+Access tokens must be JWTs, signed with RS256, PS256 or ES256. Who the user is comes from the token,
+so nobody reads or changes the documents of another user. The team's documents are read-only to
+desks until E6.
 
 A segment of a path can be 342 characters long, so a proxy on IIS or HTTP.sys needs
 `UrlSegmentMaxLength` raised from its default of 260.
@@ -57,8 +70,10 @@ export default create;
 ```
 
 The provider keeps JSON text by namespace and key, and replaces or deletes it only if its ETag is
-the one given. Test it against your real database with `checkProvider` of the kit, which opens it
-twice and throws with the name of the first check that fails:
+the one given. A database that sorts rows by namespace and key can make its `scan` pages and
+cursors with `scanFrom` and `scanPage` of the kit. Test it against your real database with
+`checkProvider` of the kit, which opens it twice and throws with the name of the first check that
+fails:
 
 ```ts
 import { checkProvider } from '@qordia/storage-provider-kit';

@@ -1,0 +1,35 @@
+{
+  "name": "@qordia/storage-s3",
+  "version": "0.0.0",
+  "description": "Keeps the documents of @qordia/storage-server in an S3 bucket, or a store that speaks S3 with conditional writes.",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sujitn/qordia.git",
+    "directory": "packages/storage-s3"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "@qordia/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsup src/index.ts --format esm --dts --clean",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "3.1184.0",
+    "@qordia/protocol": "workspace:*",
+    "@qordia/storage-provider-kit": "workspace:*"
+  }
+}

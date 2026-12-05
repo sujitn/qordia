@@ -11,7 +11,8 @@ export default defineConfig({
     globalSetup: ['tools/build-agent.ts'],
     include: ['{packages,modules,tools}/**/*.test.{ts,tsx,js}'],
     coverage: {
-      // Every file of the SDK counts, tested or not.
+      // Every file of the SDK counts, tested or not. Providers need their databases, so
+      // `pnpm test:storage` tests them.
       include: [
         'packages/{protocol,sdk-fdc3,platform,react,testing,storage-provider-kit,storage-server,storage-conformance}/src/**/*.{ts,tsx}',
       ],

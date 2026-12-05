@@ -1,0 +1,38 @@
+{
+  "name": "@qordia/storage-sqlserver",
+  "version": "0.0.0",
+  "description": "Keeps the documents of @qordia/storage-server in SQL Server 2019 or later, or Azure SQL.",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sujitn/qordia.git",
+    "directory": "packages/storage-sqlserver"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "@qordia/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsup src/index.ts --format esm --dts --clean",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@qordia/protocol": "workspace:*",
+    "@qordia/storage-provider-kit": "workspace:*",
+    "mssql": "12.8.4"
+  },
+  "devDependencies": {
+    "@types/mssql": "12.3.2"
+  }
+}

@@ -9,14 +9,21 @@ import { poll } from '../runtime/devtools.mjs';
 const START = 120_000;
 
 /**
- * Starts `image` with `env`, publishes its `port`, and waits until `ready` runs in it without
- * failing. Returns the address of the port, and how to stop it.
- * @param {string} image
- * @param {Record<string, string>} env
- * @param {number} port
- * @param {string[]} ready
+ * A database in Docker.
+ * @typedef {object} Image
+ * @property {string} image
+ * @property {Record<string, string>} env
+ * @property {number} port Where it listens.
+ * @property {string[]} [args] What it runs, if not what the image says.
+ * @property {string[]} ready A command that runs in it without failing once it is ready.
  */
-export async function container(image, env, port, ready) {
+
+/**
+ * Starts `image`, publishes its port, and waits until it is ready. Returns the address of the
+ * port, how to run a command in it, and how to stop it.
+ * @param {Image} image
+ */
+export async function container({ image, env, port, args = [], ready }) {
   const name = `qordia-storage-${randomBytes(4).toString('hex')}`;
   const settings = Object.entries(env).flatMap(([key, value]) => ['-e', `${key}=${value}`]);
   docker([
@@ -29,12 +36,14 @@ export async function container(image, env, port, ready) {
     '-p',
     `127.0.0.1::${String(port)}`,
     image,
+    ...args,
   ]);
   const stop = () => docker(['rm', '-f', name]);
+  const exec = (/** @type {string[]} */ command) => docker(['exec', name, ...command]);
   const [address = ''] = docker(['port', name, String(port)]).split(/\r?\n/);
   const answers = () => {
     try {
-      docker(['exec', name, ...ready]);
+      exec(ready);
       return Promise.resolve(true);
     } catch {
       return Promise.resolve(undefined);
@@ -46,11 +55,11 @@ export async function container(image, env, port, ready) {
     stop();
     throw error;
   }
-  return { address, stop };
+  return { address, exec, stop };
 }
 
-/** A random password for a database. */
-export const password = () => randomBytes(16).toString('hex');
+/** A random password for a database, with the kinds of character that SQL Server asks for. */
+export const password = () => `Qd-${randomBytes(16).toString('hex')}`;
 
 /** @param {string[]} args */
 function docker(args) {

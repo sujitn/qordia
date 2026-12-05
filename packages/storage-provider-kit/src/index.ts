@@ -8,6 +8,7 @@
 export { checkProvider } from './check';
 export { MemoryProvider } from './memory';
 export { longestNamespace, namespace, userKey } from './namespace';
+export { type Placed, scanFrom, scanPage } from './scan';
 
 /** A document as a provider keeps it. */
 export interface Stored {

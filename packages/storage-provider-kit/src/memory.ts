@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import type { StorageProvider, Stored } from './index';
+import { type Placed, scanFrom, scanPage } from './scan';
 
 /** Orders text as the bytes of its UTF-8 do. */
 function byUtf8(a: string, b: string): number {
@@ -59,20 +60,15 @@ export class MemoryProvider implements StorageProvider {
     return Promise.resolve(entries.sort((a, b) => byUtf8(a.key, b.key)).slice(0, limit));
   }
 
-  /** Its cursor is the last location of the page, as JSON. */
   scan(cursor: string | null, limit: number) {
+    const [place, key] = scanFrom(cursor);
     const all = [...this.#namespaces].flatMap(([namespace, documents]) =>
-      [...documents.keys()].map((key) => ({
-        namespace,
-        key,
-        at: JSON.stringify([namespace, key]),
-      })),
+      [...documents.keys()].map((name): Placed => ({ place: namespace, key: name })),
     );
-    const later = all.filter(({ at }) => cursor === null || byUtf8(at, cursor) > 0);
-    const page = later.sort((a, b) => byUtf8(a.at, b.at)).slice(0, limit);
-    const last = later.length > limit ? page.at(-1)?.at : undefined;
-    const found = page.map(({ namespace, key }) => ({ namespace, key }));
-    return Promise.resolve({ found, cursor: last ?? null });
+    const byPlace = (a: Placed, b: Placed) => byUtf8(a.place, b.place) || byUtf8(a.key, b.key);
+    // Every namespace sorts after '', so a scan from no cursor finds them all.
+    const later = all.filter((row) => byPlace(row, { place, key }) > 0).sort(byPlace);
+    return Promise.resolve(scanPage(later.slice(0, limit), limit));
   }
 
   close() {

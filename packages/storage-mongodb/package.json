@@ -1,0 +1,34 @@
+{
+  "name": "@qordia/storage-mongodb",
+  "version": "0.0.0",
+  "description": "Keeps the documents of @qordia/storage-server in MongoDB 6 or later.",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sujitn/qordia.git",
+    "directory": "packages/storage-mongodb"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "@qordia/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsup src/index.ts --format esm --dts --clean",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@qordia/storage-provider-kit": "workspace:*",
+    "mongodb": "7.10.0"
+  }
+}

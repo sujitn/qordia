@@ -66,6 +66,28 @@ that every provider passes against its real database. A provider package's defau
 `CreateProvider`, which makes the provider from the environment, so the server loads any of them by
 name (`QORDIA_STORAGE_PROVIDER`).
 
+- **Postgres** runs the SQL of the Rust adapter, from its files, which `cargo xtask codegen` copies
+  into the provider, so the two services can share a database;
+  `pnpm test:storage` writes through one and reads and replaces through the other.
+- **SQL Server** keeps text as `varchar` in `Latin1_General_100_BIN2_UTF8`, so keys sort by their
+  bytes, and converts each parameter to it in SQL, as drivers send text as UTF-16.
+- **MongoDB** sets no collation, so strings sort by their bytes, and a unique index on the place
+  and key makes a create conditional.
+- **S3** names each object with base32hex of the namespace and of the key, which sorts as their
+  bytes do, each cut into parts of 250 characters, as MinIO takes no longer part, and ended with
+  `-`, as MinIO refuses an object whose name is the folder of another. Every write is a conditional
+  `PutObject`. MinIO ignores `If-Match` on `DeleteObject`, so a delete writes an empty object on
+  condition instead, which reads as nothing and is written over on condition. An ETag is the hash
+  of the bytes, so a write that changes no byte keeps it. AWS has honoured `If-Match` on
+  `DeleteObject` since 2025; once MinIO, the store the tests run on, does too, a delete can remove
+  the object, and lists no longer page through the empty ones.
+
+A service refuses a body that a desk could not read with serde, though `JSON.parse` can: a name
+twice in the document or its `revision`, an `at` not written as an integer of 64 bits, a number too
+large for a double, half of a surrogate pair, or a `value` more than 126 levels deep.
+The Node server finds names and `at` in one scan of the text, then walks what `JSON.parse` made; a
+reviver of `JSON.parse` would make a large body take ten times as long.
+
 ### The server
 
 - It trusts one issuer (`QORDIA_ISSUER`) and one audience (`QORDIA_AUDIENCE`), with the token rules of

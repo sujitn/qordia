@@ -88,9 +88,10 @@ export const DOCUMENTS: Readonly<Record<string, Check>> = {
 
   'lets one desk win when many change a document at once': async (context) => {
     const at = path(context.desk, 'user', 'state', 'k');
-    const race = async (headers: Record<string, string>) => {
+    // Each racer sends other bytes than any before, as an ETag may be a hash of them.
+    const race = async (headers: Record<string, string>, from: number) => {
       const racers = Array.from({ length: RACERS }, (_, n) =>
-        context.call('PUT', at, { headers, body: document(n) }),
+        context.call('PUT', at, { headers, body: document(from + n) }),
       );
       const statuses = (await Promise.all(racers)).map(({ status }) => status);
       deepEqual(
@@ -98,8 +99,8 @@ export const DOCUMENTS: Readonly<Record<string, Check>> = {
         [204, ...Array<number>(RACERS - 1).fill(412)],
       );
     };
-    await race({ 'if-none-match': '*' });
-    await race({ 'if-match': etagOf(await context.call('GET', at)) });
+    await race({ 'if-none-match': '*' }, 0);
+    await race({ 'if-match': etagOf(await context.call('GET', at)) }, RACERS);
   },
 
   'keeps what desks send, older or newer, as desks decide which wins': async (context) => {
