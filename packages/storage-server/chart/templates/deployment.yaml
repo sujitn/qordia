@@ -1,0 +1,96 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "storage.name" . }}
+  labels:
+    {{- include "storage.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicas }}
+  selector:
+    matchLabels:
+      {{- include "storage.labels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "storage.labels" . | nindent 8 }}
+    spec:
+      {{- with .Values.serviceAccount }}
+      serviceAccountName: {{ . }}
+      {{- end }}
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        # The image's user, node.
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: storage
+          image: "{{ required "image.repository is not set" .Values.image.repository }}:{{ required "image.tag is not set" .Values.image.tag }}"
+          ports:
+            - name: storage
+              containerPort: 8787
+          env:
+            - name: QORDIA_STORAGE_PROVIDER
+              {{- if eq .Values.provider "memory" }}
+              {{- fail "provider memory keeps documents in each replica: use a database" }}
+              {{- end }}
+              value: {{ required "provider is not set" .Values.provider | quote }}
+            - name: QORDIA_ISSUER
+              value: {{ required "issuer is not set" .Values.issuer | quote }}
+            - name: QORDIA_AUDIENCE
+              value: {{ required "audience is not set" .Values.audience | quote }}
+            {{- if .Values.tlsSecret }}
+            - name: QORDIA_TLS_CERT
+              value: /tls/tls.crt
+            - name: QORDIA_TLS_KEY
+              value: /tls/tls.key
+            {{- end }}
+            {{- range $name, $value := .Values.env }}
+            - name: {{ $name }}
+              value: {{ $value | quote }}
+            {{- end }}
+          {{- with .Values.secret }}
+          envFrom:
+            - secretRef:
+                name: {{ . }}
+          {{- end }}
+          # Until the Service sends it no more requests.
+          lifecycle:
+            preStop:
+              exec:
+                command: [sleep, '5']
+          # The protocol's own endpoints need a token, so the probes only connect.
+          readinessProbe:
+            tcpSocket:
+              port: storage
+          livenessProbe:
+            tcpSocket:
+              port: storage
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- if .Values.tlsSecret }}
+          volumeMounts:
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+          {{- end }}
+      {{- if .Values.tlsSecret }}
+      volumes:
+        - name: tls
+          secret:
+            secretName: {{ .Values.tlsSecret }}
+      {{- end }}

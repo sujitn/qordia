@@ -6,6 +6,9 @@ import { readFileSync } from 'node:fs';
 import { loadProvider } from './load';
 import { createStorageServer } from './server';
 
+/** How long the server waits for its requests when it is told to stop, in ms. */
+const DRAIN = 10_000;
+
 function fail(why: string): never {
   console.error(why);
   process.exit(2);
@@ -50,10 +53,14 @@ const { host, port } = address(listen);
 server.listen(port, host, () => {
   console.log(`listening on ${listen}`);
 });
+// Requests under way finish. Streams of changes never do, so they end after a while, and their desks
+// connect again, to another replica.
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {
-    server.close();
-    server.closeAllConnections();
-    void provider.close();
+    server.close(() => void provider.close());
+    server.closeIdleConnections();
+    setTimeout(() => {
+      server.closeAllConnections();
+    }, DRAIN).unref();
   });
 }

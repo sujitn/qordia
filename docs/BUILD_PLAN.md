@@ -522,6 +522,7 @@ Design:
 - Module, extension and theme trust (after M6): entries must pin an exact version and an integrity hash (`sha512-…`, the npm format). The module host refuses a hash mismatch or a registry outside `AllowedModuleRegistries`.
 - `schemas/policy.v1.json` is the single source of truth. Codegen produces ADMX/ADML templates and a macOS `.mobileconfig` sample from it.
 - CLI: `qordia manifest sign` and `qordia validate --policy <file>`.
+- **From E12 (tracked TODO):** policy sets and locks `state.local.mode`, which gains `off` (no local store at all), and locks the `state.remote` URLs so users cannot redirect their data.
 
 Acceptance:
 - [ ] With `RequireSignedManifest`, an unsigned or wrongly signed manifest is refused with a clear error; a signed one opens.
@@ -569,6 +570,7 @@ Design:
 - Crash reporting: minidumps for runtime and webview crashes, kept locally and uploaded only to a policy-set endpoint.
 - `qordia diagnostics`: one zip with logs, versions, policy, a redacted manifest and recent audit records.
 - Optional fleet heartbeat (policy): runtime version, WebView2 version, OS and update ring.
+- **From E12 (tracked TODO):** `@qordia/storage-server` and the Rust state service emit audit events for document writes, deletes and refusals, with the user and the place but never the document.
 
 Acceptance:
 - [ ] Each audit event type is emitted by a test and appears in the file, syslog and OTLP sinks.
@@ -795,6 +797,7 @@ Tasks:
 - **RBAC:** IdP group claims (E3) map to roles. The app directory, team layouts, modules and team theme are filtered by role on the client and on the state server.
 - **Admin service (moved here from Part D):** a small service next to the state server that serves signed manifests, the app directory, team layouts, team settings and theme, and fleet heartbeat data. It reuses `qordia-types`, `qordia-policy` and `qordia-workspace`.
 - **State server:** tenant isolation, retention and per-user deletion (GDPR), backups and HA guidance.
+- **From E12 (tracked TODO):** role checks for writes to `team` scope in `@qordia/storage-server`, the Rust state service and the conformance suite. Until then, team documents are read-only to desks.
 
 Acceptance:
 - [ ] Two apps without a shared `session` cannot read each other's cookies or storage (test it).
@@ -869,6 +872,7 @@ Tasks:
 - `qordia doctor`: checks Node, WebView2, the runtime cache, signatures and manifest validity. It never asks for Rust unless the user works on a Rust extension.
 - Every error message names the problem, the file and line, and the fix, with a docs link.
 - Templates are generated from one source per framework, with no hand-copied variants.
+- **From E12 (tracked TODO):** `qordia storage serve --provider <package>` (local dev, over `@qordia/storage-server`), `qordia storage test <url>` (over `@qordia/storage-conformance`), and `qordia storage export` and `import`, which move documents between services as JSON lines.
 
 Acceptance:
 - [ ] CI job on clean Windows and macOS runners **with no Rust toolchain on PATH** (assert `cargo` is absent) runs `npx create-qordia`, `qordia dev` (smoke), and both `qordia package` modes successfully.
@@ -892,6 +896,7 @@ Tasks:
   - publish checksums and an SBOM
   - publish to GitHub Releases and as `@qordia/runtime-*` npm packages with npm provenance
   - CI secrets only; never commit certificates
+  - **From E12 (tracked TODO):** push the `@qordia/storage-server` image to a registry and its Helm chart as an OCI artifact, then give the chart's `image.repository` that default
 - Shared runtime installer: a per-user and a machine-wide MSI on Windows and a PKG on macOS. It installs the launcher, registers `qordia://`, and supports Fixed Version WebView2 and admin config (registry or config file path).
 - Side-by-side runtimes: the launcher keeps several runtime versions and starts the one a manifest pins, with a fallback rule and a cleanup policy.
 - Updates: the runtime self-updates via the Tauri updater plugin (stable and beta channels, per-deployment pin, rollback). Desks update by changing the manifest and app bundles on the server, with no reinstall.
@@ -926,6 +931,7 @@ Tasks:
 - **Supply chain (can start now):** SLSA build provenance with Sigstore attestations for every binary and npm package, a signed CycloneDX SBOM per artifact, npm trusted publishing instead of tokens, `cargo-vet`, `cargo-audit` and `npm audit` gates, and grouped Dependabot or Renovate updates. `qordia verify <file>` checks signature, provenance and SBOM.
 - **WebView2:** default to Evergreen as Microsoft recommends, keep Fixed Version as an option and document that the customer must then patch it. Check a minimum WebView2 version at start-up with a clear error. A weekly CI job runs smoke and conformance tests against WebView2 Beta and Dev. Document the `UpdatesSuppressed` window and the `DowngradeVersion` policy (generally available since June 2026, rolls one app back to N-1 or N-2).
 - **Platform matrix:** publish supported Windows and macOS versions and the WebView2 minimum.
+- **From E12 (tracked TODO):** build the `@qordia/storage-server` image from `pnpm-lock.yaml`, not from what npm resolves when it is built, and run the conformance suite against the image itself in CI.
 - **Group Policy and MDM files:** ship the E2 ADMX/ADML and `.mobileconfig` with the installers, with Intune, SCCM, GPO and Jamf guides.
 
 Acceptance:

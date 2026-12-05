@@ -9,6 +9,7 @@ two ways (ADR 0008):
 
 Both follow the Storage Protocol v1, `schemas/state-api.yaml`. The service checks tokens and limits,
 and replaces a document only if it is the version the desk read. Desks decide which edit wins.
+[Why the desk never holds database credentials](security/storage.md) has the security model.
 
 ## Option A: the storage server
 
@@ -57,6 +58,40 @@ service has a problem, and the log says what it was.
 The server tells a desk of a change only if both are on the same replica. Desks on others see it
 within a minute.
 
+### In Docker or Kubernetes
+
+The image has the server and the four providers above. Build it from the root of the repository, and
+give it the same settings. It listens on port 8787:
+
+```sh
+docker build -f packages/storage-server/Dockerfile -t qordia-storage-server .
+docker run -p 127.0.0.1:8787:8787 --env-file storage.env qordia-storage-server
+```
+
+For a provider of your own, install it in an image made from this one:
+
+```dockerfile
+FROM qordia-storage-server
+USER root
+RUN npm install my-provider
+USER node
+```
+
+The Helm chart in `packages/storage-server/chart` runs the image you pushed to your registry. It
+takes the provider's secret settings, such as `QORDIA_POSTGRES_URL`, from a Secret that you make, and
+its `values.yaml` says what else it takes:
+
+```sh
+kubectl create secret generic qordia-storage --from-literal=QORDIA_POSTGRES_URL=postgres://...
+helm install storage packages/storage-server/chart \
+  --set image.repository=registry.example.com/qordia-storage-server --set image.tag=1.0.0 \
+  --set provider=@qordia/storage-postgres --set secret=qordia-storage \
+  --set issuer=https://login.example.com --set audience=qordia.state
+```
+
+The pods run as a user other than root, on a file system they cannot write. When told to stop, a
+server lets the requests under way finish, for up to 10 seconds.
+
 ## Write a provider
 
 A provider package's default export is a `CreateProvider` of `@qordia/storage-provider-kit`. The
@@ -81,7 +116,10 @@ import { checkProvider } from '@qordia/storage-provider-kit';
 test('keeps documents as the server needs', () => checkProvider(() => create(process.env)));
 ```
 
-## Option B: check your own service
+## Option B: your own service
+
+A service of your own follows `schemas/state-api.yaml`. [`examples/storage-python`](../examples/storage-python)
+is one, in a file of Python, with what a real one adds. Check yours as two users:
 
 ```sh
 QORDIA_TOKEN=<a user's token> QORDIA_OTHER_TOKEN=<another user's token> \
@@ -90,4 +128,5 @@ QORDIA_TOKEN=<a user's token> QORDIA_OTHER_TOKEN=<another user's token> \
 
 It checks documents, conditions, isolation, limits and streams of changes, as two users, and removes
 what it writes. Each `--bad-token` is a token the service must refuse, such as an expired one.
-`pnpm test:storage` runs it against the services of this repository, on databases in Docker.
+`pnpm test:storage` runs it against the services of this repository, on databases in Docker, and
+against the sample in Python, which needs Python 3.12 or later.
