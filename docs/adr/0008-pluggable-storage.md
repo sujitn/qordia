@@ -84,9 +84,10 @@ name (`QORDIA_STORAGE_PROVIDER`).
 
 A service refuses a body that a desk could not read with serde, though `JSON.parse` can: a name
 twice in the document or its `revision`, an `at` not written as an integer of 64 bits, a number too
-large for a double, half of a surrogate pair, or a `value` more than 126 levels deep.
-The Node server finds names and `at` in one scan of the text, then walks what `JSON.parse` made; a
-reviver of `JSON.parse` would make a large body take ten times as long.
+large for a double, or half of a surrogate pair. The Node server finds names and `at` in one scan
+of the text, then walks what `JSON.parse` made; a reviver of `JSON.parse` would make a large body
+take ten times as long. Like serde, it answers 400 for a `value` more than 126 levels deep, which is
+too deep (413) for the protocol anyway.
 
 ### The server
 

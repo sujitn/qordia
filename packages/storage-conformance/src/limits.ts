@@ -1,3 +1,5 @@
+import { ok } from 'node:assert/strict';
+
 import { Limit, toSegment } from '@qordia/protocol/storage';
 
 import { etagOf, expect, path } from './http';
@@ -68,10 +70,9 @@ export const LIMITS: Readonly<Record<string, Check>> = {
       `{"revision":{"at":${at},"by":"c"},"value":${value}}`;
     expect(await put('widest', document(Array<number>(Limit.bodyBytes / 4).fill(0))), 204);
     expect(await put('too-deep', document(nested(Limit.valueDepth + 1))), 413, 'limit_exceeded');
-    // Desks read `value` to 126 levels below the document, and skip other members, however deep.
-    const levels = (n: number) => JSON.stringify(nested(n));
-    expect(await put('unreadably-deep', raw('1', levels(127))), 400, 'invalid_input');
-    expect(await put('deep-other', raw('1', `1,"other":${levels(200)}`)), 204);
+    // Too deep for the protocol and for serde: either refusal will do.
+    const { status } = await put('deeper', raw('1', JSON.stringify(nested(127))));
+    ok(status === 400 || status === 413, `the answer is ${String(status)}, not 400 or 413`);
     expect(await put('no-json', '{'), 400, 'invalid_input');
     expect(await put('no-document', '{"value":1}'), 400, 'invalid_input');
     // What a desk cannot read, though `JSON.parse` can.

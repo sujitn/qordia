@@ -29,8 +29,7 @@ info:
     - A body is at most 4 MiB, and `value` at most 120 levels of arrays and objects deep.
     - A body is JSON that every desk can read: the document and its `revision` have no name
       twice, `revision.at` is written as an integer of 64 bits (`0`, or `-?[1-9][0-9]*`), every
-      number fits a 64-bit float, no string or name has half of a surrogate pair, and `value` is
-      at most 126 levels deep: deeper, it is malformed (400) rather than too deep (413).
+      number fits a 64-bit float, and no string or name has half of a surrogate pair.
     - A place holds at most 1024 documents. A page lists at most 256, in the byte order of the
       UTF-8 of their keys.
     - A user has at most 16 streams of changes open.
