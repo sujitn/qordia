@@ -12,7 +12,9 @@ export default defineConfig({
     include: ['{packages,modules,tools}/**/*.test.{ts,tsx,js}'],
     coverage: {
       // Every file of the SDK counts, tested or not.
-      include: ['packages/{protocol,sdk-fdc3,platform,react,testing}/src/**/*.{ts,tsx}'],
+      include: [
+        'packages/{protocol,sdk-fdc3,platform,react,testing,storage-provider-kit}/src/**/*.{ts,tsx}',
+      ],
       exclude: ['**/generated/**', '**/*.{test,fixture}.*'],
       reporter: ['text'],
       thresholds: { lines: 90, functions: 90, branches: 90, statements: 90 },

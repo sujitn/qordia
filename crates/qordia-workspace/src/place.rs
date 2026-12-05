@@ -252,6 +252,30 @@ mod tests {
         assert_eq!(at("user", "sensitive"), None);
     }
 
+    /// `@qordia/storage-provider-kit` has the same names, so the Rust and Node servers share one
+    /// database.
+    #[test]
+    fn places_are_named_as_the_node_server_names_them() {
+        let alice = UserKey::of("https://login.example", "alice");
+        let key = "7fed9e998d3d156cc6b26f2dbf3c0ed7f7f1ee0ce74b14fa3e283eaf713c2de0";
+        let workspace = place(
+            "trading",
+            Owner::User(alice),
+            Kind::Synced(SyncedKind::Workspace),
+        );
+        assert_eq!(
+            workspace.to_string(),
+            format!("trading/user.{key}/workspace")
+        );
+        let theme = place("trading", Owner::Team, Kind::Synced(SyncedKind::Theme));
+        assert_eq!(theme.to_string(), "trading/team/theme");
+        let desk = "d".repeat(qordia_core::Limit::IdLength.max());
+        let user = || Owner::User(UserKey::of("", ""));
+        let lengths = SyncedKind::ALL.map(|kind| place(&desk, user(), Kind::Synced(kind)));
+        let longest = lengths.iter().map(|it| it.to_string().len()).max();
+        assert_eq!(longest, Some(336));
+    }
+
     #[test]
     fn users_of_two_providers_are_two_users() {
         let alice = UserKey::of("https://a.example", "alice");

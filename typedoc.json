@@ -7,7 +7,8 @@
     "packages/react",
     "packages/testing",
     "packages/sdk-fdc3",
-    "packages/protocol"
+    "packages/protocol",
+    "packages/storage-provider-kit"
   ],
   "packageOptions": { "entryPoints": ["src/index.ts"] },
   "out": "docs/api",

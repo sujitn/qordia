@@ -56,9 +56,13 @@ The Rust service (`services/state-server`) stays as the reference, and passes th
 ### The provider interface
 
 A provider stores JSON text by namespace and key, and replaces or deletes it only if its ETag is
-the expected one. The namespace is what the server took from the token and the path, and its `id`
-is the same string as Rust's `Place`. The interface has no `watch`: the server tells desks of changes
-itself, and desks also look every minute, which covers services with several replicas.
+the expected one. The namespace is a string that the server makes from the token and the path, the
+same text as Rust's `Place`, so both servers can share one database. Providers only keep namespaces
+apart, so they get no other part of it. `scan` pages through every document's location for
+`qordia storage export`, and every provider has it, so every service can move its documents. The
+interface has no `watch`: the server tells desks of changes itself, and desks also look every
+minute, which covers services with several replicas. `checkProvider` of the kit is the contract
+that every provider passes against its real database.
 
 ### The server
 
