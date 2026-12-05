@@ -11,6 +11,7 @@ use qordia_runtime::StateService;
 use qordia_types::state_v1::{Capabilities, DocumentPage, StateDocument};
 use qordia_workspace::{
     Etag, Expected, Key, Page, Place, PlatformId, StateStore, StoreError, Stored, encode,
+    to_segment,
 };
 use reqwest::header::{CONTENT_TYPE, ETAG, IF_MATCH, IF_NONE_MATCH};
 use reqwest::redirect::Policy;
@@ -97,7 +98,7 @@ impl StateService for HttpStateService {
             }
             old.task.abort();
         }
-        let url = endpoint(&self.url, &[desk.as_str(), "events"]);
+        let url = endpoint(&self.url, &[&to_segment(desk.as_str()), "events"]);
         let request = self.client.get(url).bearer_auth(token.expose());
         let task = self.tasks.spawn(follow(request.timeout(STREAM), changed));
         *stream = Some(Stream {
@@ -162,16 +163,18 @@ impl HttpStore {
         place: &Place,
         key: &Key,
     ) -> Result<RequestBuilder, StoreError> {
-        let (scope, kind) = sent(place)?;
-        let path = [place.desk.as_str(), scope, kind, key.as_str()];
+        let (desk, scope, kind) = path(place)?;
+        let path = [&desk, scope, kind, &to_segment(key.as_str())];
         Ok(self.client.request(method, endpoint(&self.url, &path)))
     }
 }
 
-/// The scope and kind of `place` in the protocol.
-fn sent(place: &Place) -> Result<(&'static str, &'static str), StoreError> {
-    let synced = place.synced().map(|(scope, kind)| (scope, kind.name()));
-    synced.ok_or_else(|| StoreError::Denied(format!("{place} never leaves this computer")))
+/// The path of `place` in the protocol: its desk, scope and kind.
+fn path(place: &Place) -> Result<(String, &'static str, &'static str), StoreError> {
+    let (scope, kind) = place
+        .synced()
+        .ok_or_else(|| StoreError::Denied(format!("{place} never leaves this computer")))?;
+    Ok((to_segment(place.desk.as_str()), scope, kind.name()))
 }
 
 fn endpoint(service: &Url, path: &[&str]) -> Url {
@@ -255,10 +258,11 @@ impl StateStore for HttpStore {
     }
 
     fn list(&self, place: &Place, after: Option<&Key>) -> Result<Page, StoreError> {
-        let (scope, kind) = sent(place)?;
-        let mut url = endpoint(&self.url, &[place.desk.as_str(), scope, kind]);
+        let (desk, scope, kind) = path(place)?;
+        let mut url = endpoint(&self.url, &[&desk, scope, kind]);
         if let Some(after) = after {
-            url.query_pairs_mut().append_pair("after", after.as_str());
+            url.query_pairs_mut()
+                .append_pair("after", &to_segment(after.as_str()));
         }
         let page: DocumentPage = self.get(url)?;
         let entry = |key: &str, etag: String| Ok((Key::stored(key)?, Etag(etag.into())));

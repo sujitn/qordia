@@ -1,0 +1,97 @@
+# 0008: Pluggable storage
+
+- Status: accepted
+- Date: 2026-12-05
+- Milestone: E12
+- Changes: M5's `schemas/state-api.yaml`, where keys go in the path percent-encoded, and ADR 0007,
+  where `theme` waits for E5
+
+## Context
+
+Companies want layouts and state in a database they already run: Postgres, SQL Server, MongoDB or
+an S3 bucket. Desks must not hold that database's credentials or connect to it. They call a storage
+service over HTTPS with the user's access token, as they do in M5.
+
+M5 already left every decision about a document to the desk (ADR 0007), so a service only has to
+replace a document on condition. E12 freezes that protocol and lets anyone serve it, with no Rust
+installed anywhere.
+
+## Decision
+
+### Storage Protocol v1 is frozen
+
+`schemas/state-api.yaml` is version 1.0.0. It only grows in ways old desks and services ignore.
+Before freezing it:
+
+- **Text in a path or query is base64url** of its UTF-8, without padding. Keys of apps' state all
+  have slashes (`app/<app>/<name>`). With default settings, Tomcat and Spring Security refuse an
+  encoded slash, Apache answers 404, and ASP.NET Core leaves it encoded in route values. The companies
+  most likely to write their own service use those. Nobody runs Qordia yet, so M5's paths change.
+  `qordia-workspace` has the codec (`to_segment`, `from_segment`), which reads only the one
+  base64url spelling of each text. A segment can be 342 characters, over the default limit of IIS
+  and HTTP.sys, so the protocol says to raise it there.
+- **`theme` is a kind now**, as a kind added later would break services that check the list. Desks
+  sync it, and it stays empty until E5. The scopes and kinds are listed once, in `state.v1.json`, and
+  Rust does not build if one there has no `SyncedKind`.
+- **The rules are written down**: keys, desks, 4 MiB, 120 levels, 1024 documents in a place, 256 in a
+  page in byte order. A key or desk that is too long is malformed (400), not too large.
+- **ETags**: two versions share one only if their bytes are the same, which S3's ETags are. A desk's
+  marks only go wrong if different bytes shared one.
+- **Members**: a service keeps `revision.at`, `revision.by` and `value` as they are, and may drop
+  other members, as the Rust service does.
+- **Streams**: at most `Limit::LiveStreamsPerUser` (16) for each user, then 429.
+- **No `machine` scope**: a service cannot tell a machine from a user's token. It can come with E3's
+  device certificates, as a capability.
+
+### Two ways to serve it
+
+- **Option A**: `@qordia/storage-server` (Node.js) with a provider package for the database. Each
+  provider implements the `StorageProvider` interface of `@qordia/storage-provider-kit`. First-party
+  providers: Postgres, SQL Server, MongoDB and S3. MySQL and Azure Blob come next.
+- **Option B**: the company's own service, in any language, proven with
+  `@qordia/storage-conformance`. `examples/storage-python` is one.
+
+The Rust service (`services/state-server`) stays as the reference, and passes the same suite.
+
+### The provider interface
+
+A provider stores JSON text by namespace and key, and replaces or deletes it only if its ETag is
+the expected one. The namespace is what the server took from the token and the path, and its `id`
+is the same string as Rust's `Place`. The interface has no `watch`: the server tells desks of changes
+itself, and desks also look every minute, which covers services with several replicas.
+
+### The server
+
+- It trusts one issuer (`QORDIA_ISSUER`) and one audience (`QORDIA_AUDIENCE`), with the token rules of
+  the Rust service. `QORDIA_JWKS_URL` is optional, as the issuer's discovery document names the keys.
+  The issuer is required, because some providers sign tokens for other tenants with the same keys.
+- The user comes from the token only, and the provider only sees the namespace the server made, so
+  no URL reaches another user's documents.
+- Limits and the document schemas are generated from `qordia_core::Limit` and `schemas/` into
+  `@qordia/protocol/storage`. The key and desk rules are pinned to Rust's by the conformance suite.
+- Only "401 before anything else" is pinned among the refusals, so an honest service that checks in
+  another order passes.
+
+### The desk
+
+- No database client is in the runtime. An `xtask` check fails the build if one gets in.
+- `state.remote.kinds` can send one kind to another service, such as layouts to one and state to
+  another.
+- `state.local.mode` is `cache` (the default) or `memory`, which keeps nothing of the state on disk.
+
+## Other milestones
+
+| Milestone | What E12 leaves for it |
+|---|---|
+| E2 | Policy can lock `state.remote` and `state.local.mode` |
+| E3 | A `machine` scope, with device certificates |
+| E4 | The server writes audit events. Until then it logs one line for each request, without tokens, keys or documents |
+| E5 | Theme documents in the `theme` kind |
+| E6 | Team writes by role. Until then the team scope is read-only |
+
+## Consequences
+
+- Desks and services of M5 do not talk to those of E12. Nobody runs either yet.
+- A server with several replicas tells desks of a change only if they listen on the same replica.
+  The others see it within a minute.
+- `state.local.mode: off` waits until something needs it.

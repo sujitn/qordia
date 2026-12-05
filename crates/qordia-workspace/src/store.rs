@@ -7,7 +7,8 @@ use qordia_types::state_v1::StateDocument;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::place::{Key, Place};
+use crate::key::Key;
+use crate::place::Place;
 
 /// The `StateStore` port: documents, each replaced only by someone who knows the one there. The
 /// desk's database, its state service and the service's own database implement it, and `fakes` has

@@ -79,7 +79,7 @@ async function atTheOffice(port) {
   await closed(port, '//app-', 10_000);
 
   const sent = service.requests.join('\n');
-  ok(sent.includes('app%2F') && sent.includes('"dark"'), 'the record has what desks send');
+  ok(sent.includes('/state/app/') && sent.includes('"dark"'), 'the record has what desks send');
   ok(!sent.includes(SECRET), 'a sensitive key left the computer');
   const [, claims = ''] = /Bearer [\w-]+\.([\w-]+)/.exec(sent) ?? [];
   match(Buffer.from(claims, 'base64url').toString(), /"aud":"state"/);

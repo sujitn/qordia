@@ -7,7 +7,8 @@ use qordia_core::{Limit, Timestamp};
 use qordia_types::state_v1::StateDocument;
 use serde_json::Value;
 
-use crate::place::{Key, Kind, Place, SyncedKind};
+use crate::key::Key;
+use crate::place::{Kind, Place, SyncedKind};
 use crate::revision::{next_revision, schema_version};
 use crate::store::{Etag, Expected, StateStore, StoreError, Stored};
 use crate::sync::{check_queue, entries};

@@ -1,16 +1,37 @@
 openapi: 3.1.0
 info:
-  title: Qordia state service
-  version: '1'
+  title: Qordia Storage Protocol
+  version: '1.0.0'
   description: |
     Keeps each user's layouts and state for the desks of one company, so they follow the user from
     machine to machine.
 
-    It stores documents and refuses a stale write. It never looks inside one: which of two edits
-    wins, and migrations, are the desk's work (`qordia-workspace`). So any service that can replace
-    a document on condition can be one.
+    Version 1 is frozen. It only grows in ways that desks and services ignore, such as new optional
+    members in answers or new capabilities. Anything else is `/v2`.
+
+    A service stores documents and refuses a stale write. It never reads `revision` or `value`:
+    it never merges two edits, never migrates a document, and never refuses one for being older.
+    Which edit wins, and migrations, are the desk's work (`qordia-workspace`). So any service that
+    can replace a document on condition can be one. It answers with `revision.at`, `revision.by`
+    and `value` as they were sent, and may drop other members.
 
     Who the user is comes from the access token, never from the URL.
+
+    Text in a path or a query, such as a key, is base64url of its UTF-8 without padding (RFC 4648,
+    section 5), so no router, proxy or firewall changes it. Bodies have it as it is. A segment can
+    be 342 characters long, so a service behind IIS or HTTP.sys raises `UrlSegmentMaxLength` from
+    its default of 260.
+
+    Limits:
+    - A key is 1 to 256 bytes of UTF-8 with no control characters (Unicode `Cc`), no white space
+      (Unicode `White_Space`) at either end, and is not `.` or `..`.
+    - A desk is 1 to 256 visible ASCII characters (`!` to `~`).
+    - A body is at most 4 MiB, and `value` at most 120 levels of arrays and objects deep.
+    - A place holds at most 1024 documents. A page lists at most 256, in the byte order of the
+      UTF-8 of their keys.
+    - A user has at most 16 streams of changes open.
+
+    Any request may get `429` or `503`, perhaps with `Retry-After`: the desk tries again later.
   license:
     name: MIT OR Apache-2.0
     identifier: MIT OR Apache-2.0
@@ -44,8 +65,8 @@ paths:
       parameters:
         - name: after
           in: query
-          description: The `next` of the page before.
-          schema: { type: string }
+          description: The `next` of the page before, in base64url.
+          schema: { type: string, pattern: '^[A-Za-z0-9_-]+$' }
       responses:
         '200':
           description: A page of keys and their ETags.
@@ -136,8 +157,10 @@ paths:
             text/event-stream:
               schema:
                 $ref: state.v1.json#/definitions/DocumentChanged
+        '400': { $ref: '#/components/responses/Invalid' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyStreams' }
 
 components:
   securitySchemes:
@@ -146,33 +169,38 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: |
-        From the desk's sign-in provider, for this service's audience. Documents belong to the
-        token's issuer and subject.
+        From the desk's sign-in provider, the one issuer the service trusts, for this service's
+        audience, such as `qordia.state`. It is signed with RS256, PS256 or ES256, and has `iss`,
+        `sub`, `aud`, `exp` and `iat`, with 60 seconds allowed for clocks that differ. Documents
+        belong to its issuer and subject.
 
   parameters:
     desk:
       name: desk
       in: path
       required: true
-      description: The desk's `platform.id`, so desks that share a service keep their own layouts.
-      schema: { type: string }
+      description: |
+        The desk's `platform.id` in base64url, so desks that share a service keep their own layouts.
+      schema: { type: string, pattern: '^[A-Za-z0-9_-]+$' }
     scope:
       name: scope
       in: path
       required: true
       description: "`user` is the token's user. `team` is everyone who uses the service, and read-only."
-      schema: { type: string, enum: [user, team] }
+      schema:
+        $ref: state.v1.json#/definitions/DocumentScope
     kind:
       name: kind
       in: path
       required: true
-      schema: { type: string, enum: [workspace, state, settings] }
+      schema:
+        $ref: state.v1.json#/definitions/DocumentKind
     key:
       name: key
       in: path
       required: true
-      description: Percent-encoded, at most 256 bytes before that. Never `.` or `..`.
-      schema: { type: string }
+      description: The document's key in base64url.
+      schema: { type: string, pattern: '^[A-Za-z0-9_-]+$' }
     ifMatch:
       name: If-Match
       in: header
@@ -181,12 +209,16 @@ components:
 
   headers:
     ETag:
-      description: Changes with every write, and never comes back, even for a document made again.
+      description: |
+        Strong, with its quotes, and the same here and in pages, byte for byte. Two versions share
+        one only if their bytes are the same.
       schema: { type: string }
 
   responses:
     Invalid:
-      description: The key, the place or the document is malformed (`invalid_input`).
+      description: |
+        The key, the place or the document is malformed, including a key or desk that is too long,
+        and a body too deep to read (`invalid_input`).
       content: &error
         application/json:
           schema:
@@ -204,7 +236,11 @@ components:
       description: The document is not the one the desk last saw (`conflict`). It reads it, decides which edit wins, and tries again.
       content: *error
     TooLarge:
-      description: The document is too large, or the user has too many (`limit_exceeded`).
+      description: |
+        The body, `value` or the place would be over one of the limits above (`limit_exceeded`).
+      content: *error
+    TooManyStreams:
+      description: The user has as many streams of changes open as the service allows (`limit_exceeded`).
       content: *error
     Unconditional:
       description: The request has neither `If-Match` nor `If-None-Match` (`invalid_input`).

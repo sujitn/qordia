@@ -14,7 +14,8 @@ use qordia_core::{CoreError, Limit};
 use qordia_types::state_v1::{Revision, StateDocument};
 use serde::{Deserialize, Serialize};
 
-use crate::place::{Key, Owner, Place};
+use crate::key::Key;
+use crate::place::{Owner, Place};
 use crate::revision::newer;
 use crate::store::{Etag, Expected, StateStore, StoreError, Stored};
 

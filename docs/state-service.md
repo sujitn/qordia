@@ -19,7 +19,7 @@ docker compose --env-file .env -f services/state-server/compose.yaml up
 ```
 
 It listens on port 8787 of this computer. Desks on other computers need HTTPS, so put a reverse proxy
-in front of it. The proxy must pass the path on as it is: keys have encoded slashes (`%2F`) in them.
+in front of it.
 
 Without Docker, `cargo run -p qordia-state-server` takes these settings from the environment:
 

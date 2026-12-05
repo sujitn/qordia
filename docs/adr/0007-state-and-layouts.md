@@ -100,7 +100,7 @@ the M4 broker, so the desk needs `auth`, and the scopes must be among `auth.scop
 |---|---|
 | E2 | Policy can lock the `state` section |
 | E3 | One builder makes every HTTP client in `qordia-adapter-http` |
-| E5 | The protocol's `settings` kind is there. `theme` is added |
+| E5 | The protocol's `settings` and `theme` kinds are there (`theme` since E12, ADR 0008) |
 | E6 | `rusqlite` can use SQLCipher. Team documents wait for admin publishing, so until then whoever runs the service adds them to its database |
 | E12 | The protocol is there. Other services and the conformance suite build on it |
 

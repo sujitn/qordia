@@ -2,6 +2,9 @@
 
 /**
  * What happens.
+ *
+ * This interface was referenced by `WorkspaceEvent`'s JSON-Schema
+ * via the `definition` "WorkspaceEventType".
  */
 export type WorkspaceEventType = 'workspace.saving';
 

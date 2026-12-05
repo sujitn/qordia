@@ -5,7 +5,23 @@ import { text } from 'node:stream/consumers';
 
 import { listen } from '../runtime/launch.mjs';
 
-/** Starts a service. While `down`, it refuses every request. */
+/** @param {string} segment */
+const decoded = (segment) => Buffer.from(segment, 'base64url').toString();
+
+/**
+ * The place and document that a path names, with the desk and key that are in base64url there.
+ * @param {string} pathname
+ */
+function named(pathname) {
+  const [desk = '', scope, kind, key] = pathname.split('/').slice(2);
+  const place = [decoded(desk), scope, kind].join('/');
+  return { place, at: key === undefined ? undefined : `${place}/${decoded(key)}` };
+}
+
+/**
+ * Starts a service. While `down`, it refuses every request. Its record of each request has the
+ * path with what is in base64url decoded.
+ */
 export async function serveState() {
   /** @type {Map<string, { etag: string, body: string }>} */
   const documents = new Map();
@@ -44,34 +60,36 @@ export async function serveState() {
 
   /**
    * @param {import('node:http').IncomingMessage} request
+   * @param {ReturnType<typeof named> | undefined} name
    * @param {string} body
    * @returns {{ status: number, etag?: string, body?: string }}
    */
-  function answer(request, body) {
+  function answer(request, name, body) {
     if (service.down) {
       return { status: 503 };
     }
-    const { pathname } = new URL(request.url ?? '', service.url);
-    const path = pathname.split('/').slice(2).map(decodeURIComponent);
-    if (path[0] === 'capabilities') {
+    if (name === undefined) {
       return { status: 200, body: JSON.stringify({ id: 'test', live: false }) };
     }
-    const at = path.join('/');
-    if (path.length === 3) {
-      return { status: 200, body: JSON.stringify(list(`${at}/`)) };
+    if (name.at === undefined) {
+      return { status: 200, body: JSON.stringify(list(`${name.place}/`)) };
     }
     if (request.method !== 'GET') {
-      return change(at, request, body);
+      return change(name.at, request, body);
     }
-    const there = documents.get(at);
+    const there = documents.get(name.at);
     return there ? { status: 200, ...there } : { status: 404 };
   }
 
   const server = createServer((request, response) => {
     text(request)
       .then((body) => {
-        requests.push([request.method, request.url, ...request.rawHeaders, body].join('\n'));
-        const { status, etag, body: found } = answer(request, body);
+        const { pathname } = new URL(request.url ?? '', service.url);
+        const name = pathname === '/v1/capabilities' ? undefined : named(pathname);
+        const path = name?.at ?? name?.place ?? pathname;
+        const { method, url, rawHeaders } = request;
+        requests.push([method, url, path, ...rawHeaders, body].join('\n'));
+        const { status, etag, body: found } = answer(request, name, body);
         response.writeHead(status, etag ? { etag } : {}).end(found);
       })
       .catch(console.error);

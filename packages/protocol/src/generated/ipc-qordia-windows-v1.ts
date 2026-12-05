@@ -2,6 +2,9 @@
 
 /**
  * What happened: an app's window opened or closed, or an open window moved, changed size, or gained or lost the keyboard.
+ *
+ * This interface was referenced by `WindowEvent`'s JSON-Schema
+ * via the `definition` "WindowEventType".
  */
 export type WindowEventType =
   | 'app.launched'
@@ -20,6 +23,9 @@ export interface WindowEvent {
 }
 /**
  * An open app window: the app instance it shows, and where it is.
+ *
+ * This interface was referenced by `WindowEvent`'s JSON-Schema
+ * via the `definition` "WindowInfo".
  */
 export interface WindowInfo {
   /**
@@ -43,6 +49,9 @@ export interface WindowInfo {
 }
 /**
  * Where a window's top left corner is on the desktop, in logical pixels.
+ *
+ * This interface was referenced by `WindowEvent`'s JSON-Schema
+ * via the `definition` "Position".
  */
 export interface Position {
   /**
@@ -56,6 +65,9 @@ export interface Position {
 }
 /**
  * The size of a window's content, in logical pixels.
+ *
+ * This interface was referenced by `WindowEvent`'s JSON-Schema
+ * via the `definition` "Size".
  */
 export interface Size {
   /**

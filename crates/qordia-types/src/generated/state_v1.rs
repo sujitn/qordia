@@ -11,7 +11,7 @@ pub struct Capabilities {
 ///Something changed in a place. The desk then reads what did.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
 pub struct DocumentChanged {
-    ///`workspace`, `state` or `settings`.
+    ///`workspace`, `state`, `settings` or `theme`.
     pub kind: ::std::string::String,
     ///`user` or `team`.
     pub scope: ::std::string::String,
@@ -24,14 +24,124 @@ pub struct DocumentEntry {
     ///Its key.
     pub key: ::std::string::String,
 }
+///What a place holds: saved workspaces, the values of state keys, the user's settings, or themes.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+)]
+pub enum DocumentKind {
+    #[serde(rename = "workspace")]
+    Workspace,
+    #[serde(rename = "state")]
+    State,
+    #[serde(rename = "settings")]
+    Settings,
+    #[serde(rename = "theme")]
+    Theme,
+}
+impl ::std::fmt::Display for DocumentKind {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Workspace => f.write_str("workspace"),
+            Self::State => f.write_str("state"),
+            Self::Settings => f.write_str("settings"),
+            Self::Theme => f.write_str("theme"),
+        }
+    }
+}
+impl ::std::str::FromStr for DocumentKind {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "workspace" => Ok(Self::Workspace),
+            "state" => Ok(Self::State),
+            "settings" => Ok(Self::Settings),
+            "theme" => Ok(Self::Theme),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for DocumentKind {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for DocumentKind {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
 ///Some of the documents in one place, in the order of their keys.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
 pub struct DocumentPage {
     ///At most 256.
     pub documents: ::std::vec::Vec<DocumentEntry>,
-    ///The `after` of the next page, if there is one.
+    ///The last key of this page, as it is, if there are more. The desk sends it back, in base64url, as `after`.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub next: ::std::option::Option<::std::string::String>,
+}
+///Whose documents a place holds: the user's own, or their team's, which users only read.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+)]
+pub enum DocumentScope {
+    #[serde(rename = "user")]
+    User,
+    #[serde(rename = "team")]
+    Team,
+}
+impl ::std::fmt::Display for DocumentScope {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::User => f.write_str("user"),
+            Self::Team => f.write_str("team"),
+        }
+    }
+}
+impl ::std::str::FromStr for DocumentScope {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "user" => Ok(Self::User),
+            "team" => Ok(Self::Team),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for DocumentScope {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for DocumentScope {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
 }
 ///Which save this is. Of two, the one with the later `at` is newer, or else the one with the greater `by`.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
@@ -41,10 +151,36 @@ pub struct Revision {
     ///The desk that saved it: a random id.
     pub by: ::std::string::String,
 }
-///One saved thing, such as a workspace or the value of a state key. Stores keep it whole and read only its revision.
+///One saved thing, such as a workspace or the value of a state key. Stores keep `revision` and `value` as they are, and only the desk reads them.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
 pub struct StateDocument {
     pub revision: Revision,
     ///What was saved, as any JSON.
     pub value: ::serde_json::Value,
+}
+/// Error types.
+pub mod error {
+    /// Error from a `TryFrom` or `FromStr` implementation.
+    pub struct ConversionError(::std::borrow::Cow<'static, str>);
+    impl ::std::error::Error for ConversionError {}
+    impl ::std::fmt::Display for ConversionError {
+        fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> Result<(), ::std::fmt::Error> {
+            ::std::fmt::Display::fmt(&self.0, f)
+        }
+    }
+    impl ::std::fmt::Debug for ConversionError {
+        fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> Result<(), ::std::fmt::Error> {
+            ::std::fmt::Debug::fmt(&self.0, f)
+        }
+    }
+    impl From<&'static str> for ConversionError {
+        fn from(value: &'static str) -> Self {
+            Self(value.into())
+        }
+    }
+    impl From<String> for ConversionError {
+        fn from(value: String) -> Self {
+            Self(value.into())
+        }
+    }
 }
