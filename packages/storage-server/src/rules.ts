@@ -2,6 +2,7 @@
 // limits of `qordia_core::Limit`.
 import type { IncomingMessage } from 'node:http';
 
+import type { StateDocument } from '@qordia/protocol';
 import {
   Limit,
   fromSegment,
@@ -99,41 +100,153 @@ function bodyOf(request: IncomingMessage): Promise<Buffer> {
   });
 }
 
+const noDocument = (why: string) =>
+  new Refusal(400, 'invalid_input', `the body is no document: ${why}`);
+
+/** An integer as serde reads an `i64`: no fraction, no exponent and no `-0`. */
+const INTEGER = /^(0|-?[1-9][0-9]{0,18})$/;
+
+/** Where the string that starts at `start` of the JSON `text` ends, at its closing quote. */
+function stringEnd(text: string, start: number): number {
+  let end = start;
+  // Each pass moves on to a later quote, of which there are fewer than characters.
+  for (;;) {
+    end = text.indexOf('"', end + 1);
+    if (end < 0) return text.length;
+    let slashes = 0;
+    while (text.charCodeAt(end - 1 - slashes) === 92) slashes += 1;
+    if (slashes % 2 === 0) return end;
+  }
+}
+
+/**
+ * What serde reads in JSON text that `JSON.parse` does not keep: whether the document or its
+ * `revision` has a name twice, and how `revision.at` is written.
+ */
+class Names {
+  twice = false;
+  at = '';
+  /** For each array or object open where the scan is: its names, if it is the document or its revision. */
+  readonly #open: (Set<string> | null)[] = [];
+  #name = '';
+  readonly #colon = /\s*:\s*/y;
+  readonly #number = /[^\s,}]*/y;
+
+  constructor(text: string) {
+    const structure = /["{}[\]]/g;
+    // Each pass moves on to a later quote or bracket.
+    for (let found = structure.exec(text); found && !this.twice; found = structure.exec(text)) {
+      if (found[0] === '"') structure.lastIndex = this.#string(text, found.index);
+      else this.#bracket(found[0]);
+    }
+  }
+
+  #bracket(char: string) {
+    if (char === '{') {
+      const revision = this.#open[0] && this.#open.length === 1 && this.#name === 'revision';
+      this.#open.push(this.#open.length === 0 || revision ? new Set() : null);
+    } else if (char === '[') {
+      this.#open.push(null);
+    } else {
+      this.#open.pop();
+    }
+  }
+
+  /** Reads the string that starts at `start`, and returns where the scan goes on. */
+  #string(text: string, start: number): number {
+    const end = stringEnd(text, start);
+    const names = this.#open.at(-1);
+    this.#colon.lastIndex = end + 1;
+    // Only a name has a colon after it.
+    if (names && this.#colon.test(text)) {
+      this.#name = JSON.parse(text.slice(start, end + 1)) as string;
+      this.twice ||= names.has(this.#name);
+      names.add(this.#name);
+      if (this.#open.length === 2 && this.#name === 'at') {
+        this.#number.lastIndex = this.#colon.lastIndex;
+        this.at = this.#number.exec(text)?.[0] ?? '';
+      }
+    }
+    return end + 1;
+  }
+}
+
+/**
+ * The document in `text`, if it is JSON that desks can read. They read it with serde, which refuses
+ * a name twice in the document or its revision, and an `at` not written as an integer of 64 bits.
+ */
+function parse(text: string): StateDocument {
+  const parsed: unknown = JSON.parse(text);
+  const { twice, at } = new Names(text);
+  if (twice) throw noDocument('it has a name twice');
+  if (!isStateDocument(parsed)) throw noDocument('it needs `revision` and `value`');
+  if (!INTEGER.test(at) || BigInt.asIntN(64, BigInt(at)) !== BigInt(at)) {
+    throw noDocument('`revision.at` is no integer of 64 bits');
+  }
+  return parsed;
+}
+
 /** The document in the body of `request`, as its text, which the service keeps as it is. */
 export async function documentOf(request: IncomingMessage): Promise<string> {
   const body = await bodyOf(request);
-  let parsed: unknown;
+  let document: StateDocument;
   let text: string;
   try {
     text = UTF8.decode(body);
-    parsed = JSON.parse(text);
+    document = parse(text);
   } catch (error) {
-    throw new Refusal(400, 'invalid_input', `the body is no document: ${String(error)}`);
+    throw error instanceof Refusal ? error : noDocument(String(error));
   }
-  if (!isStateDocument(parsed)) {
-    throw new Refusal(
-      400,
-      'invalid_input',
-      'the body is no document: it needs `revision` and `value`',
-    );
-  }
-  if (tooDeep(parsed.value)) {
+  if (tooDeep(document)) {
     throw new Refusal(413, 'limit_exceeded', 'the value is too deep');
   }
   return text;
 }
 
-/** Whether `value` has more than `Limit.valueDepth` levels of arrays and objects. */
-function tooDeep(value: unknown): boolean {
-  const rest: [unknown, number][] = [[value, 1]];
-  // Each pass takes one array or object, of which the value has fewer than its text has bytes.
+/** Refuses `value` if serde would: a number too large for a double, half of a character. */
+function readable(value: unknown): void {
+  if (typeof value === 'number' && !Number.isFinite(value)) {
+    throw noDocument('a number is too large');
+  }
+  if (typeof value === 'string' && !value.isWellFormed()) {
+    throw noDocument('it has half of a character');
+  }
+}
+
+/** How many levels of arrays and objects serde reads in `value`. */
+const READABLE_DEPTH = 126;
+
+/**
+ * Whether `value` of `document` has more than `Limit.valueDepth` levels of arrays and objects, as
+ * Rust has it. First it refuses what serde would: what is not `readable`, names too, and a `value`
+ * more than `READABLE_DEPTH` levels deep. serde skips other members, however deep.
+ */
+function tooDeep(document: object): boolean {
+  let deep = false;
+  // Each array or object, and its level in `value`: 1 for `value`, and 0 out of it.
+  const rest: [object, number][] = [[document, 0]];
+  const later = (inner: unknown, level: number) => {
+    if (typeof inner !== 'object' || inner === null) {
+      readable(inner);
+    } else if (level > READABLE_DEPTH) {
+      throw noDocument('it is too deep to read');
+    } else {
+      deep ||= level > Limit.valueDepth;
+      rest.push([inner, level]);
+    }
+  };
+  // Each pass takes one array or object, of which the document has fewer than its text has bytes.
   for (let next = rest.pop(); next !== undefined; next = rest.pop()) {
     const [part, level] = next;
-    if (typeof part !== 'object' || part === null) continue;
-    if (level > Limit.valueDepth) return true;
-    for (const inner of Object.values(part)) {
-      if (typeof inner === 'object' && inner !== null) rest.push([inner, level + 1]);
+    const below = level === 0 ? 0 : level + 1;
+    if (Array.isArray(part)) {
+      for (const item of part as unknown[]) later(item, below);
+      continue;
+    }
+    for (const [name, inner] of Object.entries(part) as [string, unknown][]) {
+      readable(name);
+      later(inner, part === document && name === 'value' ? 1 : below);
     }
   }
-  return false;
+  return deep;
 }

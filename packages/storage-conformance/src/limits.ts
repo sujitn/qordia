@@ -63,10 +63,36 @@ export const LIMITS: Readonly<Record<string, Check>> = {
     expect(await put('longest', sized(Limit.bodyBytes)), 204);
     expect(await put('too-long', sized(Limit.bodyBytes + 1)), 413, 'limit_exceeded');
     expect(await put('deepest', document(nested(Limit.valueDepth))), 204);
+    // A body as it is sent.
+    const raw = (at: string, value: string) =>
+      `{"revision":{"at":${at},"by":"c"},"value":${value}}`;
     expect(await put('widest', document(Array<number>(Limit.bodyBytes / 4).fill(0))), 204);
     expect(await put('too-deep', document(nested(Limit.valueDepth + 1))), 413, 'limit_exceeded');
+    // Desks read `value` to 126 levels below the document, and skip other members, however deep.
+    const levels = (n: number) => JSON.stringify(nested(n));
+    expect(await put('unreadably-deep', raw('1', levels(127))), 400, 'invalid_input');
+    expect(await put('deep-other', raw('1', `1,"other":${levels(200)}`)), 204);
     expect(await put('no-json', '{'), 400, 'invalid_input');
     expect(await put('no-document', '{"value":1}'), 400, 'invalid_input');
+    // What a desk cannot read, though `JSON.parse` can.
+    const unreadable = [
+      raw('1.0', '1'),
+      raw('9223372036854775808', '1'),
+      raw('1', '1e400'),
+      raw('1', '"\\ud800"'),
+      raw('1', '{"\\udc00":1}'),
+      raw('-0', '1'),
+      raw('1.5,"at":1', '1'),
+      raw('1', '1,"value":2'),
+      raw('1', '1,"\\u0076alue":2'),
+      raw('1', '1,"revision":{"at":1,"by":"c"}'),
+    ];
+    for (const body of unreadable) {
+      expect(await put('unreadable', body), 400, 'invalid_input');
+    }
+    expect(await put('least-at', raw('-9223372036854775808', '1')), 204);
+    // Desks read the value as any JSON.
+    expect(await put('any-value', raw('1', '{"at":1.5,"a":1,"a":2}')), 204);
   },
 
   'holds only so many documents in a place': async (context) => {
