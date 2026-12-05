@@ -2,10 +2,16 @@
 
 /**
  * What happened.
+ *
+ * This interface was referenced by `SessionEvent`'s JSON-Schema
+ * via the `definition` "SessionEventType".
  */
 export type SessionEventType = 'session.changed';
 /**
  * Apps get tokens while it is `active`. `locked` is for a user who has been idle, and `expired` for a session at its longest or one the provider ended.
+ *
+ * This interface was referenced by `SessionEvent`'s JSON-Schema
+ * via the `definition` "SessionState".
  */
 export type SessionState = 'active' | 'locked' | 'expired' | 'signedOut';
 

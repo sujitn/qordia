@@ -19,6 +19,10 @@ pub(crate) enum Refusal {
     NoKeys,
     #[error("there is no such place")]
     NoPlace,
+    #[error("the URL is malformed: {0}")]
+    Url(String),
+    #[error("the user has too many streams of changes open: {0}")]
+    Streams(CoreError),
     #[error("the body is no document: {0}")]
     Body(String),
     #[error("the body is too long")]
@@ -30,8 +34,6 @@ pub(crate) enum Refusal {
     )]
     Unconditional,
     #[error(transparent)]
-    Core(#[from] CoreError),
-    #[error(transparent)]
     Store(#[from] StoreError),
 }
 
@@ -40,10 +42,11 @@ impl Classify for Refusal {
         match self {
             Self::NoToken | Self::Token(_) => ErrorCode::Unauthenticated,
             Self::NoKeys => ErrorCode::Unavailable,
-            Self::NoPlace | Self::Body(_) | Self::Unconditional => ErrorCode::InvalidInput,
-            Self::TooLong => ErrorCode::LimitExceeded,
+            Self::NoPlace | Self::Url(_) | Self::Body(_) | Self::Unconditional => {
+                ErrorCode::InvalidInput
+            }
+            Self::TooLong | Self::Streams(_) => ErrorCode::LimitExceeded,
             Self::NotFound => ErrorCode::NotFound,
-            Self::Core(error) => error.code(),
             Self::Store(error) => error.code(),
         }
     }
@@ -53,6 +56,7 @@ impl Refusal {
     fn status(&self) -> StatusCode {
         match self.code() {
             _ if matches!(self, Self::Unconditional) => StatusCode::PRECONDITION_REQUIRED,
+            _ if matches!(self, Self::Streams(_)) => StatusCode::TOO_MANY_REQUESTS,
             ErrorCode::InvalidInput => StatusCode::BAD_REQUEST,
             ErrorCode::NotFound => StatusCode::NOT_FOUND,
             ErrorCode::PermissionDenied => StatusCode::FORBIDDEN,

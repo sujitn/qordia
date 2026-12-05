@@ -55,7 +55,7 @@ Rust (`crates/`):
 Apps and services:
 - `apps/shell`: the Tauri 2 app, shipped as the signed prebuilt **Qordia runtime**. It is a composition root only: it builds adapters, injects them into the runtime and registers commands. It holds no logic and no customer-specific configuration. It reads the manifest at start-up (`--manifest <path|url>` or `qordia://launch?manifest=<url>`).
 - `apps/launcher`: a tiny launcher that installs and selects side-by-side runtime versions, so each desk can pin `runtime.version` in its manifest.
-- `services/state-server`: the reference central state service (axum plus Postgres). It reuses `qordia-types` and `qordia-workspace`, and leaves conflicts to the desk (ADR 0007).
+- `services/state-server`: the reference central state service (axum plus Postgres). It reuses `qordia-types` and `qordia-workspace`, and leaves conflicts to the desk (ADR 0007). It is one implementation of the Storage Protocol v1 (ADR 0008).
 
 TypeScript (`packages/`):
 - `protocol`: types generated from `schemas/`, plus the single IPC client (request/response, events, errors). Every other package uses it, and none talks to Tauri directly.
@@ -67,6 +67,10 @@ TypeScript (`packages/`):
 - `node`: `@qordia/node`, a standalone Node.js SDK for headless and backend services. It joins the desktop's FDC3 bus over the local bridge (broadcast, listen, raise and handle intents), and calls the state service and auth broker. It has the same API shape as the browser SDK and is built on `@qordia/protocol`.
 - `cli`: the `qordia` CLI and `create-qordia`. It downloads, verifies and caches the prebuilt runtime, and never requires Rust.
 - `runtime-<os>-<arch>`: platform packages (`@qordia/runtime-win32-x64`, `-win32-arm64`, `-darwin-universal`, `-linux-x64`) that carry the signed runtime binary as optional dependencies of the CLI, the same pattern esbuild uses. A direct download from release assets is the fallback.
+- `storage-server`: `@qordia/storage-server`, the Node storage service (Storage Protocol v1, ADR 0008), also built as a Docker image with a Helm chart. It checks tokens and limits and keeps users apart by the token; a provider package holds the documents. The desk never holds database credentials.
+- `storage-provider-kit`: the `StorageProvider` interface, `MemoryProvider`, the provider contract tests (`checkProvider`) and scan helpers.
+- `storage-postgres`, `storage-sqlserver`, `storage-mongodb`, `storage-s3`: the first-party providers, configured by environment variables.
+- `storage-conformance`: the protocol test suite and its CLI, for any storage service in any language. Every first-party service passes it.
 
 Extension tiers (no tier requires recompiling the runtime):
 1. Web modules: npm packages with a module manifest and a JS bundle, loaded at run time.
@@ -76,7 +80,7 @@ Extension tiers (no tier requires recompiling the runtime):
 Other:
 - `modules/*`: first-party web modules (dock, notification-center, launcher, intent-resolver, inspector). They use only public packages.
 - `schemas/`: JSON Schemas for the manifest, module manifest, workspace snapshot and IPC messages. These are the single source of truth. FDC3 message schemas are vendored from `@finos/fdc3-schema` 3.0 into `schemas/ipc/fdc3/` and never hand-written; Qordia's own messages live in `schemas/ipc/qordia/`.
-- `examples/*`: sample apps (blotter, chart, news) used by the tests and templates.
+- `examples/*`: sample apps (blotter, chart, news) used by the tests and templates, and `storage-python`, a storage service in Python that passes `@qordia/storage-conformance`.
 
 ## Tech choices
 - Rust stable, edition 2021 or newer, Tauri 2.x (pinned in Cargo.lock), serde, thiserror, tracing. tokio is used in adapters and the runtime only, never in domain crates.

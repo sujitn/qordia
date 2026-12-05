@@ -1,9 +1,9 @@
-//! Where documents are, and their keys.
+//! Where documents are.
 
 use core::fmt;
 
-use qordia_core::{AppKey, CoreError, Id, IdKind, IdRejection, Limit};
-use serde::{Deserialize, Serialize};
+use qordia_core::{Id, IdKind};
+use qordia_types::state_v1::{DocumentKind, DocumentScope};
 use sha2::{Digest, Sha256};
 
 use crate::store::StoreError;
@@ -64,19 +64,35 @@ pub enum SyncedKind {
     State,
     /// The user's choices, such as their default workspace.
     Settings,
+    /// Themes, by name.
+    Theme,
 }
 
 impl SyncedKind {
     /// Every kind.
-    pub const ALL: [Self; 3] = [Self::Workspace, Self::Settings, Self::State];
+    pub const ALL: [Self; 4] = [Self::Workspace, Self::Settings, Self::State, Self::Theme];
+}
 
-    /// Its name in the state service's protocol.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Workspace => "workspace",
-            Self::State => "state",
-            Self::Settings => "settings",
+/// Its name in the state service's protocol.
+impl From<SyncedKind> for DocumentKind {
+    fn from(kind: SyncedKind) -> Self {
+        match kind {
+            SyncedKind::Workspace => Self::Workspace,
+            SyncedKind::State => Self::State,
+            SyncedKind::Settings => Self::Settings,
+            SyncedKind::Theme => Self::Theme,
+        }
+    }
+}
+
+/// The schema's list of kinds, so one added there does not build until it is here too.
+impl From<DocumentKind> for SyncedKind {
+    fn from(kind: DocumentKind) -> Self {
+        match kind {
+            DocumentKind::Workspace => Self::Workspace,
+            DocumentKind::State => Self::State,
+            DocumentKind::Settings => Self::Settings,
+            DocumentKind::Theme => Self::Theme,
         }
     }
 }
@@ -110,10 +126,10 @@ impl Place {
     /// The place's scope and kind in the state service's protocol, or `None` for one that never
     /// leaves this computer.
     #[must_use]
-    pub const fn synced(&self) -> Option<(&'static str, SyncedKind)> {
+    pub const fn synced(&self) -> Option<(DocumentScope, SyncedKind)> {
         match (&self.owner, self.kind) {
-            (Owner::User(_), Kind::Synced(kind)) => Some(("user", kind)),
-            (Owner::Team, Kind::Synced(kind)) => Some(("team", kind)),
+            (Owner::User(_), Kind::Synced(kind)) => Some((DocumentScope::User, kind)),
+            (Owner::Team, Kind::Synced(kind)) => Some((DocumentScope::Team, kind)),
             _ => None,
         }
     }
@@ -122,13 +138,11 @@ impl Place {
     /// [`Self::synced`].
     #[must_use]
     pub fn at(desk: PlatformId, user: UserKey, scope: &str, kind: &str) -> Option<Self> {
-        let owner = match scope {
-            "user" => Owner::User(user),
-            "team" => Owner::Team,
-            _ => return None,
+        let owner = match scope.parse::<DocumentScope>().ok()? {
+            DocumentScope::User => Owner::User(user),
+            DocumentScope::Team => Owner::Team,
         };
-        let kind = SyncedKind::ALL.into_iter().find(|it| it.name() == kind)?;
-        let kind = Kind::Synced(kind);
+        let kind = Kind::Synced(kind.parse::<DocumentKind>().ok()?.into());
         Some(Self { desk, owner, kind })
     }
 
@@ -176,113 +190,17 @@ impl fmt::Display for Place {
             Owner::Machine => f.write_str("machine/"),
         }?;
         match self.kind {
-            Kind::Synced(kind) => f.write_str(kind.name()),
-            Kind::Marks(kind) => write!(f, "marks.{}", kind.name()),
+            Kind::Synced(kind) => write!(f, "{}", DocumentKind::from(kind)),
+            Kind::Marks(kind) => write!(f, "marks.{}", DocumentKind::from(kind)),
             Kind::Session => f.write_str("session"),
             Kind::Sensitive => f.write_str("sensitive"),
         }
     }
 }
 
-/// The key of a document in its place: 1 to [`Limit::DocumentKeyBytes`] bytes of UTF-8 with no
-/// control characters, and no white space at either end. Not `.` or `..`, which URLs resolve.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(try_from = "String")]
-pub struct Key(Box<str>);
-
-impl TryFrom<String> for Key {
-    type Error = CoreError;
-
-    fn try_from(name: String) -> Result<Self, CoreError> {
-        Self::parse(&name)
-    }
-}
-
-impl Key {
-    /// The key `name`, such as a workspace's.
-    ///
-    /// # Errors
-    ///
-    /// [`CoreError`] for a name that is no key.
-    pub fn parse(name: &str) -> Result<Self, CoreError> {
-        Self::within("", name)
-    }
-
-    /// The key of the state `name` that only the app `app` has.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::parse`].
-    pub fn of_app(app: &AppKey, name: &str) -> Result<Self, CoreError> {
-        Self::within(&format!("app/{app}/"), name)
-    }
-
-    /// The key of the state `name` that apps share.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::parse`].
-    pub fn shared(name: &str) -> Result<Self, CoreError> {
-        Self::within("shared/", name)
-    }
-
-    /// What apps call the state with this key, and the app whose own it is, if they do not share it.
-    pub(crate) fn state(&self) -> Option<(&str, Option<&str>)> {
-        if let Some(name) = self.0.strip_prefix("shared/") {
-            return Some((name, None));
-        }
-        let (app, name) = self.0.strip_prefix("app/")?.split_once('/')?;
-        Some((name, Some(app)))
-    }
-
-    /// The key that a store or a state service gave.
-    ///
-    /// # Errors
-    ///
-    /// [`StoreError::Invalid`] for a name that is no key.
-    pub fn stored(name: &str) -> Result<Self, StoreError> {
-        Self::parse(name).map_err(|error| StoreError::Invalid(error.to_string()))
-    }
-
-    /// The key as a string slice.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-
-    fn within(prefix: &str, name: &str) -> Result<Self, CoreError> {
-        let rejected = |reason| CoreError::InvalidId {
-            kind: "document key",
-            reason,
-        };
-        let edges = [name.chars().next(), name.chars().next_back()];
-        if let Some(c) = edges.into_iter().flatten().find(|c| c.is_whitespace()) {
-            return Err(rejected(IdRejection::Edge(c)));
-        }
-        if let Some(c) = name.chars().find(|c| c.is_control()) {
-            return Err(rejected(IdRejection::ForbiddenChar(c)));
-        }
-        if name.is_empty() {
-            return Err(rejected(IdRejection::Empty));
-        }
-        if matches!(name, "." | "..") {
-            return Err(rejected(IdRejection::Edge('.')));
-        }
-        Limit::DocumentKeyBytes.check(prefix.len() + name.len())?;
-        Ok(Self(format!("{prefix}{name}").into_boxed_str()))
-    }
-}
-
-impl fmt::Display for Key {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
-    use qordia_core::AppId;
 
     use super::*;
 
@@ -296,11 +214,14 @@ mod tests {
         let alice = Owner::User(UserKey::of("https://login.example", "alice"));
         let state = Kind::Synced(SyncedKind::State);
         let user = place("trading", alice.clone(), state);
-        assert_eq!(user.synced(), Some(("user", SyncedKind::State)));
+        assert_eq!(
+            user.synced(),
+            Some((DocumentScope::User, SyncedKind::State))
+        );
         assert_eq!(user.marks().unwrap().kind, Kind::Marks(SyncedKind::State));
         assert_eq!(
             place("trading", Owner::Team, state).synced().unwrap().0,
-            "team"
+            DocumentScope::Team
         );
         for (owner, kind) in [
             (Owner::Machine, state),
@@ -315,7 +236,7 @@ mod tests {
     #[test]
     fn a_place_is_where_its_scope_and_kind_say() {
         let alice = UserKey::of("https://login.example", "alice");
-        let at = |scope, kind| {
+        let at = |scope: &str, kind: &str| {
             let desk = PlatformId::parse("trading").unwrap();
             Place::at(desk, alice.clone(), scope, kind)
         };
@@ -323,11 +244,36 @@ mod tests {
             for owner in [Owner::User(alice.clone()), Owner::Team] {
                 let place = place("trading", owner, Kind::Synced(kind));
                 let (scope, kind) = place.synced().unwrap();
-                assert_eq!(at(scope, kind.name()), Some(place));
+                let kind = DocumentKind::from(kind).to_string();
+                assert_eq!(at(&scope.to_string(), &kind), Some(place));
             }
         }
         assert_eq!(at("machine", "state"), None);
         assert_eq!(at("user", "sensitive"), None);
+    }
+
+    /// `@qordia/storage-provider-kit` has the same names, so the Rust and Node servers share one
+    /// database.
+    #[test]
+    fn places_are_named_as_the_node_server_names_them() {
+        let alice = UserKey::of("https://login.example", "alice");
+        let key = "7fed9e998d3d156cc6b26f2dbf3c0ed7f7f1ee0ce74b14fa3e283eaf713c2de0";
+        let workspace = place(
+            "trading",
+            Owner::User(alice),
+            Kind::Synced(SyncedKind::Workspace),
+        );
+        assert_eq!(
+            workspace.to_string(),
+            format!("trading/user.{key}/workspace")
+        );
+        let theme = place("trading", Owner::Team, Kind::Synced(SyncedKind::Theme));
+        assert_eq!(theme.to_string(), "trading/team/theme");
+        let desk = "d".repeat(qordia_core::Limit::IdLength.max());
+        let user = || Owner::User(UserKey::of("", ""));
+        let lengths = SyncedKind::ALL.map(|kind| place(&desk, user(), Kind::Synced(kind)));
+        let longest = lengths.iter().map(|it| it.to_string().len()).max();
+        assert_eq!(longest, Some(336));
     }
 
     #[test]
@@ -338,31 +284,7 @@ mod tests {
         assert_ne!(alice, UserKey::anyone());
     }
 
-    #[test]
-    fn keys_are_plain_names() {
-        assert_eq!(Key::parse("Morning FX").unwrap().as_str(), "Morning FX");
-        assert_eq!(Key::parse("börse/1").unwrap().to_string(), "börse/1");
-        for name in ["", " morning", "morning\t", "a\nb", ".", ".."] {
-            assert!(Key::parse(name).is_err(), "{name:?}");
-        }
-        let max = Limit::DocumentKeyBytes.max();
-        assert!(Key::parse(&"k".repeat(max)).is_ok());
-        assert!(Key::parse(&"k".repeat(max + 1)).is_err());
-        assert!(Key::shared(&"k".repeat(max)).is_err(), "with its prefix");
-    }
-
     proptest! {
-        #[test]
-        fn no_name_reaches_another_apps_state(
-            name in "(app/chart/|shared/)?[a-z/]{1,9}",
-            other in "(app/blotter/|shared/)?[a-z/]{1,9}",
-        ) {
-            let app = |id: &str| AppKey::of(&AppId::parse(id).unwrap()).unwrap();
-            let blotter = Key::of_app(&app("blotter"), &name).unwrap();
-            prop_assert!(Key::of_app(&app("chart"), &other).ok() != Some(blotter.clone()));
-            prop_assert!(Key::shared(&other).ok() != Some(blotter));
-        }
-
         #[test]
         fn places_have_their_own_names(
             a in "[a-z/.-]{1,12}", b in "[a-z/.-]{1,12}", kind in 0usize..6, other in 0usize..6,

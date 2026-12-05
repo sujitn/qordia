@@ -2,10 +2,16 @@
 
 /**
  * What happened.
+ *
+ * This interface was referenced by `StateEvent`'s JSON-Schema
+ * via the `definition` "StateEventType".
  */
 export type StateEventType = 'state.changed';
 /**
  * Who shares a state key: only the `app`, for this user, every app of the `user`, everyone in the `team`, or every user of this `machine` who has the same computer account.
+ *
+ * This interface was referenced by `StateEvent`'s JSON-Schema
+ * via the `definition` "StateScope".
  */
 export type StateScope = 'app' | 'user' | 'team' | 'machine';
 

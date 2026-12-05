@@ -141,10 +141,19 @@ computers:
 | Field | What it is |
 |---|---|
 | `local.autosaveSeconds` | How often the open windows are saved for the next start: 5 or more, and 30 by default. |
+| `local.mode` | Where the desk keeps its own copy of the user's layouts and state. `cache`, the default, keeps it in a file on the user's computer, so the desk starts without the service and keeps edits made offline until it can send them. `memory` writes none of it to disk: the desk forgets it when it quits, and gets it again from the state service. |
 | `remote.url` | The state service: https, or http on localhost. |
 | `remote.scopes` | The scopes of an access token for the service. They must be in `auth.scopes`, and no app may have them. |
 | `remote.live` | Whether changes made elsewhere arrive at once. `true` by default. |
 | `defaults.workspace` | The team's saved workspace, for users who have no last session and no default of their own. |
+
+With `local.mode` `memory`, a desk loses what it has not sent to the state service when it quits:
+the changes to its windows since the last autosave, edits made while the service could not be
+reached, and sensitive state, which never leaves the computer. Without `remote`, it loses
+everything. The mode is about the desk's own copy of the user's documents. What apps store in
+their pages, such as cookies and local storage, WebView2 keeps in the desk's folder of the user's
+local app data, as in `cache`. Signing in keeps a refresh token in the system's credential store,
+such as Windows Credential Manager.
 
 ### Where an app loads from
 

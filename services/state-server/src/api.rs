@@ -13,12 +13,13 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use futures_util::stream::unfold;
-use qordia_core::{Limit, lock};
+use qordia_core::{CoreError, Limit, lock};
 use qordia_types::state_v1::{
     Capabilities, DocumentChanged, DocumentEntry, DocumentPage, StateDocument,
 };
 use qordia_workspace::{
-    Etag, Expected, Key, Owner, Place, PlatformId, StateStore, StoreError, UserKey, put,
+    Etag, Expected, Key, Owner, Place, PlatformId, StateStore, StoreError, UserKey, from_segment,
+    put,
 };
 use serde::Deserialize;
 use tokio::sync::broadcast::{Receiver, Sender};
@@ -72,19 +73,24 @@ impl Service {
         done.map_err(|error| StoreError::unavailable(&error))?
     }
 
-    /// Changes to the documents of `mine`, from now on.
-    fn listen(&self, mine: (PlatformId, Owner)) -> Receiver<DocumentChanged> {
+    /// Changes to the documents of `mine`, from now on, unless their owner has too many streams of
+    /// changes open. Each stream has one receiver.
+    fn listen(&self, mine: (PlatformId, Owner)) -> Result<Receiver<DocumentChanged>, Refusal> {
         let mut listeners = lock(&self.listeners);
         listeners.retain(|_, sender| sender.receiver_count() > 0);
+        let theirs = listeners.iter().filter(|((_, owner), _)| *owner == mine.1);
+        let open: usize = theirs.map(|(_, sender)| sender.receiver_count()).sum();
+        let limit = Limit::LiveStreamsPerUser.check(open + 1);
+        limit.map_err(Refusal::Streams)?;
         let sender = listeners.entry(mine);
-        sender.or_insert_with(|| Sender::new(BEHIND)).subscribe()
+        Ok(sender.or_insert_with(|| Sender::new(BEHIND)).subscribe())
     }
 
     /// Tells the other desks of the user whose documents in `place` changed.
     fn changed(&self, place: Place) {
         let change = place.synced().map(|(scope, kind)| DocumentChanged {
-            kind: kind.name().to_owned(),
-            scope: scope.to_owned(),
+            kind: kind.into(),
+            scope,
         });
         let listeners = lock(&self.listeners);
         let sender = listeners.get(&(place.desk, place.owner));
@@ -122,9 +128,26 @@ impl FromRequestParts<Arc<Service>> for User {
 impl User {
     /// The place at a path.
     fn place(self, desk: &str, scope: &str, kind: &str) -> Result<Place, Refusal> {
-        let place = Place::at(PlatformId::parse(desk)?, self.key, scope, kind);
+        let place = Place::at(
+            parsed("the desk", desk, PlatformId::parse)?,
+            self.key,
+            scope,
+            kind,
+        );
         place.ok_or(Refusal::NoPlace)
     }
+}
+
+/// `what` of a URL, a desk or a key in base64url. One that is too long is malformed here, as the
+/// URL names no document.
+fn parsed<T>(
+    what: &str,
+    text: &str,
+    parse: fn(&str) -> Result<T, CoreError>,
+) -> Result<T, Refusal> {
+    let text = from_segment(text);
+    let text = text.ok_or_else(|| Refusal::Url(format!("{what} is not base64url")))?;
+    parse(&text).map_err(|error| Refusal::Url(format!("{what}: {error}")))
 }
 
 async fn capabilities(State(service): Shared, _: User) -> Json<Capabilities> {
@@ -144,7 +167,8 @@ async fn list(
     Query(After { after }): Query<After>,
 ) -> Result<Json<DocumentPage>, Refusal> {
     let place = user.place(&desk, &scope, &kind)?;
-    let after = after.as_deref().map(Key::parse).transpose()?;
+    let after = after.map(|after| parsed("`after`", &after, Key::parse));
+    let after = after.transpose()?;
     let page = service.with(move |store| Ok(store.list(&place, after.as_ref())?));
     let page = page.await?;
     let entry = |(key, etag): (Key, Etag)| DocumentEntry {
@@ -162,7 +186,10 @@ async fn read(
     user: User,
     Path([desk, scope, kind, key]): Path<[String; 4]>,
 ) -> Result<Response, Refusal> {
-    let (place, key) = (user.place(&desk, &scope, &kind)?, Key::parse(&key)?);
+    let (place, key) = (
+        user.place(&desk, &scope, &kind)?,
+        parsed("the key", &key, Key::parse)?,
+    );
     let answer = service.with(move |store| {
         let stored = store.read(&place, &key)?.ok_or(Refusal::NotFound)?;
         let etag = [(header::ETAG, quoted(&stored.etag))];
@@ -178,7 +205,10 @@ async fn write(
     headers: HeaderMap,
     body: Body,
 ) -> Result<impl IntoResponse, Refusal> {
-    let (place, key) = (user.place(&desk, &scope, &kind)?, Key::parse(&key)?);
+    let (place, key) = (
+        user.place(&desk, &scope, &kind)?,
+        parsed("the key", &key, Key::parse)?,
+    );
     place.check_writable()?;
     let expected = expected(&headers)?;
     let body = to_bytes(body, Limit::DocumentBytes.max()).await;
@@ -200,7 +230,10 @@ async fn remove(
     Path([desk, scope, kind, key]): Path<[String; 4]>,
     headers: HeaderMap,
 ) -> Result<StatusCode, Refusal> {
-    let (place, key) = (user.place(&desk, &scope, &kind)?, Key::parse(&key)?);
+    let (place, key) = (
+        user.place(&desk, &scope, &kind)?,
+        parsed("the key", &key, Key::parse)?,
+    );
     place.check_writable()?;
     let Expected::Is(etag) = expected(&headers)? else {
         return Err(Refusal::Unconditional);
@@ -220,7 +253,8 @@ async fn events(
     Path(desk): Path<String>,
 ) -> Result<impl IntoResponse, Refusal> {
     let ends = Instant::now() + user.lasts.min(STREAM);
-    let changes = service.listen((PlatformId::parse(&desk)?, Owner::User(user.key)));
+    let desk = parsed("the desk", &desk, PlatformId::parse)?;
+    let changes = service.listen((desk, Owner::User(user.key)))?;
     let events = unfold(changes, move |mut changes| async move {
         let change = timeout_at(ends, changes.recv()).await.ok()?.ok()?;
         Some((Event::default().json_data(change), changes))

@@ -7,6 +7,8 @@ import { Provider } from 'oidc-provider';
 const PORT = 47801;
 /** Names the state service. */
 const STATE = 'urn:qordia:state';
+/** The audience of the state service's tokens. */
+export const AUDIENCE = 'state';
 
 /**
  * A provider for desks with the client id `desk`, to listen at `issuer`.
@@ -36,7 +38,7 @@ export function createProvider(issuer, knows = () => true) {
         useGrantedResource: (context) => context.oidc.requestParamScopes.has('state'),
         getResourceServerInfo: () => ({
           scope: 'state',
-          audience: 'state',
+          audience: AUDIENCE,
           accessTokenFormat: 'jwt',
         }),
       },

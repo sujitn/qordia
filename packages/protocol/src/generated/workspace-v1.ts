@@ -19,6 +19,9 @@ export interface WorkspaceSnapshot {
 }
 /**
  * An app window.
+ *
+ * This interface was referenced by `WorkspaceSnapshot`'s JSON-Schema
+ * via the `definition` "SavedWindow".
  */
 export interface SavedWindow {
   /**
@@ -42,6 +45,9 @@ export interface SavedWindow {
 }
 /**
  * The monitor a window was on. It is the same one if one is there with the same area, or else with the same name.
+ *
+ * This interface was referenced by `WorkspaceSnapshot`'s JSON-Schema
+ * via the `definition` "SavedMonitor".
  */
 export interface SavedMonitor {
   /**
@@ -71,6 +77,9 @@ export interface SavedMonitor {
 }
 /**
  * Where a window is on its monitor, in logical pixels, so it keeps its place on one that scales differently.
+ *
+ * This interface was referenced by `WorkspaceSnapshot`'s JSON-Schema
+ * via the `definition` "Bounds".
  */
 export interface Bounds {
   /**
@@ -92,6 +101,9 @@ export interface Bounds {
 }
 /**
  * The contexts a channel held. One that was cleared is not among them.
+ *
+ * This interface was referenced by `WorkspaceSnapshot`'s JSON-Schema
+ * via the `definition` "SavedChannel".
  */
 export interface SavedChannel {
   /**
@@ -105,6 +117,9 @@ export interface SavedChannel {
 }
 /**
  * A context with its metadata, as apps received it.
+ *
+ * This interface was referenced by `WorkspaceSnapshot`'s JSON-Schema
+ * via the `definition` "SavedContext".
  */
 export interface SavedContext {
   /**

@@ -1,0 +1,41 @@
+{
+  "name": "@qordia/storage-server",
+  "version": "0.0.0",
+  "description": "A Qordia storage service: the Storage Protocol v1 over HTTPS, with documents in the database of a provider package.",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sujitn/qordia.git",
+    "directory": "packages/storage-server"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "sideEffects": false,
+  "bin": {
+    "qordia-storage-server": "./dist/main.js"
+  },
+  "exports": {
+    ".": {
+      "@qordia/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsup src/index.ts src/main.ts --format esm --dts --clean",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@qordia/protocol": "workspace:*",
+    "@qordia/storage-provider-kit": "workspace:*",
+    "jose": "6.2.19"
+  },
+  "devDependencies": {
+    "@qordia/storage-conformance": "workspace:*"
+  }
+}

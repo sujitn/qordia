@@ -12,20 +12,8 @@ use r2d2_postgres::r2d2::{Pool, PooledConnection};
 
 type Manager = PostgresConnectionManager<MakeTlsConnector>;
 
-/// Creates the tables. Keys sort by their bytes, as the port asks. `service` has one row.
-const TABLES: &str = r#"
-    CREATE TABLE IF NOT EXISTS documents (
-        place text COLLATE "C" NOT NULL,
-        key text COLLATE "C" NOT NULL,
-        etag text NOT NULL,
-        document text NOT NULL,
-        PRIMARY KEY (place, key)
-    );
-    CREATE TABLE IF NOT EXISTS service (
-        row boolean PRIMARY KEY DEFAULT true CHECK (row),
-        id text NOT NULL DEFAULT gen_random_uuid()
-    );
-    INSERT INTO service DEFAULT VALUES ON CONFLICT DO NOTHING"#;
+/// Makes the tables, if they are not there.
+const TABLES: &str = include_str!("sql/tables.sql");
 
 /// Documents in a Postgres database.
 #[derive(Clone)]
@@ -56,7 +44,9 @@ impl PostgresStore {
     ///
     /// [`StoreError::Unavailable`] when the database cannot be reached.
     pub fn id(&self) -> Result<String, StoreError> {
-        let row = self.connection()?.query_one("SELECT id FROM service", &[]);
+        let row = self
+            .connection()?
+            .query_one(include_str!("sql/id.sql"), &[]);
         Ok(row.map_err(|error| StoreError::unavailable(&error))?.get(0))
     }
 
@@ -75,13 +65,8 @@ impl StateStore for PostgresStore {
         document: &StateDocument,
         expected: &Expected,
     ) -> Result<Etag, StoreError> {
-        const CREATE: &str = "
-            INSERT INTO documents (place, key, etag, document)
-            VALUES ($1, $2, gen_random_uuid(), $3)
-            ON CONFLICT DO NOTHING RETURNING etag";
-        const REPLACE: &str = "
-            UPDATE documents SET etag = gen_random_uuid(), document = $3
-            WHERE place = $1 AND key = $2 AND etag = $4 RETURNING etag";
+        const CREATE: &str = include_str!("sql/create.sql");
+        const REPLACE: &str = include_str!("sql/replace.sql");
         let (place, document) = (place.to_string(), encode(document)?);
         let mut connection = self.connection()?;
         let row = match expected {
@@ -96,7 +81,7 @@ impl StateStore for PostgresStore {
     }
 
     fn read(&self, place: &Place, key: &Key) -> Result<Option<Stored>, StoreError> {
-        const SQL: &str = "SELECT etag, document FROM documents WHERE place = $1 AND key = $2";
+        const SQL: &str = include_str!("sql/read.sql");
         let row = self
             .connection()?
             .query_opt(SQL, &[&place.to_string(), &key.as_str()])
@@ -106,7 +91,7 @@ impl StateStore for PostgresStore {
     }
 
     fn remove(&self, place: &Place, key: &Key, expected: &Etag) -> Result<(), StoreError> {
-        const SQL: &str = "DELETE FROM documents WHERE place = $1 AND key = $2 AND etag = $3";
+        const SQL: &str = include_str!("sql/remove.sql");
         let removed = self
             .connection()?
             .execute(SQL, &[&place.to_string(), &key.as_str(), &expected.0])
@@ -118,8 +103,7 @@ impl StateStore for PostgresStore {
     }
 
     fn list(&self, place: &Place, after: Option<&Key>) -> Result<Page, StoreError> {
-        const SQL: &str = "
-            SELECT key, etag FROM documents WHERE place = $1 AND key > $2 ORDER BY key LIMIT $3";
+        const SQL: &str = include_str!("sql/list.sql");
         let after = after.map_or("", Key::as_str);
         let rows = self
             .connection()?

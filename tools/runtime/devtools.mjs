@@ -44,9 +44,10 @@ export function page(port, part, timeout, skip = new Set()) {
  * The page of the app at `part`, once it can call the runtime.
  * @param {number} port
  * @param {string} part
+ * @param {Set<string>} [skip] the ids of pages that are not it
  */
-export async function openApp(port, part) {
-  const target = await page(port, part, 60_000);
+export async function openApp(port, part, skip) {
+  const target = await page(port, part, 60_000, skip);
   await until(target, "typeof fdc3 === 'object' && typeof __QORDIA__ === 'object'", 10_000);
   return target;
 }
@@ -67,7 +68,7 @@ export async function closed(port, part, timeout) {
  * @param {number} port
  * @returns {Promise<Page[]>}
  */
-async function pages(port) {
+export async function pages(port) {
   try {
     const response = await fetch(`http://127.0.0.1:${String(port)}/json/list`);
     return /** @type {Page[]} */ (await response.json());

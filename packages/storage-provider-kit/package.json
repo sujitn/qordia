@@ -1,0 +1,33 @@
+{
+  "name": "@qordia/storage-provider-kit",
+  "version": "0.0.0",
+  "description": "The StorageProvider interface of @qordia/storage-server, a provider in memory, and the checks every provider must pass.",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sujitn/qordia.git",
+    "directory": "packages/storage-provider-kit"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "@qordia/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsup src/index.ts --format esm --dts --clean",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@qordia/protocol": "workspace:*"
+  }
+}

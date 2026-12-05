@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://qordia.dev/schemas/state.v1.json",
   "title": "StateDocument",
-  "description": "One saved thing, such as a workspace or the value of a state key. Stores keep it whole and read only its revision.",
+  "description": "One saved thing, such as a workspace or the value of a state key. Stores keep `revision` and `value` as they are, and only the desk reads them.",
   "type": "object",
   "additionalProperties": true,
   "required": ["revision", "value"],
@@ -16,6 +16,18 @@
     }
   },
   "definitions": {
+    "DocumentScope": {
+      "title": "DocumentScope",
+      "description": "Whose documents a place holds: the user's own, or their team's, which users only read.",
+      "type": "string",
+      "enum": ["user", "team"]
+    },
+    "DocumentKind": {
+      "title": "DocumentKind",
+      "description": "What a place holds: saved workspaces, the values of state keys, the user's settings, or themes.",
+      "type": "string",
+      "enum": ["workspace", "state", "settings", "theme"]
+    },
     "Revision": {
       "title": "Revision",
       "description": "Which save this is. Of two, the one with the later `at` is newer, or else the one with the greater `by`.",
@@ -41,14 +53,14 @@
       "required": ["documents"],
       "properties": {
         "documents": {
-          "description": "At most 256.",
+          "description": "Each document's key and ETag.",
           "type": "array",
           "items": {
             "$ref": "#/definitions/DocumentEntry"
           }
         },
         "next": {
-          "description": "The `after` of the next page, if there is one.",
+          "description": "The last key of this page, as it is, if there are more. The desk sends it back, in base64url, as `after`.",
           "type": "string"
         }
       }
@@ -77,14 +89,8 @@
       "additionalProperties": true,
       "required": ["scope", "kind"],
       "properties": {
-        "scope": {
-          "description": "`user` or `team`.",
-          "type": "string"
-        },
-        "kind": {
-          "description": "`workspace`, `state` or `settings`.",
-          "type": "string"
-        }
+        "scope": { "$ref": "#/definitions/DocumentScope" },
+        "kind": { "$ref": "#/definitions/DocumentKind" }
       }
     },
     "Capabilities": {

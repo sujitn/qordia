@@ -3,7 +3,7 @@
   "compilerOptions": {
     "allowJs": true,
     "checkJs": true,
-    "lib": ["ES2023"],
+    "lib": ["ES2024"],
     "types": ["node"]
   },
   "include": ["*.ts", "*.js", "tools/**/*"]

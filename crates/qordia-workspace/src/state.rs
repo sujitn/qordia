@@ -4,7 +4,8 @@ use qordia_core::{AppKey, CoreError, Limit, Timestamp};
 use qordia_types::state_event_v1::StateScope;
 use serde_json::Value;
 
-use crate::place::{Key, Kind, Owner, Place, PlatformId, SyncedKind, UserKey};
+use crate::key::Key;
+use crate::place::{Kind, Owner, Place, PlatformId, SyncedKind, UserKey};
 use crate::save::Documents;
 use crate::store::{StoreError, Stored, check_value};
 use crate::sync::entries;

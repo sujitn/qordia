@@ -5,7 +5,7 @@ use core::time::Duration;
 use std::collections::{BTreeMap, BTreeSet};
 
 use qordia_core::{AppId, AppKey, Id, IdKind, Scope};
-use qordia_types::manifest_v1::{self, Icon, IntentHandler, Permission, Screenshot};
+use qordia_types::manifest_v1::{self, Icon, IntentHandler, LocalMode, Permission, Screenshot};
 use qordia_windows::Size;
 use qordia_workspace::{Key, PlatformId};
 use url::Url;
@@ -113,6 +113,8 @@ pub struct Auth {
 pub struct State {
     /// How often the open windows are saved for the next start.
     pub autosave: Duration,
+    /// Where the desk keeps its own copy of them.
+    pub local: LocalMode,
     /// The service that keeps them too, if there is one.
     pub remote: Option<RemoteState>,
     /// The team's saved workspace that users start with.

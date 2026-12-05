@@ -145,12 +145,14 @@ jobs:
       - name: Miri
         run: cargo xtask check miri
 
-  # The state service: its store on a real database, and its image.
-  state-service:
-    name: State service
+  # The storage services: the Rust store on a real database, and every service against the
+  # conformance suite, which are the Node server with each provider on its database in Docker, the
+  # Rust service and the sample in Python. Then their images and the Helm chart.
+  storage:
+    name: Storage services
     needs: typescript
     runs-on: avrea-ubuntu-latest-2-vcpu
-    timeout-minutes: 40
+    timeout-minutes: 60
     services:
       postgres:
         image: postgres:18-alpine
@@ -161,18 +163,46 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
       - name: Install Rust
         run: rustup toolchain install
 
       - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+
+      - uses: azure/setup-helm@v5
 
       - name: Test on Postgres
         run: cargo test -p qordia-adapter-postgres -- --include-ignored
         env:
           QORDIA_TEST_DATABASE: postgres://postgres:test@127.0.0.1/postgres
 
+      - name: Install JS dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Conformance
+        run: pnpm test:storage
+
+      - name: Build the storage server's image
+        run: docker build -f packages/storage-server/Dockerfile .
+
+      - name: Check the Helm chart
+        run: >-
+          helm lint --strict packages/storage-server/chart --set image.repository=storage
+          --set image.tag=test --set provider=@qordia/storage-postgres
+          --set issuer=https://login.example.com --set audience=qordia.state
+
       # Slow, as it compiles everything again.
-      - name: Build the image
+      - name: Build the state service's image
         if: github.event_name != 'pull_request'
         run: docker build -f services/state-server/Dockerfile .
 

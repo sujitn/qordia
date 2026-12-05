@@ -8,7 +8,8 @@ use qordia_types::WorkspaceInfo;
 use qordia_types::workspace_v1::WorkspaceSnapshot;
 use serde_json::Value;
 
-use crate::place::{Key, Kind, Owner, Place, PlatformId, SyncedKind, UserKey};
+use crate::key::Key;
+use crate::place::{Kind, Owner, Place, PlatformId, SyncedKind, UserKey};
 use crate::save::Documents;
 use crate::snapshot::{fit, open};
 use crate::store::StoreError;

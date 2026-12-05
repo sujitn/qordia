@@ -2,13 +2,26 @@
 
 /**
  * The FDC3 app type. Qordia runs web apps.
+ *
+ * This interface was referenced by `PlatformManifest`'s JSON-Schema
+ * via the `definition` "AppType".
  */
 export type AppType = 'web';
 /**
  * A platform feature an app may use.
+ *
+ * This interface was referenced by `PlatformManifest`'s JSON-Schema
+ * via the `definition` "Permission".
  */
 export type Permission =
   'apps.launch' | 'windows.manage' | 'state.shared' | 'workspaces.manage' | 'auth.signOut';
+/**
+ * Where the desk keeps its own copy of the user's layouts and state. `cache`, the default, keeps it in a file on the user's computer. `memory` writes none of it to disk and forgets it when the desk quits, so it comes back only from the state service.
+ *
+ * This interface was referenced by `PlatformManifest`'s JSON-Schema
+ * via the `definition` "LocalMode".
+ */
+export type LocalMode = 'cache' | 'memory';
 
 /**
  * A Qordia desk: its branding, apps, workspaces, modules, sign-in and state service. The runtime reads it at start-up, so the same runtime binary runs any desk. Relative paths and URLs in it resolve against the manifest's own location.
@@ -36,6 +49,9 @@ export interface PlatformManifest {
 }
 /**
  * The desk's identity and branding.
+ *
+ * This interface was referenced by `PlatformManifest`'s JSON-Schema
+ * via the `definition` "Platform".
  */
 export interface Platform {
   /**
@@ -57,6 +73,9 @@ export interface Platform {
 }
 /**
  * An FDC3 App Directory v2 application record, plus Qordia's `window`, `permissions` and `auth` fields.
+ *
+ * This interface was referenced by `PlatformManifest`'s JSON-Schema
+ * via the `definition` "App".
  */
 export interface App {
   /**
@@ -149,6 +168,9 @@ export interface App {
 }
 /**
  * Where a web app loads from.
+ *
+ * This interface was referenced by `PlatformManifest`'s JSON-Schema
+ * via the `definition` "WebAppDetails".
  */
 export interface WebAppDetails {
   /**
@@ -158,6 +180,9 @@ export interface WebAppDetails {
 }
 /**
  * An image for the app.
+ *
+ * This interface was referenced by `PlatformManifest`'s JSON-Schema
+ * via the `definition` "Icon".
  */
 export interface Icon {
   /**
@@ -175,6 +200,9 @@ export interface Icon {
 }
 /**
  * A screenshot of the app.
+ *
+ * This interface was referenced by `PlatformManifest`'s JSON-Schema
+ * via the `definition` "Screenshot".
  */
 export interface Screenshot {
   /**
@@ -196,6 +224,9 @@ export interface Screenshot {
 }
 /**
  * The intents and channels the app uses, as in the FDC3 App Directory.
+ *
+ * This interface was referenced by `PlatformManifest`'s JSON-Schema
+ * via the `definition` "Interop".
  */
 export interface Interop {
   intents?: InteropIntents;
@@ -207,6 +238,9 @@ export interface Interop {
 }
 /**
  * Intents the app handles and raises.
+ *
+ * This interface was referenced by `PlatformManifest`'s JSON-Schema
+ * via the `definition` "InteropIntents".
  */
 export interface InteropIntents {
   /**
@@ -224,6 +258,9 @@ export interface InteropIntents {
 }
 /**
  * An intent the app handles.
+ *
+ * This interface was referenced by `PlatformManifest`'s JSON-Schema
+ * via the `definition` "IntentHandler".
  */
 export interface IntentHandler {
   /**
@@ -247,6 +284,9 @@ export interface IntentHandler {
 }
 /**
  * Context types the app broadcasts and listens for on user channels.
+ *
+ * This interface was referenced by `PlatformManifest`'s JSON-Schema
+ * via the `definition` "ChannelUse".
  */
 export interface ChannelUse {
   /**
@@ -260,6 +300,9 @@ export interface ChannelUse {
 }
 /**
  * An app channel the app uses.
+ *
+ * This interface was referenced by `PlatformManifest`'s JSON-Schema
+ * via the `definition` "AppChannelUse".
  */
 export interface AppChannelUse {
   /**
@@ -281,6 +324,9 @@ export interface AppChannelUse {
 }
 /**
  * How the app's windows open.
+ *
+ * This interface was referenced by `PlatformManifest`'s JSON-Schema
+ * via the `definition` "WindowOptions".
  */
 export interface WindowOptions {
   /**
@@ -298,6 +344,9 @@ export interface WindowOptions {
 }
 /**
  * What the app may ask the sign-in broker for.
+ *
+ * This interface was referenced by `PlatformManifest`'s JSON-Schema
+ * via the `definition` "AppAuth".
  */
 export interface AppAuth {
   /**
@@ -307,6 +356,9 @@ export interface AppAuth {
 }
 /**
  * A named set of apps to open together.
+ *
+ * This interface was referenced by `PlatformManifest`'s JSON-Schema
+ * via the `definition` "Workspace".
  */
 export interface Workspace {
   /**
@@ -324,6 +376,9 @@ export interface Workspace {
 }
 /**
  * An app in a workspace.
+ *
+ * This interface was referenced by `PlatformManifest`'s JSON-Schema
+ * via the `definition` "WorkspaceApp".
  */
 export interface WorkspaceApp {
   /**
@@ -333,6 +388,9 @@ export interface WorkspaceApp {
 }
 /**
  * A platform module.
+ *
+ * This interface was referenced by `PlatformManifest`'s JSON-Schema
+ * via the `definition` "Module".
  */
 export interface Module {
   /**
@@ -342,6 +400,9 @@ export interface Module {
 }
 /**
  * Sign-in through an OpenID Connect provider.
+ *
+ * This interface was referenced by `PlatformManifest`'s JSON-Schema
+ * via the `definition` "Auth".
  */
 export interface Auth {
   /**
@@ -364,6 +425,9 @@ export interface Auth {
 }
 /**
  * When the desk locks. With any limit, the user shows credentials at every sign-in.
+ *
+ * This interface was referenced by `PlatformManifest`'s JSON-Schema
+ * via the `definition` "SessionPolicy".
  */
 export interface SessionPolicy {
   /**
@@ -377,6 +441,9 @@ export interface SessionPolicy {
 }
 /**
  * How layouts and app state are kept.
+ *
+ * This interface was referenced by `PlatformManifest`'s JSON-Schema
+ * via the `definition` "State".
  */
 export interface State {
   local?: LocalState;
@@ -385,15 +452,22 @@ export interface State {
 }
 /**
  * What is kept on the user's computer.
+ *
+ * This interface was referenced by `PlatformManifest`'s JSON-Schema
+ * via the `definition` "LocalState".
  */
 export interface LocalState {
   /**
    * How often the open windows are saved for the next start, in seconds: 5 or more, and 30 by default.
    */
   autosaveSeconds?: number;
+  mode?: LocalMode;
 }
 /**
  * The state service, which keeps layouts and state for the user's other computers.
+ *
+ * This interface was referenced by `PlatformManifest`'s JSON-Schema
+ * via the `definition` "RemoteState".
  */
 export interface RemoteState {
   /**
@@ -411,6 +485,9 @@ export interface RemoteState {
 }
 /**
  * What users start with.
+ *
+ * This interface was referenced by `PlatformManifest`'s JSON-Schema
+ * via the `definition` "StateDefaults".
  */
 export interface StateDefaults {
   /**

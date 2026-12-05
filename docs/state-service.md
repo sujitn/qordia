@@ -4,7 +4,8 @@ The state service keeps users' layouts and state, so they follow each user from 
 A desk works without it, and then keeps them on the computer only.
 
 This one keeps them in Postgres. Any other service that follows `schemas/state-api.yaml` will do too:
-it replaces documents on condition, and the desks do the rest (ADR 0007).
+it replaces documents on condition, and the desks do the rest (ADR 0007). To keep them in another
+database, see [Storage in your own database](storage-server.md).
 
 Desks send each edit within seconds, and look for those from other computers at least every minute.
 Edits made offline wait on the computer.
@@ -19,7 +20,8 @@ docker compose --env-file .env -f services/state-server/compose.yaml up
 ```
 
 It listens on port 8787 of this computer. Desks on other computers need HTTPS, so put a reverse proxy
-in front of it. The proxy must pass the path on as it is: keys have encoded slashes (`%2F`) in them.
+in front of it. A segment of a path can be 342 characters long, so a proxy on IIS or HTTP.sys needs
+`UrlSegmentMaxLength` raised from its default of 260.
 
 Without Docker, `cargo run -p qordia-state-server` takes these settings from the environment:
 

@@ -25,7 +25,7 @@ pub use model::{
     App, AppSource, Auth, Listing, Manifest, Platform, RemoteState, State, Workspace, WorkspaceId,
     WorkspaceKind,
 };
-pub use qordia_types::manifest_v1::Permission;
+pub use qordia_types::manifest_v1::{LocalMode, Permission};
 
 /// Parses and checks a manifest that was loaded from `location`, a `file:` URL or a network
 /// URL. `bytes` is UTF-8, with or without a byte-order mark. Relative paths and URLs in it

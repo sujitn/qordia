@@ -101,11 +101,13 @@ pub enum Limit {
     DocumentsPerPage,
     /// Most documents of one kind that wait to reach the state service.
     UnsyncedDocuments,
+    /// Most streams of changes that one user has open on a state service.
+    LiveStreamsPerUser,
 }
 
 impl Limit {
     /// Every limit, so tests can hit each one.
-    pub const ALL: [Self; 45] = [
+    pub const ALL: [Self; 46] = [
         Self::ContextPayloadBytes,
         Self::ListenersPerChannel,
         Self::WindowsPerApp,
@@ -151,6 +153,7 @@ impl Limit {
         Self::DocumentsPerPlace,
         Self::DocumentsPerPage,
         Self::UnsyncedDocuments,
+        Self::LiveStreamsPerUser,
     ];
 
     /// The largest allowed value.
@@ -187,7 +190,10 @@ impl Limit {
             | Self::PendingTokens => 64,
             Self::ProviderBytes => 256 * 1024,
             Self::WindowsPerApp | Self::ContextTypesPerIntent | Self::ContextTypesPerListener => 32,
-            Self::ImagesPerApp | Self::CallsPerOpeningWindow | Self::PendingSaves => 16,
+            Self::ImagesPerApp
+            | Self::CallsPerOpeningWindow
+            | Self::PendingSaves
+            | Self::LiveStreamsPerUser => 16,
             Self::QueueDepth
             | Self::BundlePathBytes
             | Self::ErrorMessageChars
@@ -249,6 +255,7 @@ impl Limit {
             Self::DocumentsPerPlace => "documents_per_place",
             Self::DocumentsPerPage => "documents_per_page",
             Self::UnsyncedDocuments => "unsynced_documents",
+            Self::LiveStreamsPerUser => "live_streams_per_user",
         }
     }
 

@@ -31,11 +31,29 @@ const IO_LIBS: &[&str] = &[
     "hyper",
     "axum",
     "rusqlite",
-    "sqlx",
-    "postgres*",
     "r2d2*",
     "keyring*",
     "webbrowser",
+];
+/// Clients of databases and cloud stores. The desk never connects to one: it calls a storage
+/// service, which holds the credentials (ADR 0008). `rusqlite`, for its own SQLite file, is not
+/// among them.
+const DATABASE_CLIENTS: &[&str] = &[
+    "postgres*",
+    "tokio-postgres",
+    "sqlx*",
+    "diesel*",
+    "tiberius",
+    "mysql*",
+    "mongodb",
+    "redis",
+    "odbc*",
+    "oracle",
+    "aws-sdk-*",
+    "rust-s3",
+    "object_store",
+    "azure_*",
+    "google-cloud-*",
 ];
 
 /// npm packages allowed to depend on `@tauri-apps/*`.
@@ -97,12 +115,14 @@ impl Layer {
 pub(crate) type Bans = &'static [&'static [&'static str]];
 
 /// External crates `name` must not reach through its normal dependency tree. Pure crates
-/// get none of the families, the runtime may use tokio, and the state server is headless.
+/// get none of the families, the runtime may use tokio, the state server is headless, and
+/// every other composition root is a desk, with no database client.
 pub(crate) fn banned_for(name: &str, layer: Layer) -> Bans {
     match layer {
-        _ if layer.is_pure() => &[TAURI, ASYNC_RUNTIMES, IO_LIBS],
-        Layer::Runtime => &[TAURI, IO_LIBS],
+        _ if layer.is_pure() => &[TAURI, ASYNC_RUNTIMES, IO_LIBS, DATABASE_CLIENTS],
+        Layer::Runtime => &[TAURI, IO_LIBS, DATABASE_CLIENTS],
         Layer::Root if name == "qordia-state-server" => &[TAURI],
+        Layer::Root => &[DATABASE_CLIENTS],
         _ => &[],
     }
 }
@@ -167,7 +187,27 @@ mod tests {
             "tauri",
             banned_for("qordia-runtime", Layer::Runtime)
         ));
-        assert_eq!(banned_for("qordia-shell", Layer::Root).len(), 0);
+    }
+
+    #[test]
+    fn desks_ban_database_clients_but_not_sqlite() {
+        let bans = banned_for("qordia-shell", Layer::Root);
+        for dep in [
+            "tokio-postgres",
+            "postgres-types",
+            "tiberius",
+            "mongodb",
+            "aws-sdk-s3",
+        ] {
+            assert!(is_banned(dep, bans), "{dep}");
+        }
+        for dep in ["rusqlite", "reqwest", "aws-lc-rs", "tauri"] {
+            assert!(!is_banned(dep, bans), "{dep}");
+        }
+        let runtime = banned_for("qordia-runtime", Layer::Runtime);
+        assert!(is_banned("mongodb", runtime));
+        let server = banned_for("qordia-state-server", Layer::Root);
+        assert!(!is_banned("tokio-postgres", server));
     }
 
     #[test]

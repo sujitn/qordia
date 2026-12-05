@@ -12,7 +12,7 @@ use qordia_core::{Clock, Limit, Timestamp};
 use qordia_runtime::StateService;
 use qordia_types::PlatformError;
 use qordia_workspace::fakes::{MemoryStore, check_store, document, place};
-use qordia_workspace::{Expected, Key, PlatformId, StateStore, StoreError, SyncedKind};
+use qordia_workspace::{Expected, Key, PlatformId, StateStore, StoreError, SyncedKind, to_segment};
 use serde::Deserialize;
 use serde_json::Value;
 use tokio::net::TcpListener;
@@ -83,14 +83,12 @@ impl Service {
         Ok(store)
     }
 
-    /// What alice gets for `request`, such as `PUT team/state/a`: the status and the error code.
+    /// What alice gets for `request`, such as `PUT team/state/YQ`: the status and the error code.
     fn refusal(&self, request: &str, header: &str, body: String) -> String {
         let (method, path) = request.split_once(' ').unwrap();
-        let url = self.url.join(&format!("v1/trading/{path}")).unwrap();
-        let request = reqwest::Client::new().request(method.parse().unwrap(), url);
+        let request = self.request(method, path).body(body);
         let (name, value) = header.split_once(": ").unwrap();
-        let request = request.header(name, value).body(body);
-        let request = request.bearer_auth(self.token("alice").expose());
+        let request = request.header(name, value);
         self.tasks.block_on(async {
             let answer = request.send().await.unwrap();
             let status = answer.status().as_u16();
@@ -98,6 +96,14 @@ impl Service {
             let error: PlatformError = serde_json::from_slice(&error).unwrap();
             format!("{status} {}", error.code)
         })
+    }
+
+    /// Alice's request for `path` on the desk.
+    fn request(&self, method: &str, path: &str) -> reqwest::RequestBuilder {
+        let path = format!("v1/{}/{path}", to_segment(desk().as_str()));
+        let url = self.url.join(&path).unwrap();
+        let request = reqwest::Client::new().request(method.parse().unwrap(), url);
+        request.bearer_auth(self.token("alice").expose())
     }
 }
 
@@ -157,21 +163,29 @@ fn requests_that_break_the_protocol_are_refused() {
     let service = Service::start();
     let document = serde_json::to_string(&document(1)).unwrap();
     let (new, old) = ("if-none-match: *", "if-match: \"1\"");
+    let long_key = to_segment(&"k".repeat(Limit::DocumentKeyBytes.max() + 1));
     for (request, header, refusal) in [
-        ("PUT team/state/a", new, "403 permission_denied"),
-        ("DELETE team/state/a", old, "403 permission_denied"),
-        ("PUT user/state/a", "accept: *", "428 invalid_input"),
-        ("DELETE user/state/a", new, "428 invalid_input"),
-        ("PUT user/state/a", old, "412 conflict"),
-        ("PUT user/state/%20", new, "400 invalid_input"),
-        ("PUT user/sensitive/a", new, "400 invalid_input"),
-        ("GET machine/state/a", "accept: *", "400 invalid_input"),
-        ("GET user/state/a", "accept: *", "404 not_found"),
+        ("PUT team/state/YQ", new, "403 permission_denied"),
+        ("DELETE team/state/YQ", old, "403 permission_denied"),
+        ("PUT user/state/YQ", "accept: *", "428 invalid_input"),
+        ("DELETE user/state/YQ", new, "428 invalid_input"),
+        ("PUT user/state/YQ", old, "412 conflict"),
+        ("PUT user/state/IA", new, "400 invalid_input"),
+        ("PUT user/state/YQ==", new, "400 invalid_input"),
+        (
+            &format!("PUT user/state/{long_key}"),
+            new,
+            "400 invalid_input",
+        ),
+        ("PUT user/sensitive/YQ", new, "400 invalid_input"),
+        ("GET machine/state/YQ", "accept: *", "400 invalid_input"),
+        ("GET user/state/YQ", "accept: *", "404 not_found"),
+        ("GET user/state?after=a", "accept: *", "400 invalid_input"),
     ] {
         let got = service.refusal(request, header, document.clone());
         assert_eq!(got, refusal, "{request} {header}");
     }
-    let put = |body| service.refusal("PUT user/state/a", new, body);
+    let put = |body| service.refusal("PUT user/state/YQ", new, body);
     assert_eq!(put("{}".to_owned()), "400 invalid_input");
     let long = "x".repeat(Limit::DocumentBytes.max() + 1);
     assert_eq!(put(long), "413 limit_exceeded");
@@ -198,4 +212,25 @@ fn a_desk_hears_of_changes_to_its_users_documents() {
     changes.recv_timeout(soon).unwrap();
     alice.remove(&state, &key, &etag).unwrap();
     changes.recv_timeout(soon).unwrap();
+}
+
+#[test]
+fn a_user_has_few_streams_of_changes() {
+    let service = Service::start();
+    let open = || {
+        let request = service.request("GET", "events");
+        service.tasks.block_on(request.send()).unwrap()
+    };
+    let max = Limit::LiveStreamsPerUser.max();
+    let mut streams: Vec<_> = (0..max).map(|_| open()).collect();
+    assert!(streams.iter().all(|it| it.status().is_success()));
+    let refused = service.refusal("GET events", "accept: *", String::new());
+    assert_eq!(refused, "429 limit_exceeded");
+    streams.pop();
+    // The service sees a stream end once its connection does, which can take some seconds.
+    let reopened = (0..500).any(|_| {
+        std::thread::sleep(Duration::from_millis(20));
+        open().status().is_success()
+    });
+    assert!(reopened);
 }

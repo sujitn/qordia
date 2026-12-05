@@ -1,0 +1,5 @@
+apiVersion: v2
+name: qordia-storage-server
+description: The Qordia storage server, which keeps desks' layouts and state in your database.
+type: application
+version: 0.1.0

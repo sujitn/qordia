@@ -7,7 +7,8 @@ use qordia_core::{Limit, lock};
 use qordia_types::state_v1::{Revision, StateDocument};
 use serde_json::json;
 
-use crate::place::{Key, Kind, Owner, Place, PlatformId, SyncedKind, UserKey};
+use crate::key::Key;
+use crate::place::{Kind, Owner, Place, PlatformId, SyncedKind, UserKey};
 use crate::store::{Etag, Expected, Page, StateStore, StoreError, Stored, encode};
 
 /// A store whose documents last as long as it does.

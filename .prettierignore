@@ -9,6 +9,8 @@ coverage/
 pnpm-lock.yaml
 apps/shell/src-tauri/gen/
 apps/shell/src-tauri/icons/
+# Helm templates are Go templates, not YAML.
+**/chart/templates/
 
 # Markdown is written by hand and reviewed as prose.
 *.md

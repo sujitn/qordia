@@ -75,7 +75,8 @@ export default defineConfig(
     extends: [tseslint.configs.disableTypeChecked],
   },
   {
-    files: ['*.{js,ts}', 'tools/**'],
+    // Scripts, and the packages of storage services, which run on Node.js.
+    files: ['*.{js,ts}', 'tools/**', 'packages/storage-*/**'],
     languageOptions: { globals: { ...globals.node } },
   },
 );

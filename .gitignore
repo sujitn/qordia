@@ -1,5 +1,7 @@
 node_modules/
 target/
+.venv/
+__pycache__/
 dist/
 coverage/
 # `pnpm reference` writes the API reference here.

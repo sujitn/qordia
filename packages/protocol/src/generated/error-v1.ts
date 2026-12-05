@@ -2,6 +2,9 @@
 
 /**
  * Stable, machine-readable error category.
+ *
+ * This interface was referenced by `PlatformError`'s JSON-Schema
+ * via the `definition` "ErrorCode".
  */
 export type ErrorCode =
   | 'invalid_input'

@@ -1,0 +1,33 @@
+# Settings of the storage server: docs/storage-server.md.
+
+image:
+  # Where you pushed the image of packages/storage-server/Dockerfile, and its tag.
+  repository: ''
+  tag: ''
+# Secrets to pull it with, if your registry needs them: [{ name: ... }].
+imagePullSecrets: []
+
+replicas: 2
+
+# QORDIA_STORAGE_PROVIDER: a provider package in the image, such as @qordia/storage-postgres. With
+# memory, each replica would keep documents of its own, so the chart refuses it.
+provider: ''
+# QORDIA_ISSUER and QORDIA_AUDIENCE.
+issuer: ''
+audience: ''
+
+# Other settings, such as QORDIA_S3_BUCKET or QORDIA_JWKS_URL.
+env: {}
+# A Secret whose keys are the provider's secret settings, such as QORDIA_POSTGRES_URL.
+secret: ''
+# The pods' ServiceAccount, for a cloud role in place of a secret, such as an AWS role for S3.
+serviceAccount: ''
+# A Secret of type kubernetes.io/tls, to serve HTTPS. Without it, put a proxy with HTTPS in front.
+# The server reads it as it starts, so restart the pods when it is renewed.
+tlsSecret: ''
+
+service:
+  type: ClusterIP
+  port: 8787
+
+resources: {}

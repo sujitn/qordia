@@ -1,81 +1,175 @@
-// A state service in memory that records what desks send it, byte for byte. It does what
-// schemas/state-api.yaml asks, except that it trusts every token.
-import { createServer } from 'node:http';
+// `@qordia/storage-server` for tests of desks, behind a proxy that records each request, with the
+// desk and key in its path decoded, and the status of its answer. While `down`, the proxy refuses
+// every request and ends the streams of changes that it was passing on.
+import { createServer, request as forward } from 'node:http';
 import { text } from 'node:stream/consumers';
 
+import { fromSegment } from '@qordia/protocol/storage';
+import { createStorageServer } from '@qordia/storage-server';
+
 import { listen } from '../runtime/launch.mjs';
+import { AUDIENCE } from '../sign-in/provider.mjs';
 
-/** Starts a service. While `down`, it refuses every request. */
-export async function serveState() {
-  /** @type {Map<string, { etag: string, body: string }>} */
-  const documents = new Map();
-  /** @type {string[]} */
-  const requests = [];
-  const service = { url: '', down: false, documents, requests, close: () => server.close() };
-  let versions = 0;
+/**
+ * A request, with the desk and key in `path` decoded, and the status of its answer. `text` has all
+ * of it, headers and body too.
+ * @typedef {{
+ *   method: string,
+ *   url: string,
+ *   path: string,
+ *   authorization: string,
+ *   text: string,
+ *   status: number,
+ * }} Sent
+ */
 
-  /** @param {string} place */
-  function list(place) {
-    const found = [...documents].filter(([at]) => at.startsWith(place));
-    return { documents: found.map(([at, { etag }]) => ({ key: at.slice(place.length), etag })) };
+/**
+ * A path with the desk and key that are in base64url decoded, where they are.
+ * @param {string} url
+ */
+function decoded(url) {
+  const [pathname = ''] = url.split('?');
+  const [empty, version, desk = '', scope, kind, key] = pathname.split('/');
+  const parts = [empty, version, fromSegment(desk) ?? desk, scope, kind];
+  if (key !== undefined) parts.push(fromSegment(key) ?? key);
+  return parts.filter((part) => part !== undefined).join('/');
+}
+
+class StateService {
+  /** @type {Sent[]} */
+  requests = [];
+  /**
+   * What the proxy does with each request before it passes it on.
+   * @type {((sent: Sent) => Promise<void>) | undefined}
+   */
+  before;
+  /**
+   * The first error of the proxy, such as of `before`.
+   * @type {Error | undefined}
+   */
+  failure;
+  #down = false;
+  /** How to end each answer that the proxy is passing on. */
+  #open = new Set(/** @type {(() => void)[]} */ ([]));
+
+  /**
+   * @param {import('@qordia/storage-provider-kit').StorageProvider} provider
+   * @param {import('node:http').Server} server
+   * @param {string} direct its URL
+   */
+  constructor(provider, server, direct) {
+    this.provider = provider;
+    this.server = server;
+    this.direct = direct;
+    this.proxy = createServer((request, response) => {
+      this.#pass(request, response).catch((/** @type {unknown} */ error) => {
+        this.failure ??= error instanceof Error ? error : new Error(String(error));
+        response.destroy();
+      });
+    });
+  }
+
+  /** @param {boolean} value */
+  set down(value) {
+    this.#down = value;
+    for (const end of value ? [...this.#open] : []) end();
   }
 
   /**
-   * Replaces or deletes a document, if it is the one that the desk knows.
-   * @param {string} at
-   * @param {import('node:http').IncomingMessage} request
-   * @param {string} body
+   * Whether a document of the service has `value` in it.
+   * @param {string} value
    */
-  function change(at, { method, headers }, body) {
-    const there = documents.get(at);
-    const fits = there ? headers['if-match'] === there.etag : headers['if-none-match'] === '*';
-    if (!fits) {
-      return { status: 412 };
+  async has(value) {
+    for await (const { document } of this.#documents()) {
+      if (document.includes(value)) return true;
     }
-    if (method === 'DELETE') {
-      documents.delete(at);
-      return { status: 204 };
+    return false;
+  }
+
+  /** Removes every document of the service, and forgets the requests, as when it started. */
+  async clear() {
+    for await (const { namespace, key, etag } of this.#documents()) {
+      if ((await this.provider.delete(namespace, key, etag)) !== 'deleted') {
+        throw new Error(`cannot remove ${key}`);
+      }
     }
-    versions += 1;
-    const etag = `"${String(versions)}"`;
-    documents.set(at, { etag, body });
-    return { status: 204, etag };
+    this.requests.length = 0;
+    this.before = undefined;
+    this.failure = undefined;
+    this.down = false;
+  }
+
+  /** Each document of the service, where it is, and its ETag. */
+  async *#documents() {
+    let cursor = null;
+    // Each pass reads one page of up to 256 documents, of which a test has few.
+    for (let page = 0; page < 100; page += 1) {
+      const found = await this.provider.scan(cursor, 256);
+      for (const { namespace, key } of found.found) {
+        const stored = await this.provider.get(namespace, key);
+        if (stored) yield { namespace, key, ...stored };
+      }
+      cursor = found.cursor;
+      if (cursor === null) return;
+    }
+  }
+
+  close() {
+    this.down = true;
+    this.proxy.close();
+    this.server.close();
   }
 
   /**
    * @param {import('node:http').IncomingMessage} request
-   * @param {string} body
-   * @returns {{ status: number, etag?: string, body?: string }}
+   * @param {import('node:http').ServerResponse} response
    */
-  function answer(request, body) {
-    if (service.down) {
-      return { status: 503 };
+  async #pass(request, response) {
+    const body = await text(request);
+    const { method = '', url = '', rawHeaders, headers } = request;
+    const path = decoded(url);
+    const said = [method, url, path, ...rawHeaders, body].join('\n');
+    const authorization = headers.authorization ?? '';
+    const sent = { method, url, path, authorization, text: said, status: 503 };
+    this.requests.push(sent);
+    await this.before?.(sent);
+    if (this.#down) {
+      response.writeHead(503).end();
+      return;
     }
-    const { pathname } = new URL(request.url ?? '', service.url);
-    const path = pathname.split('/').slice(2).map(decodeURIComponent);
-    if (path[0] === 'capabilities') {
-      return { status: 200, body: JSON.stringify({ id: 'test', live: false }) };
-    }
-    const at = path.join('/');
-    if (path.length === 3) {
-      return { status: 200, body: JSON.stringify(list(`${at}/`)) };
-    }
-    if (request.method !== 'GET') {
-      return change(at, request, body);
-    }
-    const there = documents.get(at);
-    return there ? { status: 200, ...there } : { status: 404 };
+    const options = { method, headers };
+    const outgoing = forward(`${this.direct}${url}`, options, (answer) => {
+      sent.status = answer.statusCode ?? 0;
+      response.writeHead(sent.status, answer.headers);
+      answer.pipe(response);
+    });
+    const end = () => {
+      outgoing.destroy();
+      response.destroy();
+    };
+    this.#open.add(end);
+    response.once('close', () => {
+      this.#open.delete(end);
+      outgoing.destroy();
+    });
+    outgoing.once('error', end);
+    outgoing.end(body);
   }
+}
 
-  const server = createServer((request, response) => {
-    text(request)
-      .then((body) => {
-        requests.push([request.method, request.url, ...request.rawHeaders, body].join('\n'));
-        const { status, etag, body: found } = answer(request, body);
-        response.writeHead(status, etag ? { etag } : {}).end(found);
-      })
-      .catch(console.error);
-  });
-  service.url = `http://127.0.0.1:${String(await listen(server))}`;
-  return service;
+/**
+ * Serves the documents of `provider` to the desks of the sign-in provider `issuer`, behind a proxy
+ * at `url`.
+ * @param {import('@qordia/storage-provider-kit').StorageProvider} provider
+ * @param {string} issuer
+ */
+export async function serveState(provider, issuer) {
+  const options = { provider, issuer, audience: AUDIENCE, log: () => undefined };
+  const server = createStorageServer(options);
+  const service = new StateService(
+    provider,
+    server,
+    `http://127.0.0.1:${String(await listen(server))}`,
+  );
+  return Object.assign(service, { url: `http://127.0.0.1:${String(await listen(service.proxy))}` });
 }
