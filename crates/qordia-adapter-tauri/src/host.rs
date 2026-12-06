@@ -1,23 +1,20 @@
-//! `WindowHost` over Tauri: builds, places and closes app windows.
+//! `WindowHost` over Tauri: builds, places and closes app and module windows.
 
 use std::sync::{Arc, Mutex};
 
 use qordia_core::{InstanceId, lock};
 use qordia_windows::{
-    Area, Content, Corner, HostError, Monitor, Position, Size, Spot, WindowHost, WindowSpec,
+    Area, Corner, HostError, Kind, Monitor, Position, Size, Spot, WindowHost, WindowSpec,
 };
 use tauri::{
     AppHandle, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize, Runtime,
     WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
-use url::Url;
 
 use crate::launcher::{LAUNCHER, show_launcher};
 use crate::reports::{News, Reports};
-use crate::{bundle_scheme, window_label, window_of};
-
-/// The `window.fdc3` preload, bundled from `@qordia/sdk-fdc3` by `cargo xtask codegen`.
-const PRELOAD: &str = include_str!("generated/preload.js");
+use crate::webview::{may_visit, origin, preload, webview_url};
+use crate::{page_of, window_label, window_of};
 
 /// Whether the windows of apps are hidden, held while they are shown or hidden.
 #[derive(Default)]
@@ -77,7 +74,11 @@ impl<R: Runtime> WindowHost for TauriWindowHost<R> {
     }
 
     fn close(&self, instance: &InstanceId) -> Result<(), HostError> {
-        self.ask(instance, WebviewWindow::close)
+        // A module's window hides when asked to close, so it is destroyed instead.
+        self.ask(instance, |window| match page_of(window.label()) {
+            Some((Kind::Module, _)) => window.destroy(),
+            _ => window.close(),
+        })
     }
 
     fn move_to(&self, instance: &InstanceId, spot: Spot) -> Result<(), HostError> {
@@ -117,6 +118,8 @@ impl<R: Runtime> WindowHost for TauriWindowHost<R> {
         *hidden = !shown;
         let mut windows = self.app.webview_windows();
         windows.remove(LAUNCHER);
+        // Modules' windows show only when their modules want them shown.
+        windows.retain(|label, _| !matches!(page_of(label), Some((Kind::Module, _))));
         for (label, window) in windows {
             let done = if shown { window.show() } else { window.hide() };
             if let Err(error) = done {
@@ -183,24 +186,13 @@ pub(crate) fn dpi(factor: f64) -> u32 {
     LogicalSize::new(96, 96).to_physical(factor).width
 }
 
-fn webview_url(spec: &WindowSpec) -> Result<WebviewUrl, HostError> {
-    match &spec.content {
-        Content::Remote(url) => Ok(WebviewUrl::External(url.clone())),
-        Content::Bundle { path } => {
-            let scheme = bundle_scheme(&spec.key);
-            Url::parse(&format!("{scheme}://localhost{path}"))
-                .map(WebviewUrl::CustomProtocol)
-                .map_err(|error| HostError::Failed(error.to_string()))
-        }
-    }
-}
-
 fn build<R: Runtime>(
     app: &AppHandle<R>,
     spec: &WindowSpec,
     url: WebviewUrl,
 ) -> Result<(), HostError> {
-    let label = window_label(&spec.key, &spec.instance);
+    let label = window_label(spec.kind, &spec.key, &spec.instance);
+    let (kind, home) = (spec.kind, origin(spec));
     let axes = |size: Size| (f64::from(size.width()), f64::from(size.height()));
     let ((width, height), (min_width, min_height)) = (axes(spec.size), axes(Size::MIN));
     let mut builder = WebviewWindowBuilder::new(app, label, url)
@@ -208,7 +200,14 @@ fn build<R: Runtime>(
         .title(&spec.title)
         .inner_size(width, height)
         .min_inner_size(min_width, min_height)
-        .resizable(spec.resizable);
+        .resizable(spec.resizable)
+        .decorations(spec.style.frame)
+        .always_on_top(spec.style.always_on_top)
+        .skip_taskbar(!spec.style.taskbar)
+        .on_navigation(move |url| may_visit(kind, &home, url));
+    if kind == Kind::Module {
+        builder = builder.visible(false);
+    }
     match spec.spot {
         Some(Spot::Position(Position { x, y })) => builder = builder.position(x.into(), y.into()),
         // The builder takes no physical pixels, so it moves there before anyone sees it.
@@ -219,106 +218,10 @@ fn build<R: Runtime>(
         if let Some(spot @ Spot::Corner(_)) = spec.spot {
             window.set_position(position(spot))?;
         }
-        opened(&window)
+        match kind {
+            Kind::App => opened(&window),
+            Kind::Module => Ok(()),
+        }
     });
     built.map_err(|error| HostError::Failed(error.to_string()))
-}
-
-/// The preload for the window of `spec`. It runs before the page's own scripts, on every page
-/// the window loads, but installs `window.fdc3` only on the app's own origin: not on a sign-in
-/// page or a site the app links to. It finds the window's app instance as `QORDIA_IDENTITY` in
-/// the function around it, so it leaves no globals behind but `window.fdc3` and the page's
-/// connection, `window.__QORDIA__`.
-fn preload(spec: &WindowSpec) -> String {
-    let origin = serde_json::Value::String(origin(spec));
-    let identity = serde_json::json!({
-        "appId": spec.app.as_str(),
-        "instanceId": spec.instance.to_string(),
-    });
-    format!(
-        "(function () {{\n\"use strict\";\nif (location.origin !== {origin}) return;\nconst QORDIA_IDENTITY = {identity};\n{PRELOAD}\n}})();\n"
-    )
-}
-
-/// The origin of the app's pages, as `location.origin` gives it. Tauri serves a custom scheme
-/// as `http://<scheme>.localhost` on Windows and Android, and as `<scheme>://localhost`
-/// elsewhere.
-fn origin(spec: &WindowSpec) -> String {
-    let scheme = bundle_scheme(&spec.key);
-    match &spec.content {
-        Content::Remote(url) => url.origin().ascii_serialization(),
-        Content::Bundle { .. } if cfg!(any(windows, target_os = "android")) => {
-            format!("http://{scheme}.localhost")
-        }
-        Content::Bundle { .. } => format!("{scheme}://localhost"),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use qordia_core::fakes::SequentialIdGen;
-    use qordia_core::{AppId, AppKey};
-    use qordia_windows::{Kind, Style};
-
-    fn spec(content: Content) -> WindowSpec {
-        let app = AppId::parse("Blotter").unwrap();
-        WindowSpec {
-            kind: Kind::App,
-            key: AppKey::of(&app).unwrap(),
-            app,
-            instance: InstanceId::generate(&SequentialIdGen::new()),
-            title: "Blotter".to_owned(),
-            content,
-            spot: None,
-            size: Size::DEFAULT,
-            resizable: true,
-            style: Style::NORMAL,
-        }
-    }
-
-    #[test]
-    fn bundles_load_from_their_own_scheme() {
-        let url = webview_url(&spec(Content::Bundle {
-            path: "/index.html?x=1".to_owned(),
-        }))
-        .unwrap();
-        let WebviewUrl::CustomProtocol(url) = url else {
-            panic!("{url:?}")
-        };
-        assert_eq!(url.as_str(), "app-blotter://localhost/index.html?x=1");
-        let remote = Url::parse("https://charts.acme.example/").unwrap();
-        let url = webview_url(&spec(Content::Remote(remote.clone()))).unwrap();
-        assert!(matches!(url, WebviewUrl::External(u) if u == remote));
-    }
-
-    #[test]
-    fn the_preload_names_its_window_in_a_scope_of_its_own() {
-        let spec = spec(Content::Remote(
-            Url::parse("https://a.example:8443/app/").unwrap(),
-        ));
-        let script = preload(&spec);
-        let identity = format!(
-            r#"const QORDIA_IDENTITY = {{"appId":"Blotter","instanceId":"{}"}};"#,
-            spec.instance
-        );
-        assert!(script.starts_with("(function () {"), "{}", &script[..40]);
-        assert!(script.contains(r#"if (location.origin !== "https://a.example:8443") return;"#));
-        assert!(script.contains(&identity));
-        assert!(script.contains(PRELOAD.trim_end()));
-        assert!(script.ends_with("})();\n"));
-    }
-
-    #[test]
-    fn a_bundles_pages_have_the_origin_tauri_serves_its_scheme_under() {
-        let bundle = spec(Content::Bundle {
-            path: "/index.html".to_owned(),
-        });
-        let expected = if cfg!(windows) {
-            "http://app-blotter.localhost"
-        } else {
-            "app-blotter://localhost"
-        };
-        assert_eq!(origin(&bundle), expected);
-    }
 }

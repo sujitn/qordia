@@ -9,13 +9,13 @@ use qordia_core::Limit;
 use qordia_permissions::Command;
 use qordia_runtime::{Caller, RuntimeError, to_platform_error};
 use qordia_types::PlatformError;
+use qordia_windows::Kind;
 use serde_json::Value;
 use tauri::ipc::{Invoke, InvokeBody, InvokeError, InvokeResolver};
 use tauri::{AppHandle, Manager, Runtime};
 
-use crate::desk;
 use crate::launcher::LAUNCHER;
-use crate::plugin::instance;
+use crate::{desk, page_of};
 
 struct Call<R: Runtime> {
     caller: Caller,
@@ -62,13 +62,14 @@ pub(crate) fn queue<R: Runtime>(command: Command, invoke: Invoke<R>) {
         message, resolver, ..
     } = invoke;
     let webview = message.webview();
-    let caller = match webview.label() {
-        LAUNCHER => Ok(Caller::Launcher),
-        _ => instance(&webview, command).map(Caller::App),
-    };
-    let caller = match caller {
-        Ok(caller) => caller,
-        Err(error) => return resolver.invoke_error(error.into()),
+    let caller = match (webview.label(), page_of(webview.label())) {
+        (LAUNCHER, _) => Caller::Launcher,
+        (_, Some((Kind::App, instance))) => Caller::App(instance),
+        (_, Some((Kind::Module, instance))) => Caller::Module(instance),
+        (_, None) => {
+            let refused = to_platform_error(&RuntimeError::NotAnApp(command));
+            return resolver.invoke_error(refused.into());
+        }
     };
     let args = match message.payload() {
         InvokeBody::Json(args) => args.clone(),

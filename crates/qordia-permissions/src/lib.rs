@@ -239,8 +239,10 @@ pub struct Access {
     pub commands: BTreeSet<Command>,
 }
 
-/// The access an app or a module gets: the commands [`check_command`] allows it, from its own
-/// origin only. A module's page is the runtime's, so local, even for a module from a URL.
+/// The access an app or a module gets, from its own origin only: the commands
+/// [`check_command`] allows it. A module also gets those a permission could grant it, so that
+/// calling one without the permission reaches the runtime, whose refusal names the file to
+/// change. A module's page is the runtime's, so local, even for a module from a URL.
 #[must_use]
 pub fn decide(who: Principal<'_>) -> Access {
     let (key, origin) = match who {
@@ -251,7 +253,10 @@ pub fn decide(who: Principal<'_>) -> Access {
         Principal::Module(loaded) => (loaded.module.id.key(), Origin::Local),
     };
     let commands = Command::ALL.into_iter();
-    let commands = commands.filter(|command| check_command(who, *command).is_ok());
+    let commands = commands.filter(|command| match (who, grant(*command)) {
+        (Principal::Module(_), Grant::Listed(_)) => true,
+        _ => check_command(who, *command).is_ok(),
+    });
     Access {
         key: key.clone(),
         origin,

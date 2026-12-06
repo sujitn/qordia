@@ -7,6 +7,7 @@ use std::sync::MutexGuard;
 
 use qordia_core::{AppId, InstanceId, lock};
 use qordia_modules::Loaded;
+use qordia_permissions::Principal;
 use qordia_types::windows_v1::WindowEventType;
 use qordia_windows::{Change, Content, HostEvent, Kind, Size, Style, WindowRegistry, WindowSpec};
 
@@ -115,9 +116,17 @@ impl Runtime {
 
     /// The app id FDC3 knows the window of `instance` by: its module's id, or its app's.
     pub(super) fn fdc3_app_of(&self, instance: &InstanceId) -> Result<AppId, RuntimeError> {
+        Ok(match self.owner_of(instance)? {
+            Principal::App(app) => app.id.clone(),
+            Principal::Module(loaded) => loaded.module.id.app_id().clone(),
+        })
+    }
+
+    /// The module or app whose window `instance` is, opening or open.
+    pub(super) fn owner_of(&self, instance: &InstanceId) -> Result<Principal<'_>, RuntimeError> {
         match self.module_of(instance) {
-            Some(loaded) => Ok(loaded.module.id.app_id().clone()),
-            None => Ok(self.app_of(instance)?.id.clone()),
+            Some(loaded) => Ok(Principal::Module(loaded)),
+            None => Ok(Principal::App(self.app_of(instance)?)),
         }
     }
 
@@ -132,6 +141,12 @@ impl Runtime {
         let mut windows = self.module_windows();
         if windows.registry.app_of(instance).is_none() {
             return Ok(false);
+        }
+        if matches!(event, HostEvent::CloseRequested(_)) {
+            drop(windows);
+            // As when its module closes it, so the module goes on.
+            self.show_window(instance, false, false)?;
+            return Ok(true);
         }
         let over = windows.registry.closes(instance);
         let change = windows.registry.apply(event)?;

@@ -1,6 +1,6 @@
-//! The Qordia runtime. A composition root only: it finds and loads the desk's manifest,
-//! builds the adapters, injects them into the runtime, and wires the Tauri plugins, the tray
-//! and the windows. It holds no logic.
+//! The Qordia runtime. A composition root only: it finds and loads the desk's manifest and
+//! modules, builds the adapters, injects them into the runtime, and wires the Tauri plugins, the
+//! tray and the windows. It holds no logic.
 #![forbid(unsafe_code)]
 // Release builds are GUI apps on Windows: no console window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -19,16 +19,17 @@ use qordia_adapter_keyring::OsKeyring;
 use qordia_adapter_sqlite::SqliteStore;
 use qordia_adapter_tauri::{
     OsPresence, OsRandom, SystemClock, TauriWindowHost, confirm_link, grant, keep_running_in_tray,
-    manage_pages, plugin, report_failure, serve_bundles, show_launcher, tray,
+    manage_pages, plugin, report_failure, serve_bundles, serve_modules, show_launcher, tray,
 };
 use qordia_auth::{Report, desk_of};
 use qordia_core::Limit;
 use qordia_manifest::{LocalMode, Manifest};
 use qordia_modules::Registry;
 use qordia_runtime::{
-    ManifestSource, Ports, Runtime, StateSync, load_bytes, load_manifest, manifest_source,
-    sign_in_link,
+    ManifestSource, Ports, Runtime, StateSync, load_bytes, load_manifest, load_modules,
+    manifest_source, sign_in_link,
 };
+use semver::Version;
 use tauri::image::Image;
 use tauri::plugin::TauriPlugin;
 use tauri::{App, Manager};
@@ -63,34 +64,41 @@ fn start(args: &[String]) -> Result<(), String> {
     let loaded = tauri::async_runtime::block_on(load_manifest(&source, &fetch));
     let manifest = loaded.map_err(|e| e.to_string())?;
     // A desk from a link fetches nothing more until the user has confirmed it.
-    let from_link = matches!(
+    if matches!(
         source,
         ManifestSource::Url {
             from_link: true,
             ..
         }
-    );
+    ) {
+        let origin = manifest.location().origin().ascii_serialization();
+        if !confirm_link(&origin, &manifest.platform().name) {
+            return Ok(());
+        }
+    }
 
     let mut context = desk_context(manifest.desk_id());
     context.config_mut().product_name = Some(manifest.platform().name.clone());
-    let icon = if from_link {
-        None
-    } else {
-        desk_icon(&manifest, &fetch)
-    };
+    let version = context.package_info().version.clone();
+    // At once, so a slow server holds the desk up for one fetch timeout at most.
+    let (icon, modules) = tauri::async_runtime::block_on(futures_util::future::join(
+        desk_icon(&manifest, &fetch),
+        desk_modules(&manifest, &version, &fetch),
+    ));
     if let Some(icon) = &icon {
         context.set_default_window_icon(Some(icon.clone()));
     }
     let builder = tauri::Builder::default()
-        // First, so starting a desk that already runs hands over before anything else.
+        // First, so starting a desk that already runs hands over before the other plugins start.
         .plugin(single_instance())
         .plugin(tauri_plugin_deep_link::init())
         .plugin(plugin());
-    let app = serve_bundles(builder, manifest.apps())
+    let builder = serve_bundles(builder, manifest.apps()).map_err(|e| e.to_string())?;
+    let app = serve_modules(builder, modules.modules())
         .map_err(|e| e.to_string())?
         .setup(move |app| {
             // Tauri panics on a setup error, so failures are reported and end the run here.
-            if let Err(error) = setup(app, manifest, from_link, &fetch, icon) {
+            if let Err(error) = setup(app, manifest, modules, icon) {
                 report_failure(&error.to_string());
                 app.handle().exit(1);
             }
@@ -100,6 +108,16 @@ fn start(args: &[String]) -> Result<(), String> {
         .map_err(|e| format!("cannot start: {e}"))?;
     app.run(keep_running_in_tray);
     Ok(())
+}
+
+/// The modules of the desk that the runtime at `version` can load. The desk starts without the
+/// rest.
+async fn desk_modules(manifest: &Manifest, version: &Version, fetch: &HttpFetch) -> Registry {
+    let (modules, left_out) = load_modules(manifest, version, fetch).await;
+    for reason in &left_out {
+        tracing::warn!(%reason, "a module is left out");
+    }
+    modules
 }
 
 /// Shows the launcher when the desk is started again, unless that brings a sign-in back.
@@ -146,9 +164,9 @@ fn context<R: tauri::Runtime>() -> tauri::Context<R> {
 }
 
 /// The desk's icon, or `None` to keep the runtime's own when there is none or it is unusable.
-fn desk_icon(manifest: &Manifest, fetch: &HttpFetch) -> Option<Image<'static>> {
+async fn desk_icon(manifest: &Manifest, fetch: &HttpFetch) -> Option<Image<'static>> {
     let url = manifest.platform().icon.as_ref()?;
-    let loaded = tauri::async_runtime::block_on(load_bytes(url, Limit::IconBytes.max(), fetch));
+    let loaded = load_bytes(url, Limit::IconBytes.max(), fetch).await;
     let bytes = loaded
         .inspect_err(|error| tracing::warn!(%error, "cannot load the desk icon"))
         .ok()?;
@@ -158,20 +176,9 @@ fn desk_icon(manifest: &Manifest, fetch: &HttpFetch) -> Option<Image<'static>> {
 fn setup(
     app: &mut App,
     manifest: Manifest,
-    from_link: bool,
-    fetch: &HttpFetch,
+    modules: Registry,
     icon: Option<Image<'static>>,
 ) -> Result<(), Box<dyn Error>> {
-    let icon = if from_link {
-        let origin = manifest.location().origin().ascii_serialization();
-        if !confirm_link(&origin, &manifest.platform().name) {
-            app.handle().exit(0);
-            return Ok(());
-        }
-        desk_icon(&manifest, fetch)
-    } else {
-        icon
-    };
     let pages = manage_pages(app);
     let (reports, reported) = sync_channel(Limit::QueueDepth.max());
     let tasks = tauri::async_runtime::handle().inner().clone();
@@ -202,8 +209,8 @@ fn setup(
             due,
         }),
     };
-    let runtime = Arc::new(Runtime::new(manifest, Registry::default(), ports));
-    grant(app, &runtime.access())?;
+    let runtime = Arc::new(Runtime::new(manifest, modules, ports));
+    grant(app, &runtime.access(), &runtime.module_access())?;
     app.manage(Arc::clone(&runtime));
     tray(app, runtime.manifest(), icon)?;
     #[cfg(any(windows, target_os = "linux"))]

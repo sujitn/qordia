@@ -123,6 +123,8 @@ pub enum HostEvent {
     },
     /// The window is gone: closed by the user, by the app, or on request.
     Closed(InstanceId),
+    /// The user closed a module's window, which the host kept open.
+    CloseRequested(InstanceId),
 }
 
 impl HostEvent {
@@ -135,7 +137,8 @@ impl HostEvent {
             | Self::Moved { instance, .. }
             | Self::Resized { instance, .. }
             | Self::Focused { instance, .. }
-            | Self::Closed(instance) => instance,
+            | Self::Closed(instance)
+            | Self::CloseRequested(instance) => instance,
         }
     }
 }
@@ -181,7 +184,8 @@ pub struct WindowSpec {
 pub enum Kind {
     /// An app's. It shows as it opens, unless the desk's apps are hidden.
     App,
-    /// A module's. It starts hidden, and shows when its module asks.
+    /// A module's. It starts hidden, and shows when its module asks. When the user closes it,
+    /// the host keeps it open and reports [`HostEvent::CloseRequested`].
     Module,
 }
 

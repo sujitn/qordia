@@ -1,12 +1,15 @@
-//! Loading the manifest: a local file is read here; a URL goes through the `Fetch` port.
+//! Loading the manifest and the modules it lists: a local file is read here; a URL goes through
+//! the `Fetch` port.
 
 use std::future::Future;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use qordia_core::Limit;
-use qordia_manifest::{Manifest, ManifestError, NetworkRefusal};
+use qordia_core::{AppId, Limit};
+use qordia_manifest::{Manifest, ManifestError, ModuleEntry, ModuleSource, NetworkRefusal};
+use qordia_modules::{Listed, Module, Registry};
+use semver::Version;
 use url::Url;
 
 use crate::startup::ManifestSource;
@@ -83,6 +86,14 @@ pub enum LoadError {
         /// The cap.
         max: usize,
     },
+    /// A module's npm package is not installed where the desk can find it.
+    #[error(
+        "`{name}` is not in a node_modules folder above the desk's manifest; a desk from a URL lists its modules by URL"
+    )]
+    NoPackage {
+        /// The package.
+        name: String,
+    },
     /// The manifest was read but is not valid.
     #[error("invalid manifest {location}\n{source}")]
     Invalid {
@@ -110,11 +121,85 @@ pub async fn load_manifest(
         })?,
         ManifestSource::Url { url, .. } => url.clone(),
     };
-    let loaded = load_bytes(&location, Limit::ManifestBytes.max(), fetch).await?;
-    qordia_manifest::parse(&loaded.body, &loaded.url).map_err(|source| LoadError::Invalid {
+    load_parsed(&location, fetch, qordia_manifest::parse).await
+}
+
+/// Reads or fetches the manifest at `location`, and checks it with `parse`.
+async fn load_parsed<T>(
+    location: &Url,
+    fetch: &impl Fetch,
+    parse: fn(&[u8], &Url) -> Result<T, ManifestError>,
+) -> Result<T, LoadError> {
+    let loaded = load_bytes(location, Limit::ManifestBytes.max(), fetch).await?;
+    parse(&loaded.body, &loaded.url).map_err(|source| LoadError::Invalid {
         location: loaded.url.to_string(),
         source,
     })
+}
+
+/// Loads the modules `manifest` lists, for a runtime at `version`: each one's
+/// `qordia-module.json`, from its package, folder or URL, then the desk's registry of them. A
+/// module that cannot be loaded, or that the registry refuses, is left out, and the reasons are
+/// returned.
+pub async fn load_modules(
+    manifest: &Manifest,
+    version: &Version,
+    fetch: &impl Fetch,
+) -> (Registry, Vec<String>) {
+    let entries = manifest.modules().unwrap_or_default();
+    // All at once, so a slow server holds the desk up for one fetch timeout at most.
+    let loads = entries
+        .iter()
+        .map(|entry| load_module(manifest, entry, fetch));
+    let loaded = futures_util::future::join_all(loads).await;
+    let mut listed = Vec::new();
+    let mut left_out = Vec::new();
+    for (entry, result) in entries.iter().zip(loaded) {
+        match result {
+            Ok(module) => listed.push(Listed {
+                entry: entry.clone(),
+                module,
+            }),
+            Err(error) => left_out.push(error.to_string()),
+        }
+    }
+    let apps: Vec<AppId> = manifest.apps().iter().map(|app| app.id.clone()).collect();
+    let (registry, problems) = Registry::build(listed, &apps, version);
+    left_out.extend(problems.iter().map(ToString::to_string));
+    (registry, left_out)
+}
+
+async fn load_module(
+    manifest: &Manifest,
+    entry: &ModuleEntry,
+    fetch: &impl Fetch,
+) -> Result<Module, LoadError> {
+    let mut location = match &entry.source {
+        ModuleSource::Folder(folder) | ModuleSource::Remote(folder) => folder.clone(),
+        ModuleSource::Package(name) => package_folder(manifest.location(), name)?,
+    };
+    location.set_path(&format!("{}qordia-module.json", location.path()));
+    load_parsed(&location, fetch, qordia_modules::parse).await
+}
+
+/// The folder of the npm package `name`, in the nearest `node_modules` above the folder of
+/// `manifest`, a local file. Package managers may link it from elsewhere: the bundle server
+/// follows the link.
+fn package_folder(manifest: &Url, name: &str) -> Result<Url, LoadError> {
+    let missing = || LoadError::NoPackage {
+        name: name.to_owned(),
+    };
+    let path = manifest.to_file_path().map_err(|()| missing())?;
+    // Not at the root of a drive, where on Windows any user may make folders.
+    let mut folders = path
+        .ancestors()
+        .skip(1)
+        .take_while(|folder| folder.parent().is_some());
+    let found = folders.find_map(|folder| {
+        let package = folder.join("node_modules").join(name);
+        package.is_dir().then_some(package)
+    });
+    Url::from_directory_path(found.ok_or_else(missing)?).map_err(|()| missing())
 }
 
 /// Reads a `file:` URL, or fetches a network URL through `fetch`, refusing anything over

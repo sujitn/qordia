@@ -12,6 +12,7 @@ publish.workspace = true
 tauri-build = { workspace = true }
 
 [dependencies]
+futures-util = { workspace = true }
 qordia-adapter-http = { workspace = true }
 qordia-adapter-tauri = { workspace = true }
 qordia-adapter-keyring = { workspace = true }
@@ -21,6 +22,7 @@ qordia-core = { workspace = true }
 qordia-manifest = { workspace = true }
 qordia-modules = { workspace = true }
 qordia-runtime = { workspace = true }
+semver = { workspace = true }
 serde_json = { workspace = true }
 tauri = { workspace = true }
 tauri-plugin-deep-link = { workspace = true }
@@ -32,6 +34,7 @@ url = { workspace = true }
 [dev-dependencies]
 qordia-auth = { workspace = true, features = ["fakes"] }
 qordia-core = { workspace = true, features = ["fakes"] }
+qordia-modules = { workspace = true, features = ["fakes"] }
 qordia-windows = { workspace = true, features = ["fakes"] }
 qordia-workspace = { workspace = true, features = ["fakes"] }
 tauri = { workspace = true, features = ["test"] }

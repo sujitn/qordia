@@ -36,7 +36,18 @@ permissions it asks for, an optional window, and what it contributes.
 - A module's window opens hidden when someone signs in, or as a desk without sign-in starts. It
   shows when its module calls `show_window`, hides while the desk is locked, and closes once the
   user has signed out. `window.close()` hides it. A module whose window closes or fails to open
-  stays down until the next sign-in, and each session gets new module windows.
+  stays down until the next sign-in, and each session gets new module windows. When the user
+  closes it, the host keeps it open and tells the runtime, which hides it: only the runtime closes
+  it. It stays on its own page. No window, an app's included, goes to a page on another of the
+  runtime's schemes (another app's or module's, or the launcher's): Tauri gives such a page the
+  window's local capability, and the ACL cannot narrow that to one scheme.
+- The runtime loads every module before it starts the desk's windows, since each module's scheme
+  must exist by then: from the nearest `node_modules/<name>` above a local `qordia.json` (never
+  at a drive's root), from a folder, or from `<url>/qordia-module.json`, all at once. A module
+  that cannot be loaded, or whose `engine` leaves out the runtime's version (its package
+  version), is left out and logged, and the desk starts without it. So a desk from a link is
+  confirmed before anything else of it is fetched, even when it is already running, and starting
+  a running desk again hands over after the modules load, up to one fetch timeout later.
 - The runtime makes each module's page. It loads `main` as `<script type="module">`, from the
   module's own files or, for a module from a URL, from that URL (which must allow CORS). So the code
   of a module from a URL runs under the module's local capability, unlike a remote app, whose
@@ -56,15 +67,18 @@ A module gets the permissions its manifest asks for that the desk's entry for it
 that entry lists any (`modules[].permissions`, its ceiling). `[]` grants nothing. A module from a
 URL other than localhost must have a ceiling, because its manifest can change after the desk lists
 it; `qordia.json` without one is rejected. A refusal names the file to change: the module's
-manifest when it did not ask, `qordia.json` when the ceiling left the permission out. A module
-gets no access tokens in M6, no state and nothing of the user, and none of the commands about an
-app's own window or its entry in `qordia.json`. `show_window` is for modules only.
+manifest when it did not ask, `qordia.json` when the ceiling left the permission out. So that this
+refusal reaches the module, its Tauri capability lists every command some permission could grant
+it, and the runtime, which checks every call, refuses those it lacks. An app's capability lists
+only what it is granted, as before (ADR 0002). A module gets no access tokens in M6, no state and
+nothing of the user, and none of the commands about an app's own window or its entry in
+`qordia.json`. `show_window` is for modules only.
 
 Five permissions are new. `channels.manage` (put any app's window on a user channel) is for apps
 and modules. `intents.resolve`, `notifications.manage`, `broadcasts.intercept` and `desk.inspect`
 are for modules only, and a manifest that grants one to an app is rejected. `desk.inspect` works
-only on a desk started with `--dev`. Only the first module granted `intents.resolve` answers intent choices, and only the first
-granted `notifications.manage` receives notifications.
+only on a desk started with `--dev`. Only the first module granted `intents.resolve` answers
+intent choices, and only the first granted `notifications.manage` receives notifications.
 
 The `Permission` enum is written once, in `platform-manifest.v1.json`. The module manifest refers
 to it with `$ref`, and codegen turns such a reference into the other schema's type in Rust (a

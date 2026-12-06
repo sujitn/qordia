@@ -204,7 +204,10 @@ impl WindowRegistry {
                 self.windows.remove(instance);
                 return Ok(Change::Failed(instance.clone()));
             }
-            (Lifecycle::Opening, _) => return Ok(Change::Ignored),
+            // Whoever owns a window decides what the user closing it means.
+            (Lifecycle::Opening, _) | (_, HostEvent::CloseRequested(_)) => {
+                return Ok(Change::Ignored);
+            }
             (Lifecycle::Open(state), _) => {
                 let next = after(state, event);
                 next.ok_or_else(|| WindowError::IllegalTransition(instance.clone()))?
@@ -238,11 +241,13 @@ impl WindowRegistry {
     }
 }
 
-/// What `event` is for an open window in `state`, and how it leaves it. `None` for one that an
-/// open window cannot have.
+/// What `event` is for an open window in `state`, and how it leaves it. `None` for one that
+/// does not change an open window's state.
 fn after(state: WindowState, event: &HostEvent) -> Option<(WindowEventType, WindowState)> {
     Some(match *event {
-        HostEvent::Opened { .. } | HostEvent::OpenFailed { .. } => return None,
+        HostEvent::Opened { .. } | HostEvent::OpenFailed { .. } | HostEvent::CloseRequested(_) => {
+            return None;
+        }
         HostEvent::Closed(_) => (WindowEventType::AppClosed, state),
         HostEvent::Moved { corner, .. } => {
             let next = WindowState { corner, ..state };

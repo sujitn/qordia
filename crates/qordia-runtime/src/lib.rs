@@ -21,7 +21,8 @@ pub use error::{RuntimeError, to_platform_error};
 pub use events::{Event, EventSink};
 #[cfg(not(target_arch = "wasm32"))]
 pub use load::{
-    Fetch, FetchError, Fetched, LoadError, ReadError, load_bytes, load_manifest, read_file,
+    Fetch, FetchError, Fetched, LoadError, ReadError, load_bytes, load_manifest, load_modules,
+    read_file,
 };
 pub use runtime::{Answer, AppSummary, Caller, IntentChoice, Ports, Reply, Runtime, TICK};
 #[cfg(not(target_arch = "wasm32"))]

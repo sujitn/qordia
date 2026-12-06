@@ -25,6 +25,8 @@ pub(crate) enum News {
     /// It moved, changed size, or gained or lost the keyboard.
     Changed,
     Closed,
+    /// The user closed a module's window, which stays open.
+    CloseRequested,
 }
 
 /// News not yet reported, oldest first: at most one [`News::Changed`] for each window, and one
@@ -131,6 +133,7 @@ fn events<R: Runtime>(
     let window = window_of(app, &instance);
     match (news, window) {
         (News::Closed, _) => vec![HostEvent::Closed(instance)],
+        (News::CloseRequested, _) => vec![HostEvent::CloseRequested(instance)],
         (News::OpenFailed(reason), _) => vec![HostEvent::OpenFailed { instance, reason }],
         (_, None) => Vec::new(),
         (News::Opened, Some(window)) => {

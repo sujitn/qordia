@@ -1,10 +1,11 @@
-//! Each app's access decision, as a Tauri capability added at start-up, before any window
-//! opens. Built field by field, because `CapabilityBuilder` panics on a bad identifier.
+//! Each app's and module's access decision, as a Tauri capability added at start-up, before any
+//! window opens. Built field by field, because `CapabilityBuilder` panics on a bad identifier.
 
 use std::collections::BTreeSet;
 use std::str::FromStr;
 
 use qordia_permissions::{Access, Command, Origin};
+use qordia_windows::Kind;
 use tauri::ipc::RuntimeCapability;
 use tauri::utils::acl::Identifier;
 use tauri::utils::acl::capability::{
@@ -16,7 +17,7 @@ use tauri::{Manager, Runtime};
 use crate::launcher::LAUNCHER;
 use crate::plugin::PLUGIN;
 use crate::resolver::RESOLVER;
-use crate::{AdapterError, window_pattern};
+use crate::{AdapterError, bundle_scheme, window_pattern};
 
 struct Granted(Capability);
 
@@ -26,26 +27,34 @@ impl RuntimeCapability for Granted {
     }
 }
 
-/// Puts every app's access in force, plus that of the built-in launcher and intent resolver,
-/// each from its own local page.
+/// Puts every app's and module's access in force, plus that of the built-in launcher and intent
+/// resolver, each from its own local page.
 ///
 /// # Errors
 ///
 /// [`AdapterError::Grant`] when Tauri refuses a capability.
 pub fn grant<R: Runtime, M: Manager<R>>(
     manager: &M,
-    access: &[Access],
+    apps: &[Access],
+    modules: &[Access],
 ) -> Result<(), AdapterError> {
     let commands = qordia_permissions::launcher_commands();
     let launcher = capability(LAUNCHER, LAUNCHER.to_owned(), &Origin::Local, &commands);
     let commands = qordia_permissions::resolver_commands();
     let windows = format!("{RESOLVER}*");
     let resolver = capability("resolver", windows, &Origin::Local, &commands);
-    let apps = access.iter().map(|a| {
-        let identifier = format!("app-{}", a.key);
-        capability(&identifier, window_pattern(&a.key), &a.origin, &a.commands)
+    let apps = apps.iter().map(|access| (Kind::App, access));
+    let modules = modules.iter().map(|access| (Kind::Module, access));
+    let pages = apps.chain(modules).map(|(kind, a)| {
+        let identifier = bundle_scheme(kind, &a.key);
+        capability(
+            &identifier,
+            window_pattern(kind, &a.key),
+            &a.origin,
+            &a.commands,
+        )
     });
-    for granted in [launcher, resolver].into_iter().chain(apps) {
+    for granted in [launcher, resolver].into_iter().chain(pages) {
         let granted = granted?;
         let key = granted.0.identifier.clone();
         manager
@@ -144,8 +153,13 @@ mod tests {
                 .origin(),
         );
         let commands = BTreeSet::from([Command::ListApps, Command::Fdc3ChooseIntent]);
-        let Granted(granted) =
-            capability("app-chart", window_pattern(&key), &origin, &commands).unwrap();
+        let Granted(granted) = capability(
+            "app-chart",
+            window_pattern(Kind::App, &key),
+            &origin,
+            &commands,
+        )
+        .unwrap();
         assert!(!granted.local);
         assert_eq!(
             granted.remote.unwrap().urls,

@@ -226,6 +226,7 @@ enum Op {
     Opened(u8),
     Failed(u8),
     Closed(u8),
+    CloseRequested(u8),
     Moved(u8),
 }
 
@@ -235,6 +236,7 @@ fn op() -> impl Strategy<Value = Op> {
         any::<u8>().prop_map(Op::Opened),
         any::<u8>().prop_map(Op::Failed),
         any::<u8>().prop_map(Op::Closed),
+        any::<u8>().prop_map(Op::CloseRequested),
         any::<u8>().prop_map(Op::Moved),
     ]
 }
@@ -259,6 +261,14 @@ proptest! {
                 Op::Opened(n) => pick(&issued, n).map(|i| opened(&i)),
                 Op::Failed(n) => pick(&issued, n).map(|i| failed(&i)),
                 Op::Closed(n) => pick(&issued, n).map(HostEvent::Closed),
+                Op::CloseRequested(n) => {
+                    let kept = pick(&issued, n).map(HostEvent::CloseRequested);
+                    let before = registry.len();
+                    let change = kept.map(|event| registry.apply(&event));
+                    prop_assert!(change.is_none_or(|change| change == Ok(Change::Ignored)));
+                    prop_assert_eq!(registry.len(), before);
+                    continue;
+                }
                 Op::Moved(n) => pick(&issued, n).map(|i| moved(&i, n.into())),
             };
             if let Some(event) = event {

@@ -3789,6 +3789,7 @@ dependencies = [
  "qordia-core",
  "qordia-fdc3",
  "qordia-manifest",
+ "qordia-modules",
  "qordia-permissions",
  "qordia-runtime",
  "qordia-types",
@@ -3921,6 +3922,7 @@ dependencies = [
 name = "qordia-runtime"
 version = "0.0.0"
 dependencies = [
+ "futures-util",
  "proptest",
  "qordia-auth",
  "qordia-core",
@@ -3934,6 +3936,7 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
  "tracing",
  "url",
@@ -3943,6 +3946,7 @@ dependencies = [
 name = "qordia-shell"
 version = "0.0.0"
 dependencies = [
+ "futures-util",
  "qordia-adapter-http",
  "qordia-adapter-keyring",
  "qordia-adapter-sqlite",
@@ -3954,6 +3958,7 @@ dependencies = [
  "qordia-runtime",
  "qordia-windows",
  "qordia-workspace",
+ "semver",
  "serde_json",
  "tauri",
  "tauri-build",

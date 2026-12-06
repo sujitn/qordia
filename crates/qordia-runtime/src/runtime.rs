@@ -19,12 +19,12 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use core::time::Duration;
 use qordia_auth::{Broker, Browser, Entropy, IdpClient, Presence, SecretStore};
-use qordia_core::{AppId, Clock, IdGen, InstanceId, lock};
+use qordia_core::{AppId, AppKey, Clock, IdGen, InstanceId, lock};
 use qordia_fdc3::{Agent, Directory, Transport};
 use qordia_manifest::{App, Manifest};
 use qordia_modules::Registry;
 use qordia_permissions::{Access, Principal};
-use qordia_windows::{WindowError, WindowHost, WindowRegistry};
+use qordia_windows::{Kind, WindowError, WindowHost, WindowRegistry};
 use qordia_workspace::{Documents, StateStore};
 
 pub use calls::{Answer, AppSummary, Caller, Reply};
@@ -181,13 +181,22 @@ impl Runtime {
     }
 
     /// The app of `instance`, whose window is opening or open.
+    fn app_of(&self, instance: &InstanceId) -> Result<&App, RuntimeError> {
+        let app = self.registry().app_of(instance).cloned();
+        self.app(&app.ok_or_else(|| WindowError::UnknownInstance(instance.clone()))?)
+    }
+
+    /// The kind and key of the window of `instance`, an app's or a module's, opening or open:
+    /// what the host names it by.
     ///
     /// # Errors
     ///
     /// [`RuntimeError::Window`] for an instance with no window.
-    pub fn app_of(&self, instance: &InstanceId) -> Result<&App, RuntimeError> {
-        let app = self.registry().app_of(instance).cloned();
-        self.app(&app.ok_or_else(|| WindowError::UnknownInstance(instance.clone()))?)
+    pub fn window_key(&self, instance: &InstanceId) -> Result<(Kind, &AppKey), RuntimeError> {
+        Ok(match self.owner_of(instance)? {
+            Principal::App(app) => (Kind::App, &app.key),
+            Principal::Module(loaded) => (Kind::Module, loaded.module.id.key()),
+        })
     }
 
     /// The registry, held only for one statement at a time and never across a call to a port.

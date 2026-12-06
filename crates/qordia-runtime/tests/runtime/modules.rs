@@ -5,15 +5,17 @@ use core::time::Duration;
 
 use qordia_core::InstanceId;
 use qordia_permissions::Command;
-use qordia_runtime::{Caller, load_manifest};
+use qordia_runtime::{Caller, Fetched, load_manifest, load_modules};
 use qordia_types::ErrorCode;
 use qordia_windows::fakes::Request;
 use qordia_windows::{Content, HostError, HostEvent, Kind, WindowSpec};
+use semver::Version;
 use serde_json::{Value, json};
+use url::Url;
 
 use crate::support::{
-    Desk, desk_with_modules, fixture, launcher, manifest_with_sign_in, no_fetch, now, sign_in,
-    signed_in_on,
+    CannedFetch, Desk, desk_with_modules, fixture, launcher, manifest_with_sign_in, no_fetch, now,
+    sign_in, signed_in_on,
 };
 
 fn audit() -> Value {
@@ -126,12 +128,23 @@ fn a_module_hears_of_the_windows_it_may_control_and_of_the_session() {
 }
 
 #[test]
-fn a_module_that_closes_its_window_hides_it() {
+fn a_module_window_hides_when_its_module_or_the_user_closes_it() {
     let (desk, audit) = signed_in();
     desk.host.take();
     let module = Caller::Module(audit.clone());
     desk.call_as(&module, Command::CloseWindow, &json!({})).ok();
-    assert_eq!(desk.host.take(), [Request::Show(audit, false)]);
+    assert_eq!(desk.host.take(), [Request::Show(audit.clone(), false)]);
+
+    desk.call_as(&module, Command::ShowWindow, &json!({ "shown": true }))
+        .ok();
+    desk.host.take();
+    let closed = HostEvent::CloseRequested(audit.clone());
+    desk.runtime.on_host_event(&closed).unwrap();
+    assert_eq!(desk.host.take(), [Request::Show(audit.clone(), false)]);
+    // Nor does it show again when the desk comes back from a lock.
+    desk.idle();
+    desk.come_back();
+    assert!(!desk.host.take().contains(&Request::Show(audit, true)));
 }
 
 #[test]
@@ -220,4 +233,40 @@ fn a_module_window_shows_when_asked_hides_while_locked_and_closes_after_sign_out
     desk.host.take();
     desk.wait(Duration::from_secs(1));
     assert!(desk.serve().contains(&Request::Close(audit)));
+}
+
+#[test]
+fn modules_load_from_a_folder_a_package_and_a_url_and_the_rest_are_left_out() {
+    let root = tempfile::tempdir().unwrap();
+    let write = |at: &str, id: &str, engine: &str| {
+        let folder = root.path().join(at);
+        std::fs::create_dir_all(&folder).unwrap();
+        let module = json!({"id": id, "version": "1.0.0", "engine": engine, "title": id,
+            "main": "index.js"});
+        std::fs::write(folder.join("qordia-module.json"), module.to_string()).unwrap();
+    };
+    write("desk/modules/audit", "acme.audit", "^0.4.0");
+    write("node_modules/@acme/dock", "acme.dock", "*");
+    write("desk/modules/next", "acme.next", "^0.5.0");
+    let desk = json!({"platform": {"id": "d", "name": "D"}, "apps": [], "modules": [
+        {"source": "./modules/audit"}, {"source": "@acme/dock"}, {"source": "@acme/missing"},
+        {"source": "https://modules.acme.example/tools/", "permissions": []}, {"source": "./modules/next"}]});
+    let location = Url::from_file_path(root.path().join("desk/qordia.json")).unwrap();
+    let manifest = qordia_manifest::parse(desk.to_string().as_bytes(), &location).unwrap();
+    let tools = json!({"id": "acme.tools", "version": "1.0.0", "engine": "*", "title": "Tools",
+        "main": "index.js"});
+    let served = CannedFetch(Ok(Fetched {
+        url: Url::parse("https://modules.acme.example/tools/qordia-module.json").unwrap(),
+        body: tools.to_string().into_bytes(),
+    }));
+
+    let (registry, left_out) = now(load_modules(&manifest, &Version::new(0, 4, 1), &served));
+    let ids = registry.modules().iter().map(|l| l.module.id.to_string());
+    assert_eq!(
+        ids.collect::<Vec<_>>(),
+        ["acme.audit", "acme.dock", "acme.tools"]
+    );
+    assert_eq!(left_out.len(), 2, "{left_out:?}");
+    assert!(left_out[0].contains("`@acme/missing` is not in a node_modules folder"));
+    assert!(left_out[1].contains("acme.next"), "{left_out:?}");
 }
