@@ -81,7 +81,8 @@ fn start(args: &[String]) -> Result<(), String> {
     context.config_mut().product_name = Some(manifest.platform().name.clone());
     let version = context.package_info().version.clone();
     let own = own_modules(&context);
-    // At once, so a slow server holds the desk up for one fetch timeout at most.
+    // At once, so a slow server holds the desk up for two fetch timeouts at most: the modules'
+    // manifests, then their icons.
     let (icon, (modules, left_out)) = tauri::async_runtime::block_on(futures_util::future::join(
         desk_icon(&manifest, &fetch),
         load_modules(&manifest, &version, &fetch, own.as_deref()),

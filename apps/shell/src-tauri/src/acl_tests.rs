@@ -178,6 +178,7 @@ const WATCH: &str = "plugin:qordia|watch_events";
 const MODULE: &str = "plugin:qordia|current_module";
 const NOTIFY: &str = "plugin:qordia|create_notification";
 const LISTEN: &str = "plugin:qordia|listen_notifications";
+const COMMANDS: &str = "plugin:qordia|list_commands";
 
 #[test]
 fn an_app_runs_the_commands_its_permissions_grant() {
@@ -232,6 +233,7 @@ fn every_other_call_is_denied() {
         ("an app without the permission", &news, NEWS, LAUNCH),
         ("an app, for a module's command", &news, NEWS, MONITORS),
         ("an app, for a module's command", &news, NEWS, LISTEN),
+        ("an app, for a module's command", &news, NEWS, COMMANDS),
         ("Tauri's own commands", &chart, CHART, "plugin:window|close"),
         ("Tauri's own commands", &chart, CHART, "plugin:event|emit"),
         (
@@ -297,6 +299,8 @@ fn a_module_calls_from_its_own_page_and_hears_what_permission_it_lacks() {
     assert!(monitors.unwrap().is_array());
     let me = invoke(&desk, &dock, module_page(), MODULE, json!({})).unwrap();
     assert_eq!(me["id"], "acme.dock");
+    let commands = invoke(&desk, &dock, module_page(), COMMANDS, json!({}));
+    assert_eq!(commands, Ok(json!([])));
     let channel = json!({ "channel": "__CHANNEL__:7" });
     let watched = invoke(&desk, &dock, module_page(), WATCH, channel);
     assert_eq!(watched, Ok(Value::Null));

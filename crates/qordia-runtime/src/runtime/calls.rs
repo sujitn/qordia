@@ -45,6 +45,7 @@ struct Args {
     context: Option<Map<String, Value>>,
     listening: Option<bool>,
     notification: Option<NotificationRequest>,
+    command: Option<String>,
     id: Option<u64>,
     index: Option<usize>,
 }
@@ -193,6 +194,16 @@ impl Runtime {
             ) => self.run_choices(me, who, command, args),
             (Command::CreateNotification | Command::ListenNotifications, Some((me, who))) => {
                 self.run_notifications(me, who, command, args)
+            }
+            (
+                Command::ListCommands
+                | Command::ListenCommand
+                | Command::RunCommand
+                | Command::ListDockItems,
+                Some((me, who)),
+            ) => {
+                let answer = self.run_commands(me, who, command, args.command, args.listening);
+                answer.map(Next::Answer)
             }
             (_, Some((me, who))) => self.run_for(me, who, command, args, all).map(Next::Answer),
             (_, None) => Err(RuntimeError::NotAnApp(command)),
@@ -364,6 +375,6 @@ impl Runtime {
     }
 }
 
-fn need<T>(value: Option<T>, field: &str) -> Result<T, RuntimeError> {
+pub(super) fn need<T>(value: Option<T>, field: &str) -> Result<T, RuntimeError> {
     value.ok_or_else(|| RuntimeError::BadCall(format!("missing field `{field}`")))
 }

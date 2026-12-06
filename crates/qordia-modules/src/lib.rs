@@ -19,7 +19,7 @@ mod settings;
 pub use chain::{
     CHAIN_BUDGET, Chain, Expired, Outcome, STOP_TIMEOUT, STRIKES, Step, Stop, Strikes, Verdict,
 };
-pub use contributions::{Command, Contributions, DockItem};
+pub use contributions::{Command, Contributions, DockItem, image_type};
 pub use id::ModuleId;
 pub use module::{Module, Window, parse};
 pub use qordia_types::module_manifest_v1::{

@@ -151,7 +151,8 @@ pub async fn load_modules(
     own: Option<&Path>,
 ) -> (Registry, Vec<String>) {
     let entries = manifest.modules();
-    // All at once, so a slow server holds the desk up for one fetch timeout at most.
+    // All at once, then all their icons at once, so a slow server holds the desk up for two
+    // fetch timeouts at most.
     let loads = entries
         .iter()
         .map(|entry| load_module(manifest, entry, fetch, own));
@@ -168,7 +169,8 @@ pub async fn load_modules(
         }
     }
     let apps: Vec<AppId> = manifest.apps().iter().map(|app| app.id.clone()).collect();
-    let (registry, problems) = Registry::build(listed, &apps, version);
+    let (mut registry, problems) = Registry::build(listed, &apps, version);
+    registry.set_icons(crate::icons::read_icons(&registry, fetch).await);
     for problem in problems {
         if problem.left_out {
             left_out.push(problem.to_string());
@@ -263,6 +265,21 @@ pub enum ReadError {
         /// The cap.
         max: usize,
     },
+}
+
+/// The file `file` once links and junctions are followed, when it is in the folder `root`, which
+/// is canonical: so that a link cannot lead out of the folder.
+///
+/// # Errors
+///
+/// When the file cannot be found, or is outside `root`.
+pub fn inside(root: &Path, file: &Path) -> std::io::Result<PathBuf> {
+    let real = file.canonicalize()?;
+    if real.starts_with(root) {
+        Ok(real)
+    } else {
+        Err(invalid("it is outside its folder"))
+    }
 }
 
 /// Reads a regular file of at most `max_bytes`. The size is checked before reading, and the

@@ -49,6 +49,8 @@ pub enum Limit {
     BundleFileBytes,
     /// Largest desk icon, in bytes (1 MiB).
     IconBytes,
+    /// Largest icon of a module's dock item, in bytes.
+    DockIconBytes,
     /// Longest error message that crosses a boundary, in characters.
     ErrorMessageChars,
     /// Largest FDC3 message from an app, in bytes: a full context plus room for the envelope.
@@ -125,7 +127,7 @@ pub enum Limit {
 
 impl Limit {
     /// Every limit, so tests can hit each one.
-    pub const ALL: [Self; 54] = [
+    pub const ALL: [Self; 55] = [
         Self::ContextPayloadBytes,
         Self::ListenersPerChannel,
         Self::WindowsPerApp,
@@ -146,6 +148,7 @@ impl Limit {
         Self::DeskIdLength,
         Self::BundleFileBytes,
         Self::IconBytes,
+        Self::DockIconBytes,
         Self::ErrorMessageChars,
         Self::MessageBytes,
         Self::ListenersPerInstance,
@@ -192,7 +195,7 @@ impl Limit {
             | Self::IconBytes => 1024 * 1024,
             Self::BundleFileBytes => 32 * 1024 * 1024,
             Self::DocumentBytes => 4 * 1024 * 1024,
-            Self::StateBytes | Self::NotificationBytes => 64 * 1024,
+            Self::StateBytes | Self::NotificationBytes | Self::DockIconBytes => 64 * 1024,
             Self::MessageBytes => 1024 * 1024 + 64 * 1024,
             Self::ListenersPerChannel
             | Self::ListenersPerInstance
@@ -264,6 +267,7 @@ impl Limit {
             Self::DeskIdLength => "desk_id_length",
             Self::BundleFileBytes => "bundle_file_bytes",
             Self::IconBytes => "icon_bytes",
+            Self::DockIconBytes => "dock_icon_bytes",
             Self::ErrorMessageChars => "error_message_chars",
             Self::MessageBytes => "message_bytes",
             Self::ImagesPerApp => "images_per_app",

@@ -125,11 +125,12 @@ impl Runtime {
     }
 
     /// The page of `instance` has gone: it loads another page, or its window closed. What it
-    /// waits for or answers as a module stops; see [`Runtime::choices_left`] and
-    /// [`Runtime::listen_notifications`].
+    /// waits for, answers or handles as a module stops; see [`Runtime::choices_left`],
+    /// [`Runtime::listen_notifications`] and [`Runtime::commands_left`].
     pub fn page_left(&self, instance: &InstanceId) {
         self.listen_notifications(instance, false);
         self.choices_left(instance);
+        self.commands_left(instance);
     }
 
     /// The module or app whose window `instance` is, opening or open.

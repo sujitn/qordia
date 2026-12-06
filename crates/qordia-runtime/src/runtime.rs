@@ -5,6 +5,7 @@ mod answers;
 mod calls;
 mod choices;
 mod choosing;
+mod commanding;
 mod fdc3;
 mod layouts;
 mod modules;
@@ -95,6 +96,8 @@ pub struct Runtime {
     choosing: Mutex<Choosing>,
     /// The notifications waiting for the notification center. Held only to read or write them.
     notifying: Mutex<Notifying>,
+    /// The page that handles each module's command. Held only to read or write it.
+    handling: Mutex<commanding::Handling>,
     waiting: Mutex<Vec<Waiting>>,
     /// Drives the user's session, if the manifest has `auth`.
     broker: Option<Mutex<Broker<Reply>>>,
@@ -137,6 +140,7 @@ impl Runtime {
             agent: Mutex::new(agent),
             choosing: Mutex::default(),
             notifying: Mutex::default(),
+            handling: Mutex::default(),
             waiting: Mutex::new(Vec::new()),
             session: Mutex::new(Session::new(broker.as_ref())),
             broker: broker.map(Mutex::new),

@@ -55,6 +55,25 @@ pub enum RuntimeError {
         /// The permission.
         permission: Permission,
     },
+    /// No module of the desk contributes a command with this id.
+    #[error("no module of the desk contributes the command `{0}`")]
+    NoCommand(String),
+    /// A module may handle only the commands it contributes.
+    #[error("`{command}` is module `{owner}`'s command, and only it handles it")]
+    NotOwnCommand {
+        /// The command.
+        command: String,
+        /// The module that contributes it.
+        owner: ModuleId,
+    },
+    /// The command's module does not handle it now: its page has not loaded, or it never asked.
+    #[error("module `{module}` does not handle `{command}` now")]
+    NotHandled {
+        /// The module.
+        module: ModuleId,
+        /// The command.
+        command: String,
+    },
     /// The arguments of a call do not fit its command.
     #[error("{0}")]
     BadCall(String),
@@ -78,16 +97,22 @@ pub enum RuntimeError {
 impl Classify for RuntimeError {
     fn code(&self) -> ErrorCode {
         match self {
-            Self::UnknownApp(_) | Self::NoSignIn | Self::NoWorkspace(_) => ErrorCode::NotFound,
+            Self::UnknownApp(_) | Self::NoSignIn | Self::NoWorkspace(_) | Self::NoCommand(_) => {
+                ErrorCode::NotFound
+            }
             Self::Unsettled => ErrorCode::Conflict,
             Self::Auth(error) => error.code(),
             Self::Core(error) => error.code(),
             Self::Store(error) => error.code(),
             Self::Window(error) => error.code(),
-            Self::Host(_) | Self::Starting | Self::NeverOpened => ErrorCode::Unavailable,
+            Self::Host(_) | Self::Starting | Self::NeverOpened | Self::NotHandled { .. } => {
+                ErrorCode::Unavailable
+            }
             Self::Agent(rejection) => rejection.code(),
             Self::Denied(denied) => denied.code(),
-            Self::NotAnApp(_) | Self::NotTheHolder { .. } => ErrorCode::PermissionDenied,
+            Self::NotAnApp(_) | Self::NotTheHolder { .. } | Self::NotOwnCommand { .. } => {
+                ErrorCode::PermissionDenied
+            }
             Self::BadCall(_) => ErrorCode::InvalidInput,
             Self::OpenTimeout => ErrorCode::Timeout,
         }

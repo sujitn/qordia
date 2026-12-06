@@ -2,13 +2,14 @@
 //! across all of them in the desk's order.
 
 use core::fmt;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use qordia_core::{AppId, Limit};
 use qordia_manifest::{ModuleEntry, Permission};
 use qordia_types::module_manifest_v1::{InterceptionPoint, NotificationAction, Setting};
 use semver::Version;
 use serde_json::Value;
+use url::Url;
 
 use crate::chain::Stop;
 use crate::contributions::{Command, DockItem};
@@ -108,6 +109,8 @@ pub struct Registry {
     modules: Vec<Loaded>,
     commands: Vec<Contributed<Command>>,
     dock_items: Vec<Contributed<DockItem>>,
+    /// The dock items' icons the runtime has read, as `data:` URLs, by item id.
+    icons: BTreeMap<String, Url>,
     broadcast: Vec<Stop>,
 }
 
@@ -133,6 +136,7 @@ impl Registry {
             modules,
             commands,
             dock_items,
+            icons: BTreeMap::new(),
             broadcast,
         };
         (registry, problems)
@@ -166,6 +170,19 @@ impl Registry {
     #[must_use]
     pub fn dock_items(&self) -> &[Contributed<DockItem>] {
         &self.dock_items
+    }
+
+    /// The icon of the dock item `id`, once the runtime has read it into a `data:` URL.
+    #[must_use]
+    pub fn icon(&self, id: &str) -> Option<&Url> {
+        self.icons.get(id)
+    }
+
+    /// Keeps the dock items' icons the runtime has read, as `data:` URLs, by item id. Only the
+    /// icons of the registry's dock items are kept.
+    pub fn set_icons(&mut self, mut icons: BTreeMap<String, Url>) {
+        icons.retain(|id, _| self.dock_items.iter().any(|d| d.item.id == *id));
+        self.icons = icons;
     }
 
     /// The notification actions for a context of type `context_type`, in the desk's order.
@@ -257,5 +274,32 @@ impl Registry {
         let loaded = self.module(module)?;
         let setting = loaded.module.contributes.settings.get(name)?;
         Some((loaded, setting))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_icons_of_its_dock_items_are_kept() {
+        let item = DockItem {
+            id: "acme.audit.dock".to_owned(),
+            title: "Audit".to_owned(),
+            icon: None,
+            command: "acme.audit.show".to_owned(),
+            order: 0,
+        };
+        let module = ModuleId::parse("acme.audit").unwrap();
+        let dock_items = vec![Contributed { module, item }];
+        let mut registry = Registry {
+            dock_items,
+            ..Registry::default()
+        };
+        let data = Url::parse("data:image/svg+xml;base64,PHN2Zy8+").unwrap();
+        let read = ["acme.audit.dock", "acme.audit.lost"].map(|id| (id.to_owned(), data.clone()));
+        registry.set_icons(read.into());
+        assert_eq!(registry.icon("acme.audit.dock"), Some(&data));
+        assert_eq!(registry.icon("acme.audit.lost"), None);
     }
 }

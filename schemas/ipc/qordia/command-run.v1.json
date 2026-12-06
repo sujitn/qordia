@@ -1,0 +1,19 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://qordia.dev/schemas/ipc/qordia/command-run.v1.json",
+  "title": "CommandRun",
+  "description": "Someone ran one of the module's commands. Only the module's page that handles it hears of it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type", "command"],
+  "properties": {
+    "type": {
+      "type": "string",
+      "enum": ["command.run"]
+    },
+    "command": {
+      "description": "The command's id.",
+      "type": "string"
+    }
+  }
+}

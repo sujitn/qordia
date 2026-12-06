@@ -4,7 +4,9 @@ use qordia_auth::AccessToken;
 use qordia_types::monitor_v1::Monitor;
 use qordia_types::session_v1::SessionState;
 use qordia_types::windows_v1 as wire;
-use qordia_types::{ModuleInfo, PlatformError, User, WorkspaceInfo, manifest_v1};
+use qordia_types::{
+    CommandInfo, DockItemInfo, ModuleInfo, PlatformError, User, WorkspaceInfo, manifest_v1,
+};
 use serde::{Serialize, Serializer};
 use serde_json::Value;
 
@@ -42,6 +44,10 @@ pub enum Answer {
     Choice(Option<Chosen>),
     /// `create_notification`: the notification's id.
     Notification(String),
+    /// `list_commands`.
+    Commands(Vec<CommandInfo>),
+    /// `list_dock_items`.
+    DockItems(Vec<DockItemInfo>),
 }
 
 /// Writes a token, for the app that asked for it.

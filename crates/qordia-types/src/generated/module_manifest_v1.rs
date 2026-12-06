@@ -61,7 +61,7 @@ pub struct Contributions {
 pub struct DockItem {
     ///The id of the command it runs, which any module of the desk may contribute.
     pub command: ::std::string::String,
-    ///An image for the item: a path relative to this file, or an https URL.
+    ///An SVG, PNG, WebP or ICO image for the item, of at most 64 KiB: a path relative to this file, or an https URL.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub icon: ::std::option::Option<::std::string::String>,
     ///The item's id, such as `acme.audit-log.dock`.

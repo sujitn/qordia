@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use qordia_core::{AppId, Limit};
 use qordia_manifest::{App, AppSource};
 use qordia_modules::{Loaded, Module};
-use qordia_runtime::{ReadError, read_file};
+use qordia_runtime::{ReadError, inside, read_file};
 use qordia_windows::Kind;
 use tauri::http::{HeaderValue, Method, Response, StatusCode, header};
 use tauri::{Builder, Runtime};
@@ -186,14 +186,7 @@ fn found(body: Vec<u8>, content_type: &'static str) -> Served {
 /// The file a request path names, if it is a regular file inside `root` within the size cap.
 fn read(root: &Path, path: &str) -> Result<(Vec<u8>, &'static str), StatusCode> {
     let relative = qordia_permissions::bundle_file(path).map_err(|_| StatusCode::NOT_FOUND)?;
-    // Canonical paths resolve symlinks and junctions, so a link cannot lead outside `root`.
-    let real = root
-        .join(relative)
-        .canonicalize()
-        .map_err(|_| StatusCode::NOT_FOUND)?;
-    if !real.starts_with(root) {
-        return Err(StatusCode::NOT_FOUND);
-    }
+    let real = inside(root, &root.join(relative)).map_err(|_| StatusCode::NOT_FOUND)?;
     let body = read_file(&real, Limit::BundleFileBytes.max()).map_err(|error| match error {
         ReadError::Io(_) => StatusCode::NOT_FOUND,
         ReadError::TooLarge { .. } => StatusCode::PAYLOAD_TOO_LARGE,

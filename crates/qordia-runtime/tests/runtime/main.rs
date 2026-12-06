@@ -4,6 +4,7 @@
 mod calls;
 mod choices;
 mod choosing;
+mod commands;
 mod fdc3;
 mod launching;
 mod layouts;

@@ -50,6 +50,9 @@ export default defineModule({
 - `window`: the size and look of its window: `width`, `height`, `resizable`, `frame`,
   `alwaysOnTop`, `taskbar`, and `focusable`, which a window for toasts turns off so a click on it
   leaves the keyboard with the app the user works in.
+- `contributes`: what the module adds to the desk, such as `commands` and `dockItems` (see
+  [below](#commands-and-dock-items)) and `notificationActions` (see
+  [below](#showing-notifications)). Each id starts with the module's id and a `.`.
 
 ## Its window
 
@@ -91,6 +94,8 @@ window, such as in a test, it only returns `definition`. The context has:
 - `auth`: `signOut()`, which needs `auth.signOut`, and `onSessionChange(handler)`.
 - `intents`: `onChoose(handler)`, which needs `intents.resolve`, makes the module the desk's
   intent resolver: see [below](#resolving-intents).
+- `notifications`: see [below](#showing-notifications).
+- `commands` and `dock`: see [below](#commands-and-dock-items).
 
 A module gets no access tokens, no state of its own, and nothing of the user. Every call rejects
 with a `QordiaError`. One the module lacks a permission for rejects with `permission_denied`, whose
@@ -132,6 +137,32 @@ up to ten seconds, and sixteen at most, before the operating system shows it. Qo
 `@qordia/notification-center`, shows up to three in the corner of the primary monitor for eight
 seconds each. A button raises its intent with the notification's metadata, so the handler's
 `metadata.source` is the center module, and its `traceId` and `custom` are the notification's.
+
+## Commands and dock items
+
+A module contributes commands, which people run, and dock items, buttons that run a command:
+
+```json
+"contributes": {
+  "commands": [{ "id": "acme.audit.show", "title": "Show audit log", "hotkey": "Ctrl+Shift+A" }],
+  "dockItems": [{ "id": "acme.audit.dock", "title": "Audit", "icon": "icon.svg",
+    "command": "acme.audit.show" }]
+}
+```
+
+The module handles its own commands, and any module runs any command:
+
+```ts
+await commands.handle('acme.audit.show', () => window.show({ focus: true }));
+await commands.execute('acme.audit.show'); // From a dock, say.
+```
+
+`execute` resolves once the command's module is told, and rejects with `unavailable` when it does
+not handle the command now, as before its page has loaded. Nothing runs while the desk is locked.
+`commands.list()` gives every module's commands, and `dock.items()` the dock items, lowest `order`
+first, for a dock to show. An item's `icon` is an SVG, PNG, WebP or ICO file of at most 64 KiB,
+which the desk reads as it loads the module and gives as a `data:` URL; an icon it cannot read is
+left out and logged. The test desk reads no icons.
 
 ## Its look
 

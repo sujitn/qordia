@@ -90,7 +90,8 @@ enum Grant {
     /// app's state, the user and access tokens. Modules keep no state yet, and learn nothing
     /// of the user.
     Apps,
-    /// Every module, but no app: what concerns a module's own window.
+    /// Every module, but no app: what concerns a module's own window, and the commands and dock
+    /// items the desk's modules contribute.
     Modules,
     /// Apps and modules granted this permission.
     Listed(Permission),
@@ -119,7 +120,12 @@ const fn grant(command: Command) -> Grant {
         | Command::GetUser
         | Command::SaveAppState
         | Command::SetState => Grant::Apps,
-        Command::ShowWindow | Command::ListMonitors => Grant::Modules,
+        Command::ShowWindow
+        | Command::ListMonitors
+        | Command::ListCommands
+        | Command::ListenCommand
+        | Command::RunCommand
+        | Command::ListDockItems => Grant::Modules,
         Command::CreateNotification
         | Command::CurrentModule
         | Command::Fdc3Connect

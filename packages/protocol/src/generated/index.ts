@@ -3,6 +3,9 @@
 export type * from './error-v1';
 export type * from './ipc-qordia-choice-cancelled-v1';
 export type * from './ipc-qordia-choice-requested-v1';
+export type * from './ipc-qordia-command-info-v1';
+export type * from './ipc-qordia-command-run-v1';
+export type * from './ipc-qordia-dock-item-info-v1';
 export type * from './ipc-qordia-module-info-v1';
 export type * from './ipc-qordia-monitor-v1';
 export type * from './ipc-qordia-notification-created-v1';

@@ -15,6 +15,7 @@ import {
   wholeSize,
 } from '@qordia/protocol';
 
+import { type Commands, type Dock, createCommands, createDock } from './commands';
 import { type IntentChoices, createIntents } from './intents';
 import { type ModuleNotifications, createModuleNotifications } from './notifications';
 
@@ -45,6 +46,10 @@ export interface ModuleContext {
   readonly intents: IntentChoices;
   /** Notifications for the user, and showing the desk's as its notification center. */
   readonly notifications: ModuleNotifications;
+  /** The commands the desk's modules contribute: running any, and handling the module's own. */
+  readonly commands: Commands;
+  /** The buttons the desk's modules contribute for a dock. */
+  readonly dock: Dock;
 }
 
 /** The module's own window. */
@@ -88,5 +93,7 @@ export function createContext(
     auth,
     intents: createIntents(connection),
     notifications: createModuleNotifications(connection, notifications),
+    commands: createCommands(connection),
+    dock: createDock(connection),
   };
 }

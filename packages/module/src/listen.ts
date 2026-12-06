@@ -8,17 +8,18 @@ export type Listen = (
 ) => Promise<Listener>;
 
 /**
- * Subscribes handlers to the page's events, and tells the runtime with `command` that the module
- * listens while any of them is subscribed.
+ * Subscribes handlers to the page's events, and tells the runtime with `command`, and `args`
+ * besides, that the module listens while any of them is subscribed.
  */
 export function listening(
   connection: Connection,
-  command: 'listen_choices' | 'listen_notifications',
+  command: 'listen_choices' | 'listen_notifications' | 'listen_command',
+  args: Record<string, unknown> = {},
 ): Listen {
   let subscribed = 0;
   return async (handler, stopped = () => undefined) => {
     const watched = await connection.watch(handler);
-    await connection.invoke(command, { listening: true }).catch(async (error: unknown) => {
+    await connection.invoke(command, { ...args, listening: true }).catch(async (error: unknown) => {
       await watched.unsubscribe();
       throw error;
     });
@@ -33,7 +34,7 @@ export function listening(
         subscribed -= 1;
         try {
           if (subscribed === 0) {
-            await connection.invoke(command, { listening: false });
+            await connection.invoke(command, { ...args, listening: false });
           }
         } finally {
           await watched.unsubscribe();

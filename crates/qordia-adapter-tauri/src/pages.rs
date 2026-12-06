@@ -116,6 +116,7 @@ impl EventSink for Pages {
                     "notification"
                 );
             }
+            Event::CommandRun(run) => tracing::info!(command = run.command, "command run"),
             Event::State(_) | Event::Workspace(_) | Event::ChoiceCancelled(_) => {}
         }
         let Some(json) = json(event) else { return };

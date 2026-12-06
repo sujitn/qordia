@@ -167,7 +167,7 @@ export interface DockItem {
    */
   title: string;
   /**
-   * An image for the item: a path relative to this file, or an https URL.
+   * An SVG, PNG, WebP or ICO image for the item, of at most 64 KiB: a path relative to this file, or an https URL.
    */
   icon?: string;
   /**

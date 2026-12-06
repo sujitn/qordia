@@ -3,6 +3,7 @@
 use qordia_core::InstanceId;
 use qordia_types::choice_cancelled_v1::ChoiceCancelled;
 use qordia_types::choice_requested_v1::ChoiceRequested;
+use qordia_types::command_run_v1::CommandRun;
 use qordia_types::notification_created_v1::NotificationCreated;
 use qordia_types::session_v1::SessionEvent;
 use qordia_types::state_event_v1::StateEvent;
@@ -28,6 +29,8 @@ pub enum Event {
     ChoiceCancelled(ChoiceCancelled),
     /// The notification center module is given a notification to show.
     NotificationCreated(NotificationCreated),
+    /// A module's page is told to run a command it handles.
+    CommandRun(CommandRun),
 }
 
 /// The `EventSink` port: where the runtime publishes events.

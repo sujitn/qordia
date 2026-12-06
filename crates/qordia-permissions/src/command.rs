@@ -42,6 +42,14 @@ pub enum Command {
     ListenNotifications,
     /// Describe the calling module, or answer `null` to an app.
     CurrentModule,
+    /// List the commands the desk's modules contribute.
+    ListCommands,
+    /// Start or stop handling one of the calling module's commands.
+    ListenCommand,
+    /// Run a command that a module contributes.
+    RunCommand,
+    /// List the dock items the desk's modules contribute.
+    ListDockItems,
     /// Hear what happens to the windows the app may control.
     WatchEvents,
     /// Read the value of a state key.
@@ -80,7 +88,7 @@ pub enum Command {
 
 impl Command {
     /// Every command.
-    pub const ALL: [Self; 36] = [
+    pub const ALL: [Self; 40] = [
         Self::ListApps,
         Self::LaunchApp,
         Self::Fdc3Connect,
@@ -100,6 +108,10 @@ impl Command {
         Self::CreateNotification,
         Self::ListenNotifications,
         Self::CurrentModule,
+        Self::ListCommands,
+        Self::ListenCommand,
+        Self::RunCommand,
+        Self::ListDockItems,
         Self::WatchEvents,
         Self::GetState,
         Self::SetState,
@@ -142,6 +154,10 @@ impl Command {
             Self::CreateNotification => "create_notification",
             Self::ListenNotifications => "listen_notifications",
             Self::CurrentModule => "current_module",
+            Self::ListCommands => "list_commands",
+            Self::ListenCommand => "listen_command",
+            Self::RunCommand => "run_command",
+            Self::ListDockItems => "list_dock_items",
             Self::WatchEvents => "watch_events",
             Self::GetState => "get_state",
             Self::SetState => "set_state",

@@ -1,0 +1,27 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://qordia.dev/schemas/ipc/qordia/command-info.v1.json",
+  "title": "CommandInfo",
+  "description": "An action people run, which a module of the desk contributes.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "title", "module"],
+  "properties": {
+    "id": {
+      "description": "Its id, which starts with its module's.",
+      "type": "string"
+    },
+    "title": {
+      "description": "Its name for people.",
+      "type": "string"
+    },
+    "hotkey": {
+      "description": "The key that runs it, such as `Ctrl+Shift+K`.",
+      "type": "string"
+    },
+    "module": {
+      "description": "The id of the module that runs it.",
+      "type": "string"
+    }
+  }
+}

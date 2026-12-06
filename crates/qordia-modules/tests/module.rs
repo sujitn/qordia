@@ -3,7 +3,7 @@
 
 use qordia_core::Limit;
 use qordia_manifest::Permission;
-use qordia_modules::{Contributions, InterceptionPoint, Module, parse};
+use qordia_modules::{Contributions, InterceptionPoint, Module, image_type, parse};
 use serde_json::{Value, json};
 use url::Url;
 
@@ -164,6 +164,24 @@ fn contributions_are_the_modules_own_and_well_formed() {
             "contributes.notificationActions[0].contexts: it is empty",
         ]
     );
+}
+
+#[test]
+fn a_dock_icon_is_an_image_a_dock_shows() {
+    let mut odd = full();
+    odd["contributes"]["dockItems"][0]["icon"] = json!("icon.gif");
+    assert_eq!(
+        issues(&odd),
+        [
+            "contributes.dockItems[0].icon: `file:///C:/desk/node_modules/@acme/audit/icon.gif` is not an SVG, PNG, WebP or ICO image"
+        ]
+    );
+    let url = |raw: &str| Url::parse(raw).unwrap();
+    assert_eq!(
+        image_type(&url("https://x.example/a/Icon.PNG")),
+        Some("image/png")
+    );
+    assert_eq!(image_type(&url("file:///C:/m/icon")), None);
 }
 
 #[test]

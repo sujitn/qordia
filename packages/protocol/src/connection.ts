@@ -2,6 +2,7 @@ import { QordiaError } from './error';
 import type {
   ChoiceCancelled,
   ChoiceRequested,
+  CommandRun,
   NotificationCreated,
   SessionEvent,
   StateEvent,
@@ -17,7 +18,8 @@ export type DeskEvent =
   | WorkspaceEvent
   | ChoiceRequested
   | ChoiceCancelled
-  | NotificationCreated;
+  | NotificationCreated
+  | CommandRun;
 
 /** The IPC that carries a page's calls, such as Tauri's. Calls reject with a `QordiaError`. */
 export interface Ipc {

@@ -8,6 +8,8 @@ export {
   type Choice,
   type ChoiceApp,
   type ChoiceWindow,
+  type CommandInfo,
+  type DockItemInfo,
   type ModuleInfo,
   type ModuleManifest,
   type Monitor,
@@ -22,6 +24,7 @@ export type {
   Notifications,
   Placement,
 } from '@qordia/platform';
+export type { Commands, Dock } from './commands';
 export type { ModuleContext, ThisWindow } from './context';
 export { type ModuleDefinition, defineModule, runModule } from './define';
 export type { ChoiceRequest, IntentChoices } from './intents';
