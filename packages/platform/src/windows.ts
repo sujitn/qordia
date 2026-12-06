@@ -1,4 +1,4 @@
-import type { Listener } from '@finos/fdc3-standard';
+import type { AppMetadata, Listener } from '@finos/fdc3-standard';
 import {
   type Connection,
   type Position,
@@ -21,6 +21,11 @@ export interface Placement {
  * asked; an event tells when it has happened.
  */
 export interface Windows {
+  /**
+   * The desk's apps, in its manifest's order, as FDC3 describes them: id, title, icons and the
+   * rest. Needs the `apps.launch` permission.
+   */
+  apps(): Promise<AppMetadata[]>;
   /** Opens a window of `appId`. Needs the `apps.launch` permission. */
   open(appId: string, placement?: Placement): Promise<WindowInfo>;
   close(instanceId: string): Promise<void>;
@@ -38,6 +43,7 @@ export interface Windows {
 
 export function createWindows(connection: Connection): Windows {
   return {
+    apps: () => connection.invoke('list_apps'),
     open: (appId, { position, size } = {}) =>
       connection.invoke('launch_app', {
         appId,

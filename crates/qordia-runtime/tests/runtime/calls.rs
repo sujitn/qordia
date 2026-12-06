@@ -16,7 +16,7 @@ use crate::support::{Answered, Desk, desk};
 
 /// Asks for a ladder from the chart, which may launch apps. Returns what the host is to open, with
 /// the answer.
-fn launch_ladder(desk: &Desk, args: &Value) -> (WindowSpec, Answered) {
+pub(crate) fn launch_ladder(desk: &Desk, args: &Value) -> (WindowSpec, Answered) {
     let chart = desk.open("chart");
     let answer = desk.call(&chart, Command::LaunchApp, args);
     let Some(Request::Open(spec)) = desk.host.take().pop() else {
@@ -25,7 +25,7 @@ fn launch_ladder(desk: &Desk, args: &Value) -> (WindowSpec, Answered) {
     (spec, answer)
 }
 
-fn ladder() -> Value {
+pub(crate) fn ladder() -> Value {
     json!({ "appId": "ladder" })
 }
 
@@ -51,6 +51,7 @@ fn a_launch_answers_with_the_window_once_it_is_open() {
         "position": { "x": 100, "y": 80 },
         "size": { "width": 1024, "height": 768 },
         "focused": true,
+        "channel": null,
     });
     assert_eq!(answer.ok(), window);
 }

@@ -62,6 +62,11 @@ impl<'a> Turn<'a> {
         self.outbox.hold(held);
     }
 
+    /// Tells the runtime that `instance` is now on another user channel, or on none.
+    pub(crate) fn channel_changed(&mut self, instance: &InstanceId) {
+        self.outbox.channel_changed(instance);
+    }
+
     /// A fresh UUID for a response, event or listener.
     pub(crate) fn uuid(&self) -> String {
         Id::<Uuid>::generate(self.ids).as_str().to_owned()

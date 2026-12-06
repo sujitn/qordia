@@ -32,6 +32,6 @@ mod workspace;
 
 pub use agent::{Agent, Input, Rejection};
 pub use codec::AgentMessage;
-pub use directory::Directory;
+pub use directory::{Directory, app_metadata};
 pub use holding::{Held, Ticket};
 pub use outbox::{Close, Launch, Outbox, Transport};

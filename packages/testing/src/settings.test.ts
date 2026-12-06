@@ -28,10 +28,9 @@ describe('settings', () => {
       },
     });
     await createDesk(manifest, { modules: [{ manifest: toasts, definition }] });
-    const { settings } = await vi.waitFor(() => {
-      expect(context).toBeDefined();
-      return context as ModuleContext;
-    });
+    // The desk is made once every module has activated.
+    if (!context) throw new Error('the module has not activated');
+    const { settings } = context;
     const heard: unknown[] = [];
     await settings.onChange('seconds', (value) => heard.push(value));
 

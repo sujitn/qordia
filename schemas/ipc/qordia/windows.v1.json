@@ -17,7 +17,7 @@
   "definitions": {
     "WindowEventType": {
       "title": "WindowEventType",
-      "description": "What happened: an app's window opened or closed, or an open window moved, changed size, or gained or lost the keyboard.",
+      "description": "What happened: an app's window opened or closed, or an open window moved, changed size, gained or lost the keyboard, or went on another user channel or on none.",
       "type": "string",
       "enum": [
         "app.launched",
@@ -25,7 +25,8 @@
         "window.moved",
         "window.resized",
         "window.focused",
-        "window.blurred"
+        "window.blurred",
+        "window.channelChanged"
       ]
     },
     "WindowInfo": {
@@ -33,7 +34,7 @@
       "description": "An open app window: the app instance it shows, and where it is.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["instanceId", "appId", "title", "position", "size", "focused"],
+      "required": ["instanceId", "appId", "title", "position", "size", "focused", "channel"],
       "properties": {
         "instanceId": {
           "description": "The app instance, as FDC3 names it.",
@@ -56,6 +57,10 @@
         "focused": {
           "description": "Whether the window has the keyboard.",
           "type": "boolean"
+        },
+        "channel": {
+          "description": "The user channel its app is on, or `null`.",
+          "type": ["string", "null"]
         }
       }
     },

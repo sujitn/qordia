@@ -28,7 +28,7 @@ pub use load::{
     Fetch, FetchError, Fetched, LoadError, ReadError, inside, load_bytes, load_manifest,
     load_modules, read_file,
 };
-pub use runtime::{Answer, AppSummary, Caller, Chosen, Ports, Reply, Runtime, TICK};
+pub use runtime::{Answer, Caller, Chosen, Ports, Reply, Runtime, TICK};
 #[cfg(not(target_arch = "wasm32"))]
 pub use startup::{ManifestSource, StartupError, manifest_source, sign_in_link};
 pub use state::{StateService, StateSync};

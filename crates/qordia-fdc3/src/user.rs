@@ -99,14 +99,18 @@ impl Agent {
             self.switch(turn, instance, id);
             return Ok(());
         }
-        let Some(id) = id else {
+        let changed = self.starts_on.get(instance) != id.as_ref();
+        if let Some(id) = id {
+            if !self.starts_on.contains_key(instance) {
+                Limit::Windows.check(self.starts_on.len() + 1)?;
+            }
+            self.starts_on.insert(instance.clone(), id);
+        } else {
             self.starts_on.remove(instance);
-            return Ok(());
-        };
-        if !self.starts_on.contains_key(instance) {
-            Limit::Windows.check(self.starts_on.len() + 1)?;
         }
-        self.starts_on.insert(instance.clone(), id);
+        if changed {
+            turn.channel_changed(instance);
+        }
         Ok(())
     }
 
@@ -128,6 +132,9 @@ impl Agent {
     /// Puts `from` on the user channel `id`, or on none, and tells it, as the proxy expects
     /// even when nothing changed.
     pub(crate) fn switch(&mut self, turn: &mut Turn<'_>, from: &InstanceId, id: Option<String>) {
+        if self.user_channel(from) != id.as_deref() {
+            turn.channel_changed(from);
+        }
         self.starts_on.remove(from);
         if let Some(connection) = self.connections.get_mut(from) {
             connection.user_channel.clone_from(&id);

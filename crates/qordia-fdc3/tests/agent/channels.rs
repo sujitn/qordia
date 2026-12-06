@@ -1,6 +1,6 @@
 //! User and app channels: joining, broadcasting, listening and the current context.
 
-use qordia_core::{Classify, ErrorCode, InstanceId, Limit};
+use qordia_core::{InstanceId, Limit};
 use serde_json::{Value, json};
 
 use crate::support::{Desk, INSTRUMENT, NOBODY, Sent, instrument, kinds, metadata};
@@ -81,42 +81,6 @@ fn joining_and_leaving_tell_the_instance_before_answering() {
     assert_eq!(left[0].1["payload"], json!({ "currentChannelId": null }));
     let current = desk.ask(&blotter, "getCurrentChannelRequest", &json!({}));
     assert_eq!(current["payload"], json!({ "channel": null }));
-}
-
-#[test]
-fn the_user_puts_an_instance_on_a_channel_and_it_hears_of_it() {
-    let mut desk = Desk::new();
-    let blotter = desk.connect("b1", "blotter");
-    let put = desk
-        .set_user_channel(&blotter, Some("fdc3.channel.3"))
-        .unwrap();
-    assert_eq!(kinds(&put), [("b1", "channelChangedEvent")]);
-    let on_three = json!({ "currentChannelId": "fdc3.channel.3" });
-    assert_eq!(put[0].1["payload"], on_three);
-    assert_eq!(desk.agent.user_channel(&blotter), Some("fdc3.channel.3"));
-    let taken_off = desk.set_user_channel(&blotter, None).unwrap();
-    assert_eq!(
-        taken_off[0].1["payload"],
-        json!({ "currentChannelId": null })
-    );
-    let unknown = desk.set_user_channel(&blotter, Some("trades")).unwrap_err();
-    assert_eq!(unknown.to_string(), "there is no user channel `trades`");
-    assert_eq!(unknown.code(), ErrorCode::NotFound);
-}
-
-#[test]
-fn a_window_still_loading_starts_on_the_channel_the_user_picked() {
-    let mut desk = Desk::new();
-    let blotter = InstanceId::parse("b1").unwrap();
-    assert_eq!(desk.set_user_channel(&blotter, None).unwrap(), []);
-    let picked = desk.set_user_channel(&blotter, Some("fdc3.channel.5"));
-    assert_eq!(picked.unwrap(), []);
-    assert_eq!(desk.agent.user_channel(&blotter), Some("fdc3.channel.5"));
-    desk.connect("b1", "blotter");
-    let on = desk.answer(&blotter, "getCurrentChannelRequest", &json!({}));
-    assert_eq!(on["channel"]["id"], "fdc3.channel.5");
-    desk.close(&blotter);
-    assert_eq!(desk.agent.user_channel(&blotter), None);
 }
 
 #[test]

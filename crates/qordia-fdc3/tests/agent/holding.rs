@@ -185,7 +185,9 @@ fn the_users_pick_of_channel_comes_after_what_the_instance_asked_before() {
     assert_eq!(sent(&desk.send(&blotter, &join).unwrap()), []);
     let picked = desk.set_user_channel(&blotter, Some("fdc3.channel.3"));
     assert_eq!(picked.unwrap(), []);
-    let released = sent(&release(&mut desk, held.ticket, true));
+    let released = release(&mut desk, held.ticket, true);
+    assert_eq!(released.channels_changed(), core::slice::from_ref(&blotter));
+    let released = sent(&released);
     let expected = [
         ("c1", "broadcastEvent"),
         ("b1", "broadcastResponse"),

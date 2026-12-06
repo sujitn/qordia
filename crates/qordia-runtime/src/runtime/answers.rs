@@ -1,6 +1,7 @@
 //! What calls answer with.
 
 use qordia_auth::AccessToken;
+use qordia_types::fdc3::AppMetadata;
 use qordia_types::monitor_v1::Monitor;
 use qordia_types::session_v1::SessionState;
 use qordia_types::windows_v1 as wire;
@@ -19,7 +20,7 @@ pub enum Answer {
     /// `null`: the runtime has passed it on. What comes of it arrives as a message or an event.
     Passed,
     /// `list_apps`.
-    Apps(Vec<AppSummary>),
+    Apps(Vec<AppMetadata>),
     /// `get_manifest`.
     Manifest(Box<manifest_v1::App>),
     /// `launch_app` and `current_window`.
@@ -53,16 +54,6 @@ pub enum Answer {
 /// Writes a token, for the app that asked for it.
 fn expose<S: Serializer>(token: &AccessToken, out: S) -> Result<S::Ok, S::Error> {
     out.serialize_str(token.expose())
-}
-
-/// One of the desk's apps.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AppSummary {
-    /// Its id in the manifest.
-    pub app_id: String,
-    /// Its title.
-    pub title: String,
 }
 
 /// Takes the answer to a call.

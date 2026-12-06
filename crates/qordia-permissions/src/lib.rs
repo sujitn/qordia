@@ -103,6 +103,7 @@ const fn grant(command: Command) -> Grant {
     match command {
         Command::ListApps | Command::LaunchApp => Grant::Listed(Permission::AppsLaunch),
         Command::SignOut => Grant::Listed(Permission::AuthSignOut),
+        Command::JoinChannel => Grant::Listed(Permission::ChannelsManage),
         Command::SaveWorkspace
         | Command::RestoreWorkspace
         | Command::ListWorkspaces

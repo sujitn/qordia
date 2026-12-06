@@ -32,6 +32,8 @@ pub enum Command {
     ResizeWindow,
     /// Bring a window to the front.
     FocusWindow,
+    /// Put an app's window on a user channel, or on none.
+    JoinChannel,
     /// Show or hide the calling module's window.
     ShowWindow,
     /// List the monitors, for a module to place its window.
@@ -92,7 +94,7 @@ pub enum Command {
 
 impl Command {
     /// Every command.
-    pub const ALL: [Self; 42] = [
+    pub const ALL: [Self; 43] = [
         Self::ListApps,
         Self::LaunchApp,
         Self::Fdc3Connect,
@@ -107,6 +109,7 @@ impl Command {
         Self::MoveWindow,
         Self::ResizeWindow,
         Self::FocusWindow,
+        Self::JoinChannel,
         Self::ShowWindow,
         Self::ListMonitors,
         Self::CreateNotification,
@@ -155,6 +158,7 @@ impl Command {
             Self::MoveWindow => "move_window",
             Self::ResizeWindow => "resize_window",
             Self::FocusWindow => "focus_window",
+            Self::JoinChannel => "join_channel",
             Self::ShowWindow => "show_window",
             Self::ListMonitors => "list_monitors",
             Self::CreateNotification => "create_notification",

@@ -32,7 +32,7 @@ use qordia_permissions::{Access, Principal};
 use qordia_windows::{Kind, WindowError, WindowHost, WindowRegistry};
 use qordia_workspace::{Documents, StateStore};
 
-pub use answers::{Answer, AppSummary, Reply};
+pub use answers::{Answer, Reply};
 pub use calls::Caller;
 pub use choosing::Chosen;
 

@@ -166,7 +166,10 @@ fn metadata(id: &AppId, title: &str) -> AppMetadata {
     }
 }
 
-fn app_metadata(app: &App) -> AppMetadata {
+/// How FDC3 describes the manifest's app `app`, without an instance: its title, description,
+/// icons, screenshots, tooltip and version.
+#[must_use]
+pub fn app_metadata(app: &App) -> AppMetadata {
     let listing = &app.listing;
     let icons = listing.icons.iter().map(|icon| Icon {
         src: icon.src.clone(),

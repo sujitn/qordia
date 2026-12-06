@@ -28,14 +28,15 @@ pub struct Close {
 }
 
 /// What one input makes the agent do: messages to send, in the order each instance must
-/// receive them, app instances to start and windows to close once they are sent, and
-/// broadcasts it holds for the interceptors.
+/// receive them, app instances to start and windows to close once they are sent, broadcasts it
+/// holds for the interceptors, and the instances whose user channel changed.
 #[derive(Debug, Default)]
 pub struct Outbox {
     messages: Vec<(InstanceId, AgentMessage)>,
     launches: Vec<Launch>,
     closes: Vec<Close>,
     holds: Vec<Held>,
+    channels_changed: Vec<InstanceId>,
 }
 
 impl Outbox {
@@ -55,6 +56,13 @@ impl Outbox {
     #[must_use]
     pub fn holds(&self) -> &[Held] {
         &self.holds
+    }
+
+    /// The instances now on another user channel, or on none, each once: [`crate::Agent::user_channel`]
+    /// tells which. An instance that closes is not among them.
+    #[must_use]
+    pub fn channels_changed(&self) -> &[InstanceId] {
+        &self.channels_changed
     }
 
     /// Sends every message through `transport`, in order.
@@ -78,6 +86,12 @@ impl Outbox {
 
     pub(crate) fn hold(&mut self, held: Held) {
         self.holds.push(held);
+    }
+
+    pub(crate) fn channel_changed(&mut self, instance: &InstanceId) {
+        if !self.channels_changed.contains(instance) {
+            self.channels_changed.push(instance.clone());
+        }
     }
 }
 

@@ -96,11 +96,25 @@ impl Runtime {
     /// The open app windows `who` may control.
     pub(super) fn windows_for(&self, who: Principal<'_>) -> Result<Vec<WindowInfo>, RuntimeError> {
         let windows: Vec<Window> = self.registry().open_windows().collect();
-        let mine = windows.iter().filter(|w| check_window(who, &w.app).is_ok());
-        mine.map(|window| self.info(window)).collect()
+        let mine: Vec<&Window> = windows
+            .iter()
+            .filter(|w| check_window(who, &w.app).is_ok())
+            .collect();
+        let agent = self.agent();
+        let channels: Vec<Option<String>> = mine
+            .iter()
+            .map(|w| agent.user_channel(&w.instance).map(str::to_owned))
+            .collect();
+        drop(agent);
+        let described = mine.into_iter().zip(channels);
+        described
+            .map(|(window, channel)| self.info(window, channel))
+            .collect()
     }
 
-    fn info(&self, window: &Window) -> Result<WindowInfo, RuntimeError> {
+    /// The window as apps see it. `channel` is its app's user channel, which the caller reads
+    /// first, with [`Runtime::channel_of`].
+    fn info(&self, window: &Window, channel: Option<String>) -> Result<WindowInfo, RuntimeError> {
         Ok(WindowInfo {
             instance_id: window.instance.to_string(),
             app_id: window.app.to_string(),
@@ -108,7 +122,27 @@ impl Runtime {
             position: window.state.corner.position().into(),
             size: window.state.size.into(),
             focused: window.state.focused,
+            channel,
         })
+    }
+
+    /// The user channel of the app in the window of `instance`. It takes the agent, so never
+    /// while the registry is held.
+    fn channel_of(&self, instance: &InstanceId) -> Option<String> {
+        self.agent().user_channel(instance).map(str::to_owned)
+    }
+
+    /// Tells those who may control them that the windows of `instances` are on another user
+    /// channel, or on none. One still opening tells its channel once it opens.
+    pub(super) fn channels_changed(&self, instances: &[InstanceId]) {
+        for instance in instances {
+            let window = self.registry().window(instance);
+            if let Ok(window) = window
+                && let Err(error) = self.publish(WindowEventType::WindowChannelChanged, &window)
+            {
+                tracing::warn!(%instance, %error, "cannot tell of a window's channel");
+            }
+        }
     }
 
     /// Gives `reply` the window of `instance`, once it is open.
@@ -145,7 +179,10 @@ impl Runtime {
     }
 
     fn answer(&self, call: Waiting, window: Result<Window, RuntimeError>) {
-        let info = window.and_then(|window| self.info(&window));
+        let info = window.and_then(|window| {
+            let channel = self.channel_of(&window.instance);
+            self.info(&window, channel)
+        });
         let answer = info.map(Answer::Window);
         (call.reply)(answer.map_err(|error| to_platform_error(&error)));
     }
@@ -205,9 +242,10 @@ impl Runtime {
 
     /// Tells every instance whose app or module may control `window` what happened to it.
     fn publish(&self, what: WindowEventType, window: &Window) -> Result<(), RuntimeError> {
+        let channel = self.channel_of(&window.instance);
         let event = Event::Window(WindowEvent {
             type_: what,
-            window: self.info(window)?,
+            window: self.info(window, channel)?,
         });
         let audience = self.audience(|who| check_window(who, &window.app).is_ok());
         self.ports.events.publish(&event, &audience);

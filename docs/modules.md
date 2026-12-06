@@ -92,6 +92,8 @@ window, such as in a test, it only returns `definition`. The context has:
 - `windows`, `events` and `workspaces`: as in [`@qordia/platform`](platform.md), for app windows.
   Opening one needs `apps.launch`, controlling any app's needs `windows.manage`, and workspaces
   need `workspaces.manage`.
+- `channels`: `join(instanceId, channelId)`, which needs `channels.manage`, as in
+  [`@qordia/platform`](platform.md).
 - `auth`: `signOut()`, which needs `auth.signOut`, and `onSessionChange(handler)`.
 - `intents`: `onChoose(handler)`, which needs `intents.resolve`, makes the module the desk's
   intent resolver: see [below](#resolving-intents).

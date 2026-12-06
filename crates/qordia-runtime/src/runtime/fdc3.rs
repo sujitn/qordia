@@ -30,11 +30,10 @@ impl Runtime {
         instance: &InstanceId,
         attach: impl FnOnce(),
     ) -> Result<(), RuntimeError> {
-        let mut agent = self.agent();
+        let agent = self.agent();
         let app = self.fdc3_app_of(instance)?;
         let instance = instance.clone();
-        let outbox = self.feed(&mut agent, Input::Connected { instance, app }, attach)?;
-        drop(agent);
+        let outbox = self.feed(agent, Input::Connected { instance, app }, attach)?;
         self.fdc3_act(&outbox);
         Ok(())
     }
@@ -52,6 +51,25 @@ impl Runtime {
         })
     }
 
+    /// `join_channel`: puts the app in the window of `target`, open or opening, on the user
+    /// channel `channel`, or on none, as a channel picker does for the user. The window is
+    /// checked with the agent held, so one that closes meanwhile has gone already or leaves
+    /// after, and no pick outlives it.
+    pub(super) fn join_channel(
+        &self,
+        target: &InstanceId,
+        channel: Option<&str>,
+    ) -> Result<(), RuntimeError> {
+        self.user()?;
+        let agent = self.agent();
+        self.app_of(target)?;
+        let instance = target;
+        let picked = Input::SetUserChannel { instance, channel };
+        let outbox = self.feed(agent, picked, || {})?;
+        self.fdc3_act(&outbox);
+        Ok(())
+    }
+
     /// Lets time pass for the desktop agent, which fails what has waited too long.
     pub(super) fn fdc3_tick(&self) {
         let ticked = self.fdc3_input(Input::Tick);
@@ -66,7 +84,7 @@ impl Runtime {
     }
 
     fn fdc3_input(&self, input: Input<'_>) -> Result<(), RuntimeError> {
-        let outbox = self.feed(&mut self.agent(), input, || {})?;
+        let outbox = self.feed(self.agent(), input, || {})?;
         self.fdc3_act(&outbox);
         Ok(())
     }
@@ -74,7 +92,7 @@ impl Runtime {
     /// Tells the agent what came of something it asked for, or that a window went. It asks for
     /// nothing in return.
     fn report(&self, input: Input<'_>) {
-        let outbox = self.feed(&mut self.agent(), input, || {});
+        let outbox = self.feed(self.agent(), input, || {});
         debug_assert!(
             outbox.is_ok_and(|o| o.launches().is_empty() && o.closes().is_empty()),
             "a report makes the agent launch or close something"
@@ -104,17 +122,20 @@ impl Runtime {
         self.open_window(app, &launch.instance, Start::default())
     }
 
-    /// Gives the held agent one input, runs `attach`, then delivers what the agent sends.
-    /// Returns what it asks for.
+    /// Gives the held agent one input, runs `attach`, then delivers what the agent sends. Once
+    /// it lets the agent go, it tells of the windows now on another user channel. Returns what
+    /// the agent asks for.
     fn feed(
         &self,
-        agent: &mut Agent,
+        mut agent: MutexGuard<'_, Agent>,
         input: Input<'_>,
         attach: impl FnOnce(),
     ) -> Result<Outbox, Rejection> {
         let outbox = agent.handle(self.ports.clock.now(), &*self.ports.ids, input)?;
         attach();
         outbox.deliver(&*self.ports.transport);
+        drop(agent);
+        self.channels_changed(outbox.channels_changed());
         Ok(outbox)
     }
 

@@ -2,6 +2,7 @@
 #![cfg(test)]
 
 mod calls;
+mod channels;
 mod choices;
 mod choosing;
 mod commands;

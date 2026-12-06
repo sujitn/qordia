@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use super::Runtime;
-use super::answers::{Answer, AppSummary, Reply};
+use super::answers::{Answer, Reply};
 use super::windows::Start;
 use crate::error::{RuntimeError, to_platform_error};
 
@@ -34,6 +34,7 @@ pub enum Caller {
 struct Args {
     app_id: Option<String>,
     instance_id: Option<String>,
+    channel_id: Option<String>,
     position: Option<wire::Position>,
     size: Option<wire::Size>,
     message: Option<String>,
@@ -112,10 +113,7 @@ impl Runtime {
         let args: Args = read(all)?;
         match (command, me) {
             (Command::ListApps, _) => {
-                let apps = self.manifest.apps().iter().map(|app| AppSummary {
-                    app_id: app.id.to_string(),
-                    title: app.title.clone(),
-                });
+                let apps = self.manifest.apps().iter().map(qordia_fdc3::app_metadata);
                 Ok(Next::Answer(Answer::Apps(apps.collect())))
             }
             (Command::LaunchApp, _) => {
@@ -278,6 +276,10 @@ impl Runtime {
             Command::CloseWindow if args.instance_id.is_none() => host.close(me)?,
             Command::CloseWindow => host.close(&self.target(me, who, args.instance_id)?)?,
             Command::FocusWindow => host.focus(&self.target(me, who, args.instance_id)?)?,
+            Command::JoinChannel => {
+                let target = InstanceId::parse(&need(args.instance_id, "instanceId")?)?;
+                self.join_channel(&target, args.channel_id.as_deref())?;
+            }
             Command::MoveWindow => {
                 let position = need(args.position, "position")?.try_into()?;
                 host.move_to(

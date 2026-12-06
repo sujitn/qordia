@@ -198,11 +198,16 @@ impl Agent {
             .directory
             .instance_metadata(&app, &instance)
             .ok_or(Rejection::UnknownApp(app))?;
-        if self.connections.contains_key(&instance) {
+        let starts_on = self.starts_on.get(&instance).cloned();
+        // A page that loads again starts on no channel, as any new page does.
+        if let Some(old) = self.connections.get(&instance) {
+            if old.user_channel != starts_on {
+                turn.channel_changed(&instance);
+            }
             self.disconnect(turn, &instance);
         }
         let mut connection = Connection::new(metadata);
-        connection.user_channel = self.starts_on.get(&instance).cloned();
+        connection.user_channel = starts_on;
         self.connections.insert(instance, connection);
         Ok(())
     }

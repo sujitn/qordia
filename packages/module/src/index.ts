@@ -23,6 +23,7 @@ export type {
   NotificationAction,
   Notifications,
   Placement,
+  UserChannels,
 } from '@qordia/platform';
 export type { Commands, Dock } from './commands';
 export type { ModuleContext, ThisWindow } from './context';

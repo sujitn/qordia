@@ -23,8 +23,22 @@ function Ticker() {
 ```
 
 An app controls its own windows. It needs `apps.launch` in its
-[manifest permissions](manifest.md) to open windows, and `windows.manage` to list, control and
-hear of other apps'.
+[manifest permissions](manifest.md) to list the desk's apps (`windows.apps()`, as FDC3
+`AppMetadata`) and open windows,
+and `windows.manage` to list, control and hear of other apps'.
+
+Each window says which user channel its app is on, as `channel`, or `null`, and its
+`window.channelChanged` event tells when that changes. With `channels.manage`, an app or a module
+puts any app's window on a user channel, or with `null` on none, as a channel picker does:
+
+```ts
+import { channels, windows } from '@qordia/platform';
+
+const blotter = (await windows.list()).find((window) => window.appId === 'blotter');
+if (blotter) await channels.join(blotter.instanceId, 'fdc3.channel.2');
+```
+
+The app hears of it as if it had joined the channel itself. A window still opening starts there.
 
 ## Who signed in
 

@@ -3,6 +3,7 @@ import {
   type Auth,
   type Events,
   type Placement,
+  type UserChannels,
   type Windows,
   type Workspaces,
   createPlatform,
@@ -53,6 +54,8 @@ export interface ModuleContext {
   readonly dock: Dock;
   /** The settings the module declares, for the signed-in user. */
   readonly settings: Settings;
+  /** Putting app windows on user channels, as a channel picker does. Needs `channels.manage`. */
+  readonly channels: UserChannels;
 }
 
 /** The module's own window. */
@@ -73,7 +76,7 @@ export function createContext(
   connection: Connection,
   fdc3: DesktopAgent,
 ): ModuleContext {
-  const { windows, events, workspaces, auth, notifications } = createPlatform(connection);
+  const { windows, events, workspaces, auth, notifications, channels } = createPlatform(connection);
   return {
     module,
     fdc3,
@@ -99,5 +102,6 @@ export function createContext(
     commands: createCommands(connection),
     dock: createDock(connection),
     settings: createSettings(connection),
+    channels,
   };
 }

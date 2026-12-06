@@ -26,7 +26,7 @@ pub struct WindowEvent {
     pub type_: WindowEventType,
     pub window: WindowInfo,
 }
-///What happened: an app's window opened or closed, or an open window moved, changed size, or gained or lost the keyboard.
+///What happened: an app's window opened or closed, or an open window moved, changed size, gained or lost the keyboard, or went on another user channel or on none.
 #[derive(
     ::serde::Deserialize,
     ::serde::Serialize,
@@ -52,6 +52,8 @@ pub enum WindowEventType {
     WindowFocused,
     #[serde(rename = "window.blurred")]
     WindowBlurred,
+    #[serde(rename = "window.channelChanged")]
+    WindowChannelChanged,
 }
 impl ::std::fmt::Display for WindowEventType {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
@@ -62,6 +64,7 @@ impl ::std::fmt::Display for WindowEventType {
             Self::WindowResized => f.write_str("window.resized"),
             Self::WindowFocused => f.write_str("window.focused"),
             Self::WindowBlurred => f.write_str("window.blurred"),
+            Self::WindowChannelChanged => f.write_str("window.channelChanged"),
         }
     }
 }
@@ -75,6 +78,7 @@ impl ::std::str::FromStr for WindowEventType {
             "window.resized" => Ok(Self::WindowResized),
             "window.focused" => Ok(Self::WindowFocused),
             "window.blurred" => Ok(Self::WindowBlurred),
+            "window.channelChanged" => Ok(Self::WindowChannelChanged),
             _ => Err("invalid value".into()),
         }
     }
@@ -100,6 +104,9 @@ pub struct WindowInfo {
     ///The app, as the desk's manifest names it.
     #[serde(rename = "appId")]
     pub app_id: ::std::string::String,
+    ///The user channel its app is on, or `null`.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub channel: ::std::option::Option<::std::string::String>,
     ///Whether the window has the keyboard.
     pub focused: bool,
     ///The app instance, as FDC3 names it.
