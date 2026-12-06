@@ -32,7 +32,7 @@ pub struct Manifest {
     pub(crate) start_workspace: Option<WorkspaceId>,
     pub(crate) auth: Option<Auth>,
     pub(crate) state: State,
-    pub(crate) modules: Option<Vec<ModuleEntry>>,
+    pub(crate) modules: Vec<ModuleEntry>,
 }
 
 impl Manifest {
@@ -92,11 +92,13 @@ impl Manifest {
         &self.state
     }
 
-    /// The modules the desk lists, in order, or `None` when it has no `modules` list and the
-    /// runtime picks them. No two have the same source.
+    /// The modules the desk lists, in order, or Qordia's own ([`FIRST_PARTY`]) when it has no
+    /// `modules` list. No two have the same source.
+    ///
+    /// [`FIRST_PARTY`]: crate::FIRST_PARTY
     #[must_use]
-    pub fn modules(&self) -> Option<&[ModuleEntry]> {
-        self.modules.as_deref()
+    pub fn modules(&self) -> &[ModuleEntry] {
+        &self.modules
     }
 }
 

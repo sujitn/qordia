@@ -188,10 +188,8 @@ fn an_app_runs_the_commands_its_permissions_grant() {
         let (window, page) = (label(&desk, app), format!("{origin}/x"));
         assert!(invoke(&desk, &window, &page, LIST, json!({})).is_ok());
     }
-    // The built-in launcher and intent resolver, on their own local pages.
+    // The built-in launcher, on its own local page.
     assert!(invoke(&desk, LAUNCHER, local_page(), LIST, json!({})).is_ok());
-    let declined = json!({ "index": null });
-    assert!(invoke(&desk, "resolver-7", local_page(), ANSWER, declined).is_ok());
 }
 
 #[test]
@@ -268,25 +266,16 @@ fn every_other_call_is_denied() {
 }
 
 #[test]
-fn only_the_resolver_answers_its_choice_and_it_does_nothing_else() {
+fn only_the_module_that_resolves_intents_answers_choices() {
     let desk = desk();
     let news = label(&desk, "news");
-    let cases = [
-        ("an app answering", news.as_str(), NEWS, ANSWER),
-        (
-            "the resolver posting FDC3",
-            "resolver-1",
-            local_page(),
-            POST,
-        ),
-        (
-            "the resolver's label on a remote page",
-            "resolver-1",
-            CHART,
-            ANSWER,
-        ),
-    ];
-    assert_denied(&desk, &cases);
+    assert_denied(&desk, &[("an app answering", news.as_str(), NEWS, ANSWER)]);
+    let dock = dock_label(&desk);
+    let declined = json!({ "id": 1, "index": null });
+    let answered = invoke(&desk, &dock, module_page(), ANSWER, declined).unwrap_err();
+    let needs =
+        "module `acme.dock` needs the `intents.resolve` permission in its qordia-module.json";
+    assert!(answered.contains(needs), "{answered}");
 }
 
 #[test]

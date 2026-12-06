@@ -90,8 +90,9 @@ typify replacement) and TypeScript (an import), not a copy.
 A desk entry's `source` is an npm package name, a folder relative to `qordia.json` (starting with
 `./`), or the URL of a folder. A package resolves to the nearest `node_modules/<name>` above a local
 manifest, as Node does, else to the runtime's built-in copy, which only first-party modules have.
-`cargo xtask codegen` builds the first-party modules and commits their bundles to the Tauri
-adapter, so building the runtime needs no Node and a desk needs no `node_modules`.
+`cargo xtask codegen` builds each first-party module into its `dist/`, which is committed, and the
+runtime ships each one as a resource beside its executable, in `modules/@qordia/<name>/`. So
+building the runtime needs no Node, and a desk needs no `node_modules`.
 
 Without a `modules` list, a desk gets the intent resolver, notification center, dock and launcher.
 With one, it gets exactly what it lists, so `[]` gives none. A module that fails to load is skipped
@@ -146,6 +147,12 @@ interceptor is slow.
 The resolver module answers choices through its module API, so the waiting for a choice moves from
 the Tauri adapter to the runtime, where it follows ADR 0003's rules: one choice per app window, a
 newer one cancels the older, and closing or reloading the window that asked cancels it.
+
+The runtime sends each choice, as a `choice.requested` event, only to the first module granted
+`intents.resolve`, once that module calls `listen_choices`, and takes its answer with
+`answer_choice`. A choice raised before the resolver listens waits ten seconds for it. A choice
+also ends, with a `choice.cancelled` event, when the user closes the resolver's window or the
+resolver stops listening. On a desk without a resolver, a choice is cancelled at once.
 
 ## Consequences
 

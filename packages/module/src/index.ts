@@ -4,6 +4,14 @@
  *
  * @packageDocumentation
  */
-export { type ModuleInfo, type ModuleManifest, QordiaError } from '@qordia/protocol';
+export {
+  type Choice,
+  type ChoiceApp,
+  type ChoiceWindow,
+  type ModuleInfo,
+  type ModuleManifest,
+  QordiaError,
+} from '@qordia/protocol';
 export type { ModuleContext, ThisWindow } from './context';
 export { type ModuleDefinition, defineModule, runModule } from './define';
+export type { ChoiceRequest, IntentChoices } from './intents';

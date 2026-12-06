@@ -16,15 +16,20 @@ use crate::model::{ModuleEntry, ModuleSource};
 /// npm's own cap on a package name, in bytes.
 const PACKAGE_NAME_BYTES: usize = 214;
 
-/// The modules listed, in order, or `None` when the manifest has no `modules` list.
+/// The packages of Qordia's own modules, which a desk without a `modules` list gets, in order.
+pub const FIRST_PARTY: [&str; 1] = ["@qordia/intent-resolver"];
+
+/// The modules listed, in order, or Qordia's own when the manifest has no `modules` list.
 pub(crate) fn modules(
     records: Option<&record::Modules>,
     base: &Base,
     issues: &mut Issues,
-) -> Option<Vec<ModuleEntry>> {
-    let records = records?;
+) -> Vec<ModuleEntry> {
+    let Some(records) = records else {
+        return FIRST_PARTY.map(first_party).into();
+    };
     if !within("modules", records.len(), Limit::Modules, SPLIT, issues) {
-        return Some(Vec::new());
+        return Vec::new();
     }
     let mut modules: Vec<ModuleEntry> = Vec::with_capacity(records.len());
     for (i, record) in records.iter().enumerate() {
@@ -40,7 +45,16 @@ pub(crate) fn modules(
         modules.push(module);
     }
     debug_assert!(modules.len() <= Limit::Modules.max());
-    Some(modules)
+    modules
+}
+
+fn first_party(package: &str) -> ModuleEntry {
+    ModuleEntry {
+        source: ModuleSource::Package(package.to_owned()),
+        permissions: None,
+        settings: serde_json::Map::new(),
+        hotkeys: BTreeMap::new(),
+    }
 }
 
 fn module(

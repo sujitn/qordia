@@ -5,15 +5,17 @@ use qordia_core::{AppId, InstanceId};
 use qordia_manifest::App;
 use qordia_permissions::{Command, Principal, check_command, check_window};
 use qordia_types::WorkspaceInfo;
+use qordia_types::fdc3::AppIntent;
 use qordia_types::session_v1::SessionState;
 use qordia_types::windows_v1 as wire;
 use qordia_types::{ModuleInfo, PlatformError, User, manifest_v1};
 use qordia_windows::{Position, Size, Spot, WindowError};
 use qordia_workspace::Key;
 use serde::{Deserialize, Serialize, Serializer};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use super::Runtime;
+use super::choosing::Chosen;
 use super::windows::Start;
 use crate::error::{RuntimeError, to_platform_error};
 
@@ -54,6 +56,8 @@ pub enum Answer {
     Workspaces(Vec<WorkspaceInfo>),
     /// `current_module`: `null` for an app.
     Module(Option<ModuleInfo>),
+    /// `fdc3_choose_intent`: `null` when the user cancelled.
+    Choice(Option<Chosen>),
 }
 
 /// Writes a token, for the app that asked for it.
@@ -87,6 +91,11 @@ struct Args {
     name: Option<Key>,
     shown: Option<bool>,
     focus: Option<bool>,
+    app_intents: Option<Vec<AppIntent>>,
+    context: Option<Map<String, Value>>,
+    listening: Option<bool>,
+    id: Option<u64>,
+    index: Option<usize>,
 }
 
 /// The argument of `save_app_state`.
@@ -111,6 +120,9 @@ enum Next {
     SignIn,
     /// Answer once the desk is saved as this workspace.
     Save(Key),
+    /// Answer once the user has picked from these options for a raise by this instance, with
+    /// this context.
+    Choose(InstanceId, Vec<AppIntent>, Map<String, Value>),
 }
 
 impl Runtime {
@@ -125,6 +137,7 @@ impl Runtime {
             }
             Ok(Next::SignIn) => self.sign_in(reply),
             Ok(Next::Save(name)) => self.save_workspace(name, reply),
+            Ok(Next::Choose(me, options, context)) => self.choose(&me, &options, context, reply),
             Err(error) => reply(Err(to_platform_error(&error))),
         }
     }
@@ -222,9 +235,43 @@ impl Runtime {
                 self.show_window(me, shown, focus)?;
                 Ok(Next::Answer(Answer::Passed))
             }
+            (
+                Command::Fdc3ChooseIntent | Command::ListenChoices | Command::AnswerChoice,
+                Some((me, who)),
+            ) => self.run_choices(me, who, command, args),
             (_, Some((me, who))) => self.run_for(me, who, command, args, all).map(Next::Answer),
             (_, None) => Err(RuntimeError::NotAnApp(command)),
         }
+    }
+
+    /// The calls about the user's intent choices: raising one, and asking the user as the desk's
+    /// resolver module.
+    fn run_choices(
+        &self,
+        me: &InstanceId,
+        who: Principal<'_>,
+        command: Command,
+        args: Args,
+    ) -> Result<Next, RuntimeError> {
+        match (command, who) {
+            (Command::Fdc3ChooseIntent, _) => {
+                let options = need(args.app_intents, "appIntents")?;
+                let context = args.context.unwrap_or_default();
+                return Ok(Next::Choose(me.clone(), options, context));
+            }
+            (Command::ListenChoices, Principal::Module(loaded)) => {
+                let resolver = self.modules.resolver();
+                if let Some(resolver) = resolver.filter(|id| **id != loaded.module.id) {
+                    return Err(RuntimeError::NotTheResolver(resolver.clone()));
+                }
+                self.listen_choices(me, need(args.listening, "listening")?);
+            }
+            (Command::AnswerChoice, Principal::Module(_)) => {
+                self.answer_choice(me, need(args.id, "id")?, args.index);
+            }
+            (other, _) => return Err(RuntimeError::NotAnApp(other)),
+        }
+        Ok(Next::Answer(Answer::Passed))
     }
 
     /// The calls of `me`, a window of `who`, about app windows, FDC3, workspaces and what apps

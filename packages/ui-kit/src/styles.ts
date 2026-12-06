@@ -1,0 +1,63 @@
+/**
+ * The kit's look. Each `--q-*` variable may be set by the page, or later by a theme, and falls
+ * back to the system's colours.
+ */
+const CSS = `
+:root {
+  color-scheme: light dark;
+  font: 14px/1.4 var(--q-font, system-ui, sans-serif);
+  color: var(--q-text, CanvasText);
+  background: var(--q-surface, Canvas);
+}
+body { margin: 0; }
+.q-heading { margin: 0; padding: 12px 16px 0; font-size: 1.1em; font-weight: 600; }
+.q-muted { margin: 0; padding: 0 16px 8px; opacity: 0.7; }
+.q-pick-list { list-style: none; margin: 0; padding: 0 8px; }
+.q-pick-list button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  padding: 8px;
+  border: 0;
+  border-radius: var(--q-radius, 6px);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.q-pick-list button:hover, .q-pick-list button:focus-visible {
+  background: var(--q-hover, color-mix(in srgb, currentColor 10%, transparent));
+  outline: none;
+}
+.q-pick-list button:focus-visible { box-shadow: inset 0 0 0 2px var(--q-accent, Highlight); }
+.q-pick-detail { font-size: 0.9em; opacity: 0.7; }
+.q-actions { display: flex; justify-content: flex-end; padding: 8px 16px 12px; }
+.q-button {
+  padding: 6px 14px;
+  border: 1px solid var(--q-border, GrayText);
+  border-radius: var(--q-radius, 6px);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.q-button:focus-visible { outline: 2px solid var(--q-accent, Highlight); outline-offset: 1px; }
+`;
+
+let sheet: CSSStyleSheet | undefined;
+
+/**
+ * Gives the page the kit's look, once: its stylesheet is adopted, so a content security policy
+ * that refuses inline styles does not stop it.
+ */
+export function adoptKit(): void {
+  if (sheet === undefined) {
+    sheet = new CSSStyleSheet();
+    sheet.replaceSync(CSS);
+  }
+  if (!document.adoptedStyleSheets.includes(sheet)) {
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  }
+}

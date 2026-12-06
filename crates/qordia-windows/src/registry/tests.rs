@@ -283,3 +283,21 @@ proptest! {
         prop_assert!(registry.is_empty());
     }
 }
+
+#[test]
+fn windows_take_their_place_among_their_apps_in_the_order_they_were_reserved() {
+    let mut registry = WindowRegistry::new();
+    let ids = SequentialIdGen::default();
+    let (chart, news) = (app("chart"), app("news"));
+    // Ids that sort against the order the windows open in, as random ones may.
+    let late = InstanceId::parse("00000000-0000-0000-0000-000000000009").unwrap();
+    let first = registry.reserve(&chart, &ids).unwrap();
+    registry.reserve(&news, &ids).unwrap();
+    registry.reserve_as(&chart, late.clone()).unwrap();
+    let second = registry.reserve(&chart, &ids).unwrap();
+    let places = [&first, &late, &second].map(|instance| registry.place(instance));
+    assert_eq!(places, [Some(1), Some(2), Some(3)]);
+    registry.apply(&failed(&first)).unwrap();
+    assert_eq!(registry.place(&second), Some(2));
+    assert_eq!(registry.place(&first), None);
+}

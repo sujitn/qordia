@@ -1,0 +1,20 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://qordia.dev/schemas/ipc/qordia/choice-cancelled.v1.json",
+  "title": "ChoiceCancelled",
+  "description": "A choice the module that resolves intents was asked for no longer waits: the app that raised the intent went, raised another, or the user closed the module's window.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type", "id"],
+  "properties": {
+    "type": {
+      "type": "string",
+      "enum": ["choice.cancelled"]
+    },
+    "id": {
+      "description": "The choice's number.",
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

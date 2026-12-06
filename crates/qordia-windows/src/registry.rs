@@ -47,6 +47,8 @@ struct Entry {
     state: Lifecycle,
     /// Whether it is to close, once it is open.
     closing: bool,
+    /// When it was reserved, counted in reservations.
+    reserved: u64,
 }
 
 /// Every app window the platform knows about, with caps from [`Limit::WindowsPerApp`] and
@@ -54,6 +56,8 @@ struct Entry {
 #[derive(Debug, Default)]
 pub struct WindowRegistry {
     windows: BTreeMap<InstanceId, Entry>,
+    /// The reservations made.
+    reservations: u64,
 }
 
 impl WindowRegistry {
@@ -89,10 +93,12 @@ impl WindowRegistry {
         if self.windows.contains_key(&instance) {
             return Err(WindowError::DuplicateInstance(instance));
         }
+        self.reservations = self.reservations.saturating_add(1);
         let entry = Entry {
             app: app.clone(),
             state: Lifecycle::Opening,
             closing: false,
+            reserved: self.reservations,
         };
         self.windows.insert(instance, entry);
         debug_assert!(self.windows.len() <= Limit::Windows.max());
@@ -108,6 +114,16 @@ impl WindowRegistry {
     /// Every instance, opening or open, with its app.
     pub fn instances(&self) -> impl Iterator<Item = (&InstanceId, &AppId)> {
         self.windows.iter().map(|(id, entry)| (id, &entry.app))
+    }
+
+    /// The place of `instance` among its app's windows, opening or open, in the order they were
+    /// reserved: 1 for the oldest.
+    #[must_use]
+    pub fn place(&self, instance: &InstanceId) -> Option<usize> {
+        let entry = self.windows.get(instance)?;
+        let older = (self.windows.values())
+            .filter(|other| other.app == entry.app && other.reserved < entry.reserved);
+        Some(older.count() + 1)
     }
 
     /// Marks every window as closing, and returns their instances.

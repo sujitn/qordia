@@ -128,7 +128,20 @@ importers:
 
   modules/inspector: {}
 
-  modules/intent-resolver: {}
+  modules/intent-resolver:
+    devDependencies:
+      '@finos/fdc3-standard':
+        specifier: 3.0.0
+        version: 3.0.0
+      '@qordia/module':
+        specifier: workspace:*
+        version: link:../../packages/module
+      '@qordia/testing':
+        specifier: workspace:*
+        version: link:../../packages/testing
+      '@qordia/ui-kit':
+        specifier: workspace:*
+        version: link:../../packages/ui-kit
 
   modules/launcher: {}
 
@@ -310,6 +323,8 @@ importers:
       '@qordia/sdk-fdc3':
         specifier: workspace:*
         version: link:../sdk-fdc3
+
+  packages/ui-kit: {}
 
 packages:
 

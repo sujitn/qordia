@@ -3,6 +3,7 @@
 
 mod calls;
 mod choices;
+mod choosing;
 mod fdc3;
 mod layouts;
 mod modules;
@@ -28,11 +29,12 @@ use qordia_windows::{Kind, WindowError, WindowHost, WindowRegistry};
 use qordia_workspace::{Documents, StateStore};
 
 pub use calls::{Answer, AppSummary, Caller, Reply};
-pub use choices::IntentChoice;
+pub use choosing::Chosen;
 
 use crate::error::RuntimeError;
 use crate::events::EventSink;
 use crate::state::StateSync;
+use choosing::Choosing;
 use layouts::Layout;
 use modules::ModuleWindows;
 use monitors::Monitors;
@@ -79,6 +81,8 @@ pub struct Runtime {
     registry: Mutex<WindowRegistry>,
     module_windows: Mutex<ModuleWindows>,
     agent: Mutex<Agent>,
+    /// The intent choices waiting for the user. Held only to read or write them.
+    choosing: Mutex<Choosing>,
     waiting: Mutex<Vec<Waiting>>,
     /// Drives the user's session, if the manifest has `auth`.
     broker: Option<Mutex<Broker<Reply>>>,
@@ -119,6 +123,7 @@ impl Runtime {
             registry: Mutex::new(WindowRegistry::new()),
             module_windows: Mutex::default(),
             agent: Mutex::new(agent),
+            choosing: Mutex::default(),
             waiting: Mutex::new(Vec::new()),
             session: Mutex::new(Session::new(broker.as_ref())),
             broker: broker.map(Mutex::new),
@@ -171,6 +176,7 @@ impl Runtime {
         self.check_monitors();
         self.session_tick();
         self.fdc3_tick();
+        self.choices_tick();
         self.expire_waiting();
     }
 

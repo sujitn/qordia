@@ -4,6 +4,8 @@
 
 pub mod error_v1;
 pub mod fdc3;
+pub mod ipc_qordia_choice_cancelled_v1;
+pub mod ipc_qordia_choice_requested_v1;
 pub mod ipc_qordia_module_info_v1;
 pub mod ipc_qordia_session_v1;
 pub mod ipc_qordia_state_event_v1;

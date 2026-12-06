@@ -281,7 +281,7 @@ pub(crate) fn desk_for(manifest: Manifest, store: Arc<MemoryStore>) -> Desk {
     desk_with(manifest, Registry::default(), store, None)
 }
 
-/// The desk of `manifest`, with a module for each manifest in `modules`.
+/// The desk of `manifest`, with a module for each manifest in `modules`, none of them left out.
 pub(crate) fn desk_with_modules(manifest: Manifest, modules: &[Value]) -> Desk {
     let listed = modules.iter().map(|module| {
         let id = module["id"].as_str().unwrap();
@@ -290,9 +290,9 @@ pub(crate) fn desk_with_modules(manifest: Manifest, modules: &[Value]) -> Desk {
         listed(qordia_modules::parse(module.to_string().as_bytes(), &at).unwrap())
     });
     let apps: Vec<AppId> = manifest.apps().iter().map(|app| app.id.clone()).collect();
-    let (modules, problems) = Registry::build(listed.collect(), &apps, &Version::new(0, 1, 0));
-    assert!(problems.is_empty(), "{problems:?}");
-    desk_with(manifest, modules, Arc::default(), None)
+    let (registry, problems) = Registry::build(listed.collect(), &apps, &Version::new(0, 1, 0));
+    assert_eq!(registry.modules().len(), modules.len(), "{problems:?}");
+    desk_with(manifest, registry, Arc::default(), None)
 }
 
 pub(crate) fn desk_with(

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://qordia.dev/schemas/module-manifest.v1.json",
+  "id": "qordia.intent-resolver",
+  "version": "0.0.0",
+  "engine": "~0.0.0",
+  "title": "Intent resolver",
+  "description": "Asks the user which app or window should handle an intent.",
+  "main": "dist/index.js",
+  "permissions": ["intents.resolve"],
+  "window": { "width": 380, "height": 340, "alwaysOnTop": true, "taskbar": false }
+}

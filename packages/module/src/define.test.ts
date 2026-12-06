@@ -1,29 +1,20 @@
 import type { DesktopAgent } from '@finos/fdc3-standard';
-import { type Connection, type DeskEvent, type ModuleInfo, QordiaError } from '@qordia/protocol';
+import { type ModuleInfo, QordiaError } from '@qordia/protocol';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { defineModule, runModule } from './define';
+import { fakePage } from './page.fixture';
 
 const audit: ModuleInfo = { id: 'acme.audit', version: '1.0.0', title: 'Audit log' };
 const fdc3 = {} as DesktopAgent;
 
 /** The page of `module`, or of an app: its connection, and the user signing out. */
 function modulePage(module: ModuleInfo | null = audit) {
-  const watchers: ((event: DeskEvent) => void)[] = [];
-  const connection: Connection = {
-    invoke: <T>(command: string) =>
-      Promise.resolve((command === 'current_module' ? module : null) as T),
-    watch: (handler) => {
-      watchers.push(handler);
-      return Promise.resolve({ unsubscribe: () => Promise.resolve() });
-    },
-  };
+  const page = fakePage({ current_module: module });
   const signOut = (): void => {
-    for (const watcher of watchers) {
-      watcher({ type: 'session.changed', state: 'signedOut' });
-    }
+    page.hear({ type: 'session.changed', state: 'signedOut' });
   };
-  return { connection, signOut, watchers };
+  return { ...page, signOut };
 }
 
 afterEach(() => {

@@ -20,7 +20,7 @@ use crate::{page_of, window_label, window_of};
 #[derive(Default)]
 pub(crate) struct Hidden(Mutex<bool>);
 
-/// Shows `window`, an app's or its intent resolver, unless those are hidden.
+/// Shows `window`, an app's, unless those are hidden.
 pub(crate) fn opened<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
     let hidden = window.state::<Hidden>();
     let hidden = lock(&hidden.0);

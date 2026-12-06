@@ -58,9 +58,11 @@ impl Runtime {
         debug_assert!(ticked.is_ok(), "the agent takes every tick");
     }
 
-    /// Tells the desktop agent that the window of `instance` has gone, or never opened.
+    /// Tells the desktop agent that the window of `instance` has gone, or never opened, and
+    /// ends the intent choices it had a part in.
     pub(super) fn fdc3_gone(&self, instance: &InstanceId) {
         self.report(Input::Disconnected { instance });
+        self.page_left(instance);
     }
 
     fn fdc3_input(&self, input: Input<'_>) -> Result<(), RuntimeError> {

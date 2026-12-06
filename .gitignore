@@ -3,6 +3,9 @@ target/
 .venv/
 __pycache__/
 dist/
+# Except the bundles of the first-party modules, which `cargo xtask codegen` writes and the runtime
+# ships.
+!/modules/*/dist/
 coverage/
 # `pnpm reference` writes the API reference here.
 docs/api/

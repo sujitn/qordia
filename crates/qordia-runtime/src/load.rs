@@ -86,9 +86,10 @@ pub enum LoadError {
         /// The cap.
         max: usize,
     },
-    /// A module's npm package is not installed where the desk can find it.
+    /// A module's npm package is not installed where the desk can find it, nor one of the
+    /// runtime's own.
     #[error(
-        "`{name}` is not in a node_modules folder above the desk's manifest; a desk from a URL lists its modules by URL"
+        "`{name}` is not in a node_modules folder above the desk's manifest, nor one of the runtime's own modules; a desk from a URL lists its other modules by URL"
     )]
     NoPackage {
         /// The package.
@@ -139,18 +140,20 @@ async fn load_parsed<T>(
 
 /// Loads the modules `manifest` lists, for a runtime at `version`: each one's
 /// `qordia-module.json`, from its package, folder or URL, then the desk's registry of them. A
-/// module that cannot be loaded, or that the registry refuses, is left out, and the reasons are
-/// returned.
+/// package installed beside the manifest comes first; otherwise one of the runtime's own, in the
+/// folder of its name in `own`, such as `<own>/@qordia/dock`. A module that cannot be loaded, or
+/// that the registry refuses, is left out, and the reasons are returned.
 pub async fn load_modules(
     manifest: &Manifest,
     version: &Version,
     fetch: &impl Fetch,
+    own: Option<&Path>,
 ) -> (Registry, Vec<String>) {
-    let entries = manifest.modules().unwrap_or_default();
+    let entries = manifest.modules();
     // All at once, so a slow server holds the desk up for one fetch timeout at most.
     let loads = entries
         .iter()
-        .map(|entry| load_module(manifest, entry, fetch));
+        .map(|entry| load_module(manifest, entry, fetch, own));
     let loaded = futures_util::future::join_all(loads).await;
     let mut listed = Vec::new();
     let mut left_out = Vec::new();
@@ -173,32 +176,34 @@ async fn load_module(
     manifest: &Manifest,
     entry: &ModuleEntry,
     fetch: &impl Fetch,
+    own: Option<&Path>,
 ) -> Result<Module, LoadError> {
     let mut location = match &entry.source {
         ModuleSource::Folder(folder) | ModuleSource::Remote(folder) => folder.clone(),
-        ModuleSource::Package(name) => package_folder(manifest.location(), name)?,
+        ModuleSource::Package(name) => package_folder(manifest.location(), name, own)?,
     };
     location.set_path(&format!("{}qordia-module.json", location.path()));
     load_parsed(&location, fetch, qordia_modules::parse).await
 }
 
-/// The folder of the npm package `name`, in the nearest `node_modules` above the folder of
-/// `manifest`, a local file. Package managers may link it from elsewhere: the bundle server
-/// follows the link.
-fn package_folder(manifest: &Url, name: &str) -> Result<Url, LoadError> {
+/// The folder of the npm package `name`: in the nearest `node_modules` above the folder of
+/// `manifest` when that is a local file, or else in `own`. Package managers may link it from
+/// elsewhere: the bundle server follows the link.
+fn package_folder(manifest: &Url, name: &str, own: Option<&Path>) -> Result<Url, LoadError> {
     let missing = || LoadError::NoPackage {
         name: name.to_owned(),
     };
-    let path = manifest.to_file_path().map_err(|()| missing())?;
+    let path = manifest.to_file_path().unwrap_or_default();
     // Not at the root of a drive, where on Windows any user may make folders.
     let mut folders = path
         .ancestors()
         .skip(1)
         .take_while(|folder| folder.parent().is_some());
-    let found = folders.find_map(|folder| {
+    let installed = folders.find_map(|folder| {
         let package = folder.join("node_modules").join(name);
         package.is_dir().then_some(package)
     });
+    let found = installed.or_else(|| own.map(|own| own.join(name)).filter(|p| p.is_dir()));
     Url::from_directory_path(found.ok_or_else(missing)?).map_err(|()| missing())
 }
 

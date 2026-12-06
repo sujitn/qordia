@@ -2,6 +2,7 @@
 #![cfg(test)]
 
 mod calls;
+mod choices;
 mod choosing;
 mod fdc3;
 mod launching;

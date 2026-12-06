@@ -70,11 +70,43 @@ window, such as in a test, it only returns `definition`. The context has:
   Opening one needs `apps.launch`, controlling any app's needs `windows.manage`, and workspaces
   need `workspaces.manage`.
 - `auth`: `signOut()`, which needs `auth.signOut`, and `onSessionChange(handler)`.
+- `intents`: `onChoose(handler)`, which needs `intents.resolve`, makes the module the desk's
+  intent resolver: see [below](#resolving-intents).
 
 A module gets no access tokens, no state of its own, and nothing of the user. Every call rejects
 with a `QordiaError`. One the module lacks a permission for rejects with `permission_denied`, whose
 message names the permission and the file to add it to: the module's `qordia-module.json`, or the
 desk's `qordia.json` when the desk's entry for the module leaves it out.
+
+## Resolving intents
+
+The module granted `intents.resolve` first asks the user each choice the desktop agent leaves to
+them:
+
+```ts
+await intents.onChoose(async ({ requester, context, choices }, cancelled) => {
+  // Show the choices; resolve with the index of the user's pick, or null when they cancel.
+});
+```
+
+Each choice names its intent and app, and its open window, if any: its `ordinal` among the app's
+windows, its user `channel` and whether it is `focused`. `cancelled` aborts once the choice no
+longer waits: the app that raised it closed, reloaded or raised another, the user closed the
+module's window, or the module unsubscribed. A choice raised before any resolver listens waits up to ten seconds for one.
+Qordia's own resolver, `@qordia/intent-resolver`, is such a module.
+
+## Its look
+
+`@qordia/ui-kit` gives Qordia's own modules their look and controls, and any module or app may use
+it: `adoptKit()` styles the page, and `pickList(items, label, onPick)` is a list to pick one item
+from, by mouse or keyboard. Its colours, font and corners follow the system unless the page sets the
+`--q-*` CSS variables, such as `--q-accent`.
+
+## Qordia's own modules
+
+The runtime comes with Qordia's own modules, so a desk lists `@qordia/intent-resolver` with
+nothing installed. A package of the same name in a `node_modules` folder above the desk's manifest
+comes first.
 
 ## Testing
 

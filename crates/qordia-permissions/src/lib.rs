@@ -13,7 +13,7 @@ mod command;
 use std::collections::BTreeSet;
 
 use qordia_core::{AppId, AppKey, Classify, ErrorCode};
-use qordia_manifest::{App, AppSource, Permission};
+use qordia_manifest::{App, AppSource, Permission, for_modules_only};
 use qordia_modules::{Loaded, ModuleId};
 use qordia_types::state_event_v1::StateScope;
 
@@ -107,9 +107,8 @@ const fn grant(command: Command) -> Grant {
         | Command::ListWorkspaces
         | Command::DeleteWorkspace
         | Command::SetDefaultWorkspace => Grant::Listed(Permission::WorkspacesManage),
-        Command::AnswerChoice | Command::GetSession | Command::SignIn | Command::CancelSignIn => {
-            Grant::BuiltIn
-        }
+        Command::AnswerChoice | Command::ListenChoices => Grant::Listed(Permission::IntentsResolve),
+        Command::GetSession | Command::SignIn | Command::CancelSignIn => Grant::BuiltIn,
         Command::CurrentWindow
         | Command::DeleteState
         | Command::GetManifest
@@ -146,6 +145,9 @@ pub fn check_command(who: Principal<'_>, command: Command) -> Result<(), Denied>
         | (Grant::Modules, Principal::Module(_)) => Ok(()),
         (Grant::Apps, Principal::Module(_)) => Err(Denied::AppsOnly(command)),
         (Grant::Modules, Principal::App(_)) => Err(Denied::ModulesOnly(command)),
+        (Grant::Listed(permission), Principal::App(_)) if for_modules_only(permission) => {
+            Err(Denied::ModulesOnly(command))
+        }
         (Grant::Listed(permission), who) => listed(who, permission),
         (Grant::BuiltIn, _) => Err(Denied::Reserved(command)),
     }
@@ -210,13 +212,6 @@ pub fn launcher_commands() -> BTreeSet<Command> {
         Command::CancelSignIn,
         Command::SignOut,
     ])
-}
-
-/// The commands the built-in intent resolver page gets: it answers the choice it shows, and
-/// nothing else. Until M6 the resolver is part of the runtime, not an app.
-#[must_use]
-pub fn resolver_commands() -> BTreeSet<Command> {
-    BTreeSet::from([Command::AnswerChoice])
 }
 
 /// Where an app's commands may be called from.
@@ -322,10 +317,15 @@ mod tests {
             "app `Chart.App` needs the `apps.launch` permission in the desk's manifest"
         );
         assert_eq!(denied.code(), ErrorCode::PermissionDenied);
-        let reserved = check_command((&chart).into(), Command::AnswerChoice).unwrap_err();
+        let for_modules = check_command((&chart).into(), Command::AnswerChoice).unwrap_err();
+        assert_eq!(
+            for_modules.to_string(),
+            "`answer_choice` is for modules, not apps"
+        );
+        let reserved = check_command((&chart).into(), Command::SignIn).unwrap_err();
         assert_eq!(
             reserved.to_string(),
-            "`answer_choice` is for the runtime's own pages"
+            "`sign_in` is for the runtime's own pages"
         );
     }
 

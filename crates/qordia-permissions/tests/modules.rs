@@ -71,10 +71,15 @@ fn a_module_has_fdc3_and_no_app_only_commands() {
             format!("`{}` is for apps, not modules", command.name())
         );
     }
-    let reserved = check_command(dock, Command::AnswerChoice).unwrap_err();
+    let reserved = check_command(dock, Command::SignIn).unwrap_err();
     assert_eq!(
         reserved.to_string(),
-        "`answer_choice` is for the runtime's own pages"
+        "`sign_in` is for the runtime's own pages"
+    );
+    let unasked = check_command(dock, Command::ListenChoices).unwrap_err();
+    assert_eq!(
+        unasked.to_string(),
+        "module `acme.dock` needs the `intents.resolve` permission in its qordia-module.json"
     );
 }
 

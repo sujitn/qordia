@@ -22,7 +22,7 @@ mod state;
 
 use url::Url;
 
-pub use apps::window_size;
+pub use apps::{for_modules_only, window_size};
 pub use check::{fdc3_name, is_lowercase_name, not_blank, within};
 pub use decode::decode;
 pub use desk_id::is_desk_id;
@@ -34,6 +34,7 @@ pub use model::{
     App, AppSource, Auth, Listing, Manifest, ModuleEntry, ModuleSource, Platform, RemoteState,
     State, Workspace, WorkspaceId, WorkspaceKind,
 };
+pub use modules::FIRST_PARTY;
 pub use qordia_types::manifest_v1::{LocalMode, Permission};
 
 /// Parses and checks a manifest that was loaded from `location`, a `file:` URL or a network

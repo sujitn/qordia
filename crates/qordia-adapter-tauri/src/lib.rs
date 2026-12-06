@@ -17,7 +17,6 @@ mod launcher;
 mod pages;
 mod plugin;
 mod reports;
-mod resolver;
 mod system;
 mod webview;
 
@@ -135,13 +134,7 @@ mod tests {
         assert_eq!(page_of(&label), Some((Kind::Module, instance)));
         assert_eq!(window_pattern(Kind::Module, &key), "module:chart:*");
         assert_eq!(bundle_scheme(Kind::Module, &key), "module-chart");
-        for other in [
-            LAUNCHER,
-            "app:chart",
-            "app:chart:",
-            "main",
-            "resolver-1:x:y",
-        ] {
+        for other in [LAUNCHER, "app:chart", "app:chart:", "main"] {
             assert_eq!(page_of(other), None, "{other}");
         }
     }

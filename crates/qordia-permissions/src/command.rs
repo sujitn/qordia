@@ -16,8 +16,10 @@ pub enum Command {
     Fdc3ChooseIntent,
     /// Close a window: the calling one, as `window.close()` does in a browser, or another.
     CloseWindow,
-    /// Give the user's answer to the choice the resolver window shows.
+    /// Give the user's answer to an intent choice the calling module was asked.
     AnswerChoice,
+    /// Start or stop asking the user the desk's intent choices, as its resolver module.
+    ListenChoices,
     /// Read the calling app's entry in the desk's manifest.
     GetManifest,
     /// Describe the calling window.
@@ -72,7 +74,7 @@ pub enum Command {
 
 impl Command {
     /// Every command.
-    pub const ALL: [Self; 32] = [
+    pub const ALL: [Self; 33] = [
         Self::ListApps,
         Self::LaunchApp,
         Self::Fdc3Connect,
@@ -80,6 +82,7 @@ impl Command {
         Self::Fdc3ChooseIntent,
         Self::CloseWindow,
         Self::AnswerChoice,
+        Self::ListenChoices,
         Self::GetManifest,
         Self::CurrentWindow,
         Self::ListWindows,
@@ -118,6 +121,7 @@ impl Command {
             Self::Fdc3ChooseIntent => "fdc3_choose_intent",
             Self::CloseWindow => "close_window",
             Self::AnswerChoice => "answer_choice",
+            Self::ListenChoices => "listen_choices",
             Self::GetManifest => "get_manifest",
             Self::CurrentWindow => "current_window",
             Self::ListWindows => "list_windows",

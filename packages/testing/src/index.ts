@@ -22,6 +22,7 @@ import {
   type AgentMessage,
   type ChooseIntent,
   QordiaMessaging,
+  askUser,
   createDesktopAgent,
 } from '@qordia/sdk-fdc3';
 
@@ -53,7 +54,8 @@ export interface DeskOptions {
   onLaunch?: (appId: string, app: TestApp) => void | Promise<void>;
   /**
    * Picks the app or instance to handle an intent when the agent leaves the choice to the user,
-   * as the user would in the runtime's resolver window. Without it, the user cancels.
+   * as the user would. Without it, the desk's intent resolver module asks, as in the runtime, and
+   * a desk without one cancels.
    */
   chooseIntent?: ChooseIntent;
   /**
@@ -98,9 +100,6 @@ interface Page {
 
 /** How often the runtime hears that time has passed, in milliseconds. */
 const TICK = 100;
-
-/** Chooses no app, as a user who closes the resolver. */
-const cancel: ChooseIntent = () => Promise.resolve();
 
 /**
  * A desk for the apps of `manifest`, the platform manifest (`qordia.json`). Relative URLs in it
@@ -181,7 +180,7 @@ class WasmDesk implements TestDesk {
     );
     this.#agents.set(instanceId, messaging);
     this.#deliver(joined);
-    const fdc3 = createDesktopAgent(messaging, this.#options.chooseIntent ?? cancel);
+    const fdc3 = createDesktopAgent(messaging, this.#options.chooseIntent ?? askUser(ipc));
     await fdc3.connect();
     return { connection: createConnection(ipc), fdc3 };
   }

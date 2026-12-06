@@ -8,6 +8,8 @@ import {
 } from '@qordia/platform';
 import type { Connection, ModuleInfo } from '@qordia/protocol';
 
+import { type IntentChoices, createIntents } from './intents';
+
 /**
  * What a module's code gets. Every call rejects with a `QordiaError`. One that needs a permission
  * the module lacks rejects with `permission_denied`, naming the permission and the file to add it
@@ -31,6 +33,8 @@ export interface ModuleContext {
   readonly workspaces: Workspaces;
   /** The user's session. Signing out needs `auth.signOut`. */
   readonly auth: Pick<Auth, 'signOut' | 'onSessionChange'>;
+  /** The choices the user makes when more than one app can handle an intent. */
+  readonly intents: IntentChoices;
 }
 
 /** The module's own window. */
@@ -59,5 +63,6 @@ export function createContext(
     events,
     workspaces,
     auth,
+    intents: createIntents(connection),
   };
 }

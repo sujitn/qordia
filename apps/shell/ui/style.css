@@ -40,7 +40,6 @@ button:hover {
   background: color-mix(in srgb, currentColor 8%, transparent);
 }
 
-#status,
-small {
+#status {
   opacity: 0.7;
 }

@@ -138,7 +138,7 @@ defines.
 
 When more than one handler matches, the agent answers with the `appIntent` options, as DACP
 allows. The proxy then calls the `IntentResolver` the preload gives it, which asks the runtime to
-show the built-in resolver window, and raises the intent again at the chosen app. So the agent
+have the user choose, and raises the intent again at the chosen app. So the agent
 keeps no resolver state, and the time a user spends choosing never counts against a message
 timeout.
 
@@ -151,9 +151,9 @@ and every window's worth of options. Each app window waits for at most one choic
 never cancels another's. Its newer choice cancels the older, as do closing the resolver and
 closing or reloading the window that asked, and a cancelled choice gives
 `UserCancelledResolution`. Nothing else ends the wait: a user may take as long as they need. The
-resolver page answers with the index of a choice it shows, through `answer_choice`, the one
-command its window gets; an answer from the window of a choice no longer waiting is dropped.
-The waiting lives in the Tauri adapter until the resolver becomes a module in M6.
+resolver answers with the index of a choice it shows, through `answer_choice`; an answer to a
+choice no longer waiting is dropped. Since M6 the resolver is a module, and the waiting lives in
+the runtime: see ADR 0009.
 
 Where a raised intent goes is decided apart from acting on it, so the rules are tested as a
 property: a raise at no app goes where `findIntent` says it can, and a raise at an app never

@@ -146,6 +146,7 @@ impl Runtime {
             drop(windows);
             // As when its module closes it, so the module goes on.
             self.show_window(instance, false, false)?;
+            self.choices_closed(instance);
             return Ok(true);
         }
         let over = windows.registry.closes(instance);

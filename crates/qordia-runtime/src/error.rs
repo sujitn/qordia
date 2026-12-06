@@ -5,6 +5,7 @@ use core::fmt::Display;
 use qordia_auth::AuthError;
 use qordia_core::{AppId, Classify, CoreError, ErrorCode, Limit};
 use qordia_fdc3::Rejection;
+use qordia_modules::ModuleId;
 use qordia_permissions::{Command, Denied};
 use qordia_types::PlatformError;
 use qordia_windows::{HostError, WindowError};
@@ -44,6 +45,9 @@ pub enum RuntimeError {
     /// Only an app's page may call this.
     #[error("only an app's page can call `{}`", .0.name())]
     NotAnApp(Command),
+    /// A module granted `intents.resolve` that is not the desk's resolver, the first granted it.
+    #[error("module `{0}` asks the user the desk's intent choices")]
+    NotTheResolver(ModuleId),
     /// The arguments of a call do not fit its command.
     #[error("{0}")]
     BadCall(String),
@@ -76,7 +80,7 @@ impl Classify for RuntimeError {
             Self::Host(_) | Self::Starting | Self::NeverOpened => ErrorCode::Unavailable,
             Self::Agent(rejection) => rejection.code(),
             Self::Denied(denied) => denied.code(),
-            Self::NotAnApp(_) => ErrorCode::PermissionDenied,
+            Self::NotAnApp(_) | Self::NotTheResolver(_) => ErrorCode::PermissionDenied,
             Self::BadCall(_) => ErrorCode::InvalidInput,
             Self::OpenTimeout => ErrorCode::Timeout,
         }

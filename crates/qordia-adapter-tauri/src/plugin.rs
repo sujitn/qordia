@@ -1,6 +1,6 @@
-//! The `qordia` Tauri plugin: the IPC commands apps and the built-in pages call, each allowed
-//! per window by the capability `grant` adds, what happens to app windows, and the runtime's
-//! clock tick.
+//! The `qordia` Tauri plugin: the IPC commands app and module pages and the built-in launcher
+//! call, each allowed per window by the capability `grant` adds, what happens to their windows,
+//! and the runtime's clock tick.
 //!
 //! The commands here are async, and so run off the event loop, for the reason `calls` gives.
 
@@ -11,9 +11,7 @@ use qordia_core::InstanceId;
 use qordia_permissions::Command;
 use qordia_runtime::{Runtime as Desk, RuntimeError, TICK, to_platform_error};
 use qordia_types::PlatformError;
-use qordia_types::fdc3::{AppIdentifier, AppIntent};
 use qordia_windows::Kind;
-use serde::Serialize;
 use tauri::ipc::{Channel, Invoke};
 use tauri::plugin::{Builder, TauriPlugin};
 use tauri::webview::PageLoadEvent;
@@ -22,7 +20,6 @@ use tauri::{AppHandle, Manager, RunEvent, Runtime, State, Webview, WindowEvent};
 use crate::host::Hidden;
 use crate::pages::{self, Pages};
 use crate::reports::{self, News, Reports};
-use crate::resolver::{self, Choosing};
 use crate::{calls, desk, instance_of, page_of};
 
 /// The plugin's name. Its commands are `plugin:qordia|<command>`, and its permissions
@@ -35,7 +32,6 @@ pub fn plugin<R: Runtime>() -> TauriPlugin<R> {
     Builder::new(PLUGIN)
         .invoke_handler(invoked)
         .setup(|app, _api| {
-            app.manage(Choosing::default());
             app.manage(Hidden::default());
             calls::start(app)?;
             reports::start(app.clone())?;
@@ -46,7 +42,11 @@ pub fn plugin<R: Runtime>() -> TauriPlugin<R> {
             if let Some(instance) = instance_of(webview.label())
                 && page.event() == PageLoadEvent::Started
             {
+                // Before the next page can call. The runtime's own close path covers closes.
                 pages::gone(webview.app_handle(), &instance);
+                if let Some(desk) = desk(webview.app_handle()) {
+                    desk.page_left(&instance);
+                }
             }
         })
         .on_event(|app, event| {
@@ -59,9 +59,6 @@ pub fn plugin<R: Runtime>() -> TauriPlugin<R> {
 
 fn window_event<R: Runtime>(app: &AppHandle<R>, label: &str, event: &WindowEvent) {
     let Some((kind, instance)) = page_of(label) else {
-        if matches!(event, WindowEvent::Destroyed) {
-            app.state::<Choosing>().end(label, None);
-        }
         return;
     };
     let reports = app.state::<Arc<Reports>>();
@@ -94,22 +91,12 @@ fn tick<R: Runtime>(app: AppHandle<R>) -> std::io::Result<()> {
 
 /// The commands the plugin runs itself. Their calls never reach the runtime, which checks every
 /// other call, so only the ACL guards them.
-const OURS: [Command; 4] = [
-    Command::Fdc3Connect,
-    Command::Fdc3ChooseIntent,
-    Command::AnswerChoice,
-    Command::WatchEvents,
-];
+const OURS: [Command; 2] = [Command::Fdc3Connect, Command::WatchEvents];
 
 /// Runs a command, whose capability already allows it. Most are calls to the runtime. The rest
-/// bring a channel, or concern the resolver's window.
+/// bring a channel.
 fn invoked<R: Runtime>(invoke: Invoke<R>) -> bool {
-    let ours: fn(Invoke<R>) -> bool = tauri::generate_handler![
-        fdc3_connect,
-        fdc3_choose_intent,
-        answer_choice,
-        watch_events
-    ];
+    let ours: fn(Invoke<R>) -> bool = tauri::generate_handler![fdc3_connect, watch_events];
     match Command::named(invoke.message.command()) {
         None => false,
         Some(command) if OURS.contains(&command) => ours(invoke),
@@ -152,57 +139,6 @@ async fn fdc3_connect<R: Runtime>(
     desk.fdc3_connect(&instance, attach)
         .map_err(|error| to_platform_error(&error))?;
     tracing::info!(%instance, "a page joined the desktop agent");
-    Ok(())
-}
-
-/// The user's pick, as FDC3's `IntentResolutionChoice`.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Chosen {
-    intent: String,
-    app_id: AppIdentifier,
-}
-
-/// `fdc3_choose_intent`: asks the user which app should handle the intent the calling app
-/// raised, from `appIntents`, the options the desktop agent gave it. Answers with the pick,
-/// or `null` when the user cancels or none of the options can be shown.
-#[tauri::command]
-async fn fdc3_choose_intent<R: Runtime>(
-    app: AppHandle<R>,
-    webview: Webview<R>,
-    desk: State<'_, Arc<Desk>>,
-    choosing: State<'_, Choosing>,
-    app_intents: Vec<AppIntent>,
-) -> Result<Option<Chosen>, PlatformError> {
-    let instance = instance(&webview, Command::Fdc3ChooseIntent)?;
-    let choices = desk.intent_choices(&app_intents);
-    if choices.is_empty() {
-        return Ok(None);
-    }
-    let mut begun = choosing.begin(instance);
-    if let Some(replaced) = &begun.replaced {
-        resolver::close(&app, replaced);
-    }
-    resolver::show(&app, begun.label, &choices);
-    let picked = begun.answer.recv().await;
-    let chosen = picked.and_then(|index| choices.into_iter().nth(index));
-    Ok(chosen.map(|choice| Chosen {
-        app_id: choice.target(),
-        intent: choice.intent,
-    }))
-}
-
-/// `answer_choice`: the resolver page gives the user's answer, the index of the choice it
-/// shows or `null` to cancel, and closes. An answer from the window of a choice no longer
-/// waiting is dropped.
-#[tauri::command]
-async fn answer_choice<R: Runtime>(
-    webview: Webview<R>,
-    choosing: State<'_, Choosing>,
-    index: Option<usize>,
-) -> Result<(), PlatformError> {
-    choosing.end(webview.label(), index);
-    resolver::close(webview.app_handle(), webview.label());
     Ok(())
 }
 

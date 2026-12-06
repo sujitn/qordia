@@ -16,7 +16,6 @@ use tauri::{Manager, Runtime};
 
 use crate::launcher::LAUNCHER;
 use crate::plugin::PLUGIN;
-use crate::resolver::RESOLVER;
 use crate::{AdapterError, bundle_scheme, window_pattern};
 
 struct Granted(Capability);
@@ -27,8 +26,8 @@ impl RuntimeCapability for Granted {
     }
 }
 
-/// Puts every app's and module's access in force, plus that of the built-in launcher and intent
-/// resolver, each from its own local page.
+/// Puts every app's and module's access in force, plus that of the built-in launcher, each from
+/// its own pages.
 ///
 /// # Errors
 ///
@@ -40,9 +39,6 @@ pub fn grant<R: Runtime, M: Manager<R>>(
 ) -> Result<(), AdapterError> {
     let commands = qordia_permissions::launcher_commands();
     let launcher = capability(LAUNCHER, LAUNCHER.to_owned(), &Origin::Local, &commands);
-    let commands = qordia_permissions::resolver_commands();
-    let windows = format!("{RESOLVER}*");
-    let resolver = capability("resolver", windows, &Origin::Local, &commands);
     let apps = apps.iter().map(|access| (Kind::App, access));
     let modules = modules.iter().map(|access| (Kind::Module, access));
     let pages = apps.chain(modules).map(|(kind, a)| {
@@ -54,7 +50,7 @@ pub fn grant<R: Runtime, M: Manager<R>>(
             &a.commands,
         )
     });
-    for granted in [launcher, resolver].into_iter().chain(pages) {
+    for granted in core::iter::once(launcher).chain(pages) {
         let granted = granted?;
         let key = granted.0.identifier.clone();
         manager

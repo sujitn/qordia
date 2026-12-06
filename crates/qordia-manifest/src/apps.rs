@@ -140,7 +140,8 @@ fn clash(apps: &[App], app: &App, i: usize) -> Option<Issue> {
 
 /// Whether only modules may have `permission`. A manifest that grants it to an app is rejected.
 /// Every permission is named, so a new one must be placed.
-const fn for_modules_only(permission: Permission) -> bool {
+#[must_use]
+pub const fn for_modules_only(permission: Permission) -> bool {
     match permission {
         Permission::IntentsResolve
         | Permission::NotificationsManage

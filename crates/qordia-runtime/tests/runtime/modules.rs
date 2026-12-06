@@ -243,7 +243,7 @@ fn a_module_window_shows_when_asked_hides_while_locked_and_closes_after_sign_out
 }
 
 #[test]
-fn modules_load_from_a_folder_a_package_and_a_url_and_the_rest_are_left_out() {
+fn modules_load_from_a_folder_a_package_the_runtime_and_a_url_and_the_rest_are_left_out() {
     let root = tempfile::tempdir().unwrap();
     let write = |at: &str, id: &str, engine: &str| {
         let folder = root.path().join(at);
@@ -254,9 +254,13 @@ fn modules_load_from_a_folder_a_package_and_a_url_and_the_rest_are_left_out() {
     };
     write("desk/modules/audit", "acme.audit", "^0.4.0");
     write("node_modules/@acme/dock", "acme.dock", "*");
+    // A package installed beside the desk comes before the runtime's own.
+    write("runtime/@acme/dock", "acme.old-dock", "*");
+    write("runtime/@acme/clock", "acme.clock", "*");
     write("desk/modules/next", "acme.next", "^0.5.0");
     let desk = json!({"platform": {"id": "d", "name": "D"}, "apps": [], "modules": [
-        {"source": "./modules/audit"}, {"source": "@acme/dock"}, {"source": "@acme/missing"},
+        {"source": "./modules/audit"}, {"source": "@acme/dock"}, {"source": "@acme/clock"},
+        {"source": "@acme/missing"},
         {"source": "https://modules.acme.example/tools/", "permissions": []}, {"source": "./modules/next"}]});
     let location = Url::from_file_path(root.path().join("desk/qordia.json")).unwrap();
     let manifest = qordia_manifest::parse(desk.to_string().as_bytes(), &location).unwrap();
@@ -267,11 +271,17 @@ fn modules_load_from_a_folder_a_package_and_a_url_and_the_rest_are_left_out() {
         body: tools.to_string().into_bytes(),
     }));
 
-    let (registry, left_out) = now(load_modules(&manifest, &Version::new(0, 4, 1), &served));
+    let own = root.path().join("runtime");
+    let (registry, left_out) = now(load_modules(
+        &manifest,
+        &Version::new(0, 4, 1),
+        &served,
+        Some(&own),
+    ));
     let ids = registry.modules().iter().map(|l| l.module.id.to_string());
     assert_eq!(
         ids.collect::<Vec<_>>(),
-        ["acme.audit", "acme.dock", "acme.tools"]
+        ["acme.audit", "acme.dock", "acme.clock", "acme.tools"]
     );
     assert_eq!(left_out.len(), 2, "{left_out:?}");
     assert!(left_out[0].contains("`@acme/missing` is not in a node_modules folder"));

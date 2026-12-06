@@ -8,8 +8,12 @@ import { build, drive, forget } from '../runtime/launch.mjs';
 import { DIR, buildSuite, serveSuite, writeDesk } from './suite.mjs';
 
 const CONFORMANCE_APP = '/apps/app/index.html';
+/** The page of the intent resolver module, which the desk gets without a `modules` list. */
+const RESOLVER = 'module-qordia-intent-resolver';
+/** The choices the resolver shows. It clears them once the user answers. */
+const CHOICES = '.q-pick-list button';
 const LOG = `${DIR}/runtime.log`;
-/** The manual tests a user answers in the resolver; the harness picks the first app offered. */
+/** The manual tests a user answers in the resolver; the harness picks the first choice offered. */
 const RESOLVER_TESTS = [
   'fdc3.ResolveAmbiguousIntentTarget',
   'fdc3.ResolveAmbiguousContextTarget',
@@ -62,15 +66,13 @@ async function runAll(port) {
   const app = await page(port, CONFORMANCE_APP, 60_000);
   await until(app, LOADED, 30_000);
   const results = await runPack(app, '#testSuite', '#runButton', 'All', PACK_TIMEOUT);
-  /** @type {Set<string>} */
-  const answered = new Set();
   for (const test of RESOLVER_TESTS) {
     // The conformance app runs a pack only once per load.
     await evaluate(app, 'window.__stale = true; location.reload()');
     await until(app, LOADED, 30_000);
     const [ran] = await Promise.all([
       runPack(app, '#manualTests', '#manualTestsRunButton', test, TEST_TIMEOUT),
-      pickFirst(port, answered),
+      pickFirst(port),
     ]);
     results.push(...ran);
   }
@@ -105,16 +107,13 @@ async function runPack(app, select, button, option, timeout) {
 }
 
 /**
- * Picks the first app offered in the next resolver window, as a user would.
+ * Picks the first choice the resolver module offers next, as a user would.
  * @param {number} port
- * @param {Set<string>} answered the resolver pages already answered
  */
-async function pickFirst(port, answered) {
-  const resolver = await page(port, 'resolver', 30_000, answered);
-  answered.add(resolver.id);
-  await until(resolver, "document.querySelectorAll('button').length > 1", 10_000);
-  // Click after answering, since the window closes on the click.
-  await evaluate(resolver, "setTimeout(() => document.querySelector('button').click())");
+async function pickFirst(port) {
+  const resolver = await page(port, RESOLVER, 30_000);
+  await until(resolver, `document.querySelectorAll('${CHOICES}').length > 1`, 30_000);
+  await evaluate(resolver, `document.querySelector('${CHOICES}').click()`);
 }
 
 /**

@@ -4,5 +4,5 @@
  * @packageDocumentation
  */
 export { createDesktopAgent } from './api/v3';
-export type { ChooseIntent } from './core/install';
+export { type ChooseIntent, askUser } from './core/install';
 export { type AgentMessage, QordiaMessaging, type Send } from './core/messaging';

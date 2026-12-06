@@ -1,3 +1,4 @@
 # @qordia/intent-resolver
 
-First-party intent resolver module. Stub until M6 (a built-in resolver arrives in M2).
+Qordia's intent resolver, a module: when more than one app or window can handle an intent, it asks
+the user which. A desk without a `modules` list gets it. See [docs/modules.md](../../docs/modules.md).

@@ -3,9 +3,10 @@
 //! schemas in `schemas/ipc/fdc3/` become one Rust module (see `dacp`); TypeScript gets the same
 //! types from `@finos/fdc3-schema`. `@qordia/protocol` also gets the Storage Protocol's limits and
 //! standalone checks for its documents. It also bundles the `window.fdc3` preload from
-//! `@qordia/sdk-fdc3` into the Tauri adapter, so building the runtime needs no Node. The output is
-//! committed; `cargo xtask check codegen` fails when it no longer matches its sources, or when the
-//! FDC3 copies differ from the published ones.
+//! `@qordia/sdk-fdc3` into the Tauri adapter, and each first-party module in `modules/` into its
+//! `dist/`, so building the runtime needs no Node. The output is committed; `cargo xtask check
+//! codegen` fails when it no longer matches its sources, or when the FDC3 copies differ from the
+//! published ones.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -22,7 +23,7 @@ const RUST_DIR: &str = "crates/qordia-types/src/generated";
 const TS_DIR: &str = "packages/protocol/src/generated";
 const PRELOAD_DIR: &str = "crates/qordia-adapter-tauri/src/generated";
 const POSTGRES_DIR: &str = "packages/storage-postgres/src/generated";
-/// Each directory that holds only generated output.
+/// Each directory that holds only generated output, but for the first-party modules'.
 const OUTPUT_DIRS: [&str; 4] = [RUST_DIR, TS_DIR, PRELOAD_DIR, POSTGRES_DIR];
 /// The SQL of the Rust Postgres adapter, which `@qordia/storage-postgres` runs too.
 const POSTGRES_SQL: &str = "crates/qordia-adapter-postgres/src/sql";
@@ -39,11 +40,12 @@ struct Output {
 
 /// `cargo xtask codegen`: regenerates every output and deletes orphaned ones.
 pub(crate) fn write(root: &Path) -> Result {
-    let outputs = render(root, &repo::files(root)?)?;
+    let files = repo::files(root)?;
+    let outputs = render(root, &files)?;
     let expected: BTreeSet<&str> = outputs.iter().map(|o| o.path.as_str()).collect();
-    for dir in OUTPUT_DIRS {
-        fs::create_dir_all(root.join(dir)).context(format!("cannot create {dir}"))?;
-        for orphan in existing(root, dir)?
+    for dir in output_dirs(&files) {
+        fs::create_dir_all(root.join(&dir)).context(format!("cannot create {dir}"))?;
+        for orphan in existing(root, &dir)?
             .iter()
             .filter(|f| !expected.contains(f.as_str()))
         {
@@ -72,8 +74,8 @@ pub(crate) fn check(root: &Path) -> Result {
         }
     }
     let expected: BTreeSet<&str> = outputs.iter().map(|o| o.path.as_str()).collect();
-    for dir in OUTPUT_DIRS {
-        for file in existing(root, dir)?
+    for dir in output_dirs(&files) {
+        for file in existing(root, &dir)?
             .iter()
             .filter(|f| !expected.contains(f.as_str()))
         {
@@ -163,9 +165,34 @@ fn render(root: &Path, files: &[String]) -> Result<Vec<Output>> {
     });
     outputs.push(Output {
         path: format!("{PRELOAD_DIR}/preload.js"),
-        text: node(root, &["tools/build-preload.mjs"])?,
+        text: node(root, &["tools/bundle.mjs", "preload"])?,
     });
+    for name in first_party(files) {
+        outputs.push(Output {
+            path: format!("modules/{name}/dist/index.js"),
+            text: node(root, &["tools/bundle.mjs", "module", name])?,
+        });
+    }
     Ok(outputs)
+}
+
+/// The names of the first-party modules: each folder in `modules/` with a `qordia-module.json`.
+fn first_party(files: &[String]) -> impl Iterator<Item = &str> {
+    files.iter().filter_map(|file| {
+        let name = file.strip_prefix("modules/")?;
+        name.strip_suffix("/qordia-module.json")
+            .filter(|name| !name.contains('/'))
+    })
+}
+
+/// Each directory that holds only generated output, with each first-party module's `dist/`.
+fn output_dirs(files: &[String]) -> Vec<String> {
+    let modules = first_party(files).map(|name| format!("modules/{name}/dist"));
+    OUTPUT_DIRS
+        .map(str::to_owned)
+        .into_iter()
+        .chain(modules)
+        .collect()
 }
 
 /// The Rust and TypeScript types of one schema, generated as the module `module`.
@@ -317,6 +344,20 @@ let x = \"y (e.g. z etc.)\";
 let x = \"y (e.g. z etc.)\";
 ";
         assert_eq!(without_examples(rust), expected);
+    }
+
+    #[test]
+    fn each_module_folder_with_a_manifest_is_bundled_into_its_dist() {
+        let files = [
+            "modules/dock/qordia-module.json",
+            "modules/dock/src/index.ts",
+            "modules/stub/package.json",
+            "modules/dock/examples/x/qordia-module.json",
+            "examples/modules/audit-log/qordia-module.json",
+        ]
+        .map(str::to_owned);
+        assert_eq!(first_party(&files).collect::<Vec<_>>(), ["dock"]);
+        assert_eq!(output_dirs(&files).last().unwrap(), "modules/dock/dist");
     }
 
     #[test]

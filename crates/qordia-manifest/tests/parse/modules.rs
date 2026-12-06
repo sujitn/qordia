@@ -2,17 +2,20 @@
 
 use std::collections::BTreeSet;
 
-use qordia_manifest::{ModuleSource, parse};
+use qordia_manifest::{FIRST_PARTY, ModuleSource, parse};
 use url::Url;
 
 use crate::support::{BLOTTER, issues, local, manifest};
 
 #[test]
-fn a_missing_module_list_differs_from_an_empty_one() {
+fn a_desk_without_a_module_list_gets_qordias_own_and_an_empty_one_none() {
     let none = parse(manifest("", "", "").as_bytes(), &local()).unwrap();
-    assert_eq!(none.modules(), None);
+    let sources = none.modules().iter().map(|m| m.source.clone());
+    let own = FIRST_PARTY.map(|name| ModuleSource::Package(name.to_owned()));
+    assert_eq!(sources.collect::<Vec<_>>(), own);
+    assert!(none.modules().iter().all(|m| m.permissions.is_none()));
     let empty = parse(manifest("", "", r#", "modules": []"#).as_bytes(), &local()).unwrap();
-    assert_eq!(empty.modules(), Some(&[][..]));
+    assert_eq!(empty.modules(), &[]);
 }
 
 #[test]
@@ -24,7 +27,7 @@ fn modules_keep_their_ceiling_settings_and_keys() {
         {"source": "http://localhost:5173/"}
     ]"#;
     let parsed = parse(manifest("", "", top).as_bytes(), &local()).unwrap();
-    let modules = parsed.modules().unwrap();
+    let modules = parsed.modules();
     assert_eq!(
         modules[0].source,
         ModuleSource::Package("@qordia/launcher".to_owned())

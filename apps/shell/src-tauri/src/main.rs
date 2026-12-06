@@ -8,7 +8,7 @@
 mod logs;
 
 use std::error::Error;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::mpsc::sync_channel;
@@ -80,10 +80,11 @@ fn start(args: &[String]) -> Result<(), String> {
     let mut context = desk_context(manifest.desk_id());
     context.config_mut().product_name = Some(manifest.platform().name.clone());
     let version = context.package_info().version.clone();
+    let own = own_modules(&context);
     // At once, so a slow server holds the desk up for one fetch timeout at most.
     let (icon, modules) = tauri::async_runtime::block_on(futures_util::future::join(
         desk_icon(&manifest, &fetch),
-        desk_modules(&manifest, &version, &fetch),
+        desk_modules(&manifest, &version, &fetch, own.as_deref()),
     ));
     if let Some(icon) = &icon {
         context.set_default_window_icon(Some(icon.clone()));
@@ -110,10 +111,28 @@ fn start(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// The modules of the desk that the runtime at `version` can load. The desk starts without the
-/// rest.
-async fn desk_modules(manifest: &Manifest, version: &Version, fetch: &HttpFetch) -> Registry {
-    let (modules, left_out) = load_modules(manifest, version, fetch).await;
+/// The folder of the modules that come with the runtime, among its bundled resources, if it can
+/// be found.
+fn own_modules<R: tauri::Runtime>(context: &tauri::Context<R>) -> Option<PathBuf> {
+    let env = tauri::Env::default();
+    match tauri::utils::platform::resource_dir(context.package_info(), &env) {
+        Ok(resources) => Some(resources.join("modules")),
+        Err(error) => {
+            tracing::warn!(%error, "cannot find the runtime's own modules");
+            None
+        }
+    }
+}
+
+/// The modules of the desk that the runtime at `version` can load, `own` holding its own. The
+/// desk starts without the rest.
+async fn desk_modules(
+    manifest: &Manifest,
+    version: &Version,
+    fetch: &HttpFetch,
+    own: Option<&Path>,
+) -> Registry {
+    let (modules, left_out) = load_modules(manifest, version, fetch, own).await;
     for reason in &left_out {
         tracing::warn!(%reason, "a module is left out");
     }
@@ -241,3 +260,5 @@ fn register_link_scheme(app: &App) {
 
 #[cfg(test)]
 mod acl_tests;
+#[cfg(test)]
+mod first_party_tests;
