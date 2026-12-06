@@ -13,9 +13,9 @@ pub struct Position {
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Size {
-    ///From 150 to 16384.
+    ///From 150 to 16384, or from 32 for a module's window.
     pub height: i64,
-    ///From 200 to 16384.
+    ///From 200 to 16384, or from 32 for a module's window.
     pub width: i64,
 }
 ///Something that happened to an app window, with the window as it is now (or was, once closed).

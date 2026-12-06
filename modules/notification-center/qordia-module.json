@@ -9,7 +9,7 @@
   "permissions": ["notifications.manage"],
   "window": {
     "width": 360,
-    "height": 150,
+    "height": 100,
     "frame": false,
     "resizable": false,
     "alwaysOnTop": true,

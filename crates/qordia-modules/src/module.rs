@@ -6,7 +6,7 @@ use qordia_manifest::{
     Base, Issue, Issues, ManifestError, Permission, decode, not_blank, window_size,
 };
 use qordia_types::module_manifest_v1::{self as record, ModuleManifest};
-use qordia_windows::{Size, Style};
+use qordia_windows::{Kind, Size, Style};
 use semver::{Version, VersionReq};
 use url::Url;
 
@@ -107,7 +107,8 @@ pub fn parse(bytes: &[u8], location: &Url) -> Result<Module, ManifestError> {
 }
 
 fn window(record: &record::ModuleWindow, issues: &mut Issues) -> Option<Window> {
-    let size = issues.keep(window_size(record.width, record.height, "window"))?;
+    let size = window_size(Kind::Module, record.width, record.height, "window");
+    let size = issues.keep(size)?;
     Some(Window {
         size,
         resizable: record.resizable.unwrap_or(true),

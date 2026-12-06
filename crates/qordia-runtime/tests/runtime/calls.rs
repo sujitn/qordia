@@ -223,7 +223,8 @@ fn calls_that_make_no_sense_say_why() {
     let desk = desk();
     let chart = desk.open("chart");
     let id = chart.to_string();
-    let tiny = json!({ "instanceId": id, "size": { "width": 1, "height": 1 } });
+    // A bar, which a module's window may be and an app's may not.
+    let tiny = json!({ "instanceId": id, "size": { "width": 1280, "height": 40 } });
     let far = json!({ "instanceId": id, "position": { "x": 1i64 << 40, "y": 0 } });
     let stranger = json!({ "instanceId": "stranger" });
     let cases = [
@@ -239,7 +240,11 @@ fn calls_that_make_no_sense_say_why() {
             "missing field `position`",
         ),
         (Command::MoveWindow, far, "is too far from the desktop"),
-        (Command::ResizeWindow, tiny, "window size 1x1 is outside"),
+        (
+            Command::ResizeWindow,
+            tiny,
+            "window size 1280x40 is outside 200x150",
+        ),
         (
             Command::FocusWindow,
             json!({ "instanceId": 5 }),

@@ -21,13 +21,10 @@ const SHOWN = 3;
 const SHOWN_FOR = 8000;
 /** The gap between the notifications and the edges of the monitor's work area. */
 const MARGIN = 12;
-/** The least height of a window the runtime makes, which a single short notification fills. */
-const LEAST_HEIGHT = 150;
+/** The smallest window a module may ask for. */
+const LEAST = 32;
 
-const CSS = `
-main { display: flex; flex-direction: column; gap: 8px; min-height: ${String(LEAST_HEIGHT)}px; }
-.q-toast { flex: 1 0 auto; }
-`;
+const CSS = 'main { display: flex; flex-direction: column; gap: 8px; }';
 
 /** Gives the page the center's look, on top of the kit's. */
 function adoptLook(): void {
@@ -58,8 +55,8 @@ async function place(window: ThisWindow, content: HTMLElement): Promise<void> {
   }
   const { x, y, width: across, height: down } = primary.work;
   const { width } = manifest.window;
-  const wanted = Math.max(LEAST_HEIGHT, Math.ceil(content.getBoundingClientRect().height));
-  const height = Math.min(wanted, down - 2 * MARGIN);
+  const wanted = Math.ceil(content.getBoundingClientRect().height);
+  const height = Math.max(LEAST, Math.min(wanted, down - 2 * MARGIN));
   const position = { x: x + across - width - MARGIN, y: y + down - height - MARGIN };
   await window.setBounds({ position, size: { width, height } });
 }

@@ -247,7 +247,7 @@ fn build<R: Runtime>(
     let label = window_label(spec.kind, &spec.key, &spec.instance);
     let (kind, home) = (spec.kind, origin(spec));
     let axes = |size: Size| (f64::from(size.width()), f64::from(size.height()));
-    let ((width, height), (min_width, min_height)) = (axes(spec.size), axes(Size::MIN));
+    let ((width, height), (min_width, min_height)) = (axes(spec.size), axes(Size::min(spec.kind)));
     let mut builder = WebviewWindowBuilder::new(app, label, url)
         .initialization_script(preload(spec))
         .title(&spec.title)

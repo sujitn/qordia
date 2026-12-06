@@ -57,11 +57,11 @@
       "additionalProperties": false,
       "properties": {
         "width": {
-          "description": "Initial width in logical pixels.",
+          "description": "Initial width in logical pixels, from 32 to 16384.",
           "type": "integer"
         },
         "height": {
-          "description": "Initial height in logical pixels.",
+          "description": "Initial height in logical pixels, from 32 to 16384.",
           "type": "integer"
         },
         "resizable": {

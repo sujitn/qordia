@@ -7,7 +7,7 @@ use qordia_permissions::{Command, Principal, check_command, check_window, listed
 use qordia_types::fdc3::AppIntent;
 use qordia_types::windows_v1 as wire;
 use qordia_types::{ModuleInfo, NotificationRequest};
-use qordia_windows::{Position, Size, Spot, WindowError};
+use qordia_windows::{Kind, Position, Size, Spot, WindowError};
 use qordia_workspace::Key;
 use serde::Deserialize;
 use serde_json::{Map, Value};
@@ -273,8 +273,13 @@ impl Runtime {
                 )?;
             }
             Command::ResizeWindow => {
-                let size = need(args.size, "size")?.try_into()?;
-                host.resize(&self.target(me, who, args.instance_id)?, size)?;
+                let target = self.target(me, who, args.instance_id)?;
+                let kind = match self.module_of(&target) {
+                    Some(_) => Kind::Module,
+                    None => Kind::App,
+                };
+                let size = need(args.size, "size")?;
+                host.resize(&target, Size::of(kind, size.width, size.height)?)?;
             }
             other => {
                 return match who {

@@ -177,7 +177,7 @@ pub struct ModuleWindow {
     ///Whether the window has the system's title bar and border. Defaults to true.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub frame: ::std::option::Option<bool>,
-    ///Initial height in logical pixels.
+    ///Initial height in logical pixels, from 32 to 16384.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub height: ::std::option::Option<i64>,
     ///Whether the user can resize the window. Defaults to true.
@@ -186,7 +186,7 @@ pub struct ModuleWindow {
     ///Whether the window shows in the taskbar. Defaults to true.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub taskbar: ::std::option::Option<bool>,
-    ///Initial width in logical pixels.
+    ///Initial width in logical pixels, from 32 to 16384.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub width: ::std::option::Option<i64>,
 }

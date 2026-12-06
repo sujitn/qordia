@@ -40,16 +40,18 @@ pub enum WindowError {
     /// The host reported that an open window opened again or failed to open.
     #[error("instance {0} is already open")]
     IllegalTransition(InstanceId),
-    /// A window size outside [`Size::MIN`] and [`Size::MAX`].
+    /// A window size outside [`Size::min`] of its window's kind and [`Size::MAX`].
     #[error(
         "window size {width}x{height} is outside {}x{} to {}x{}",
-        Size::MIN.width(), Size::MIN.height(), Size::MAX.width(), Size::MAX.height()
+        .min.width(), .min.height(), Size::MAX.width(), Size::MAX.height()
     )]
     SizeOutOfRange {
         /// The requested width.
         width: i64,
         /// The requested height.
         height: i64,
+        /// The smallest size for the window's kind.
+        min: Size,
     },
     /// A window position no desktop has.
     #[error("window position {x},{y} is too far from the desktop")]

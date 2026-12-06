@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use qordia_core::{AppId, AppKey, Limit, Scope};
 use qordia_types::manifest_v1::{self as record, Permission};
-use qordia_windows::Size;
+use qordia_windows::{Kind, Size};
 
 use crate::check::{SPLIT, not_blank, within};
 use crate::error::{Issue, Issues};
@@ -74,7 +74,8 @@ fn app(
     );
     let source = issues.keep(base.resolve(&record.details.url, &at("details.url")));
     let window = record.window.clone().unwrap_or_default();
-    let size = issues.keep(window_size(window.width, window.height, &at("window")));
+    let size = window_size(Kind::App, window.width, window.height, &at("window"));
+    let size = issues.keep(size);
     let listing = listing::check(record, &at, base, issues);
     let handled = record.interop.as_ref().and_then(|i| i.intents.as_ref());
     let path = at("interop.intents.listensFor");
@@ -105,16 +106,21 @@ fn app(
     })
 }
 
-/// A window's initial size, from the `width` and `height` of the object at `path`, each
-/// [`Size::DEFAULT`]'s when not given.
+/// The initial size of a window of `kind`, from the `width` and `height` of the object at `path`,
+/// each [`Size::DEFAULT`]'s when not given.
 ///
 /// # Errors
 ///
 /// An [`Issue`] at `path` when the size is out of range.
-pub fn window_size(width: Option<i64>, height: Option<i64>, path: &str) -> Result<Size, Issue> {
+pub fn window_size(
+    kind: Kind,
+    width: Option<i64>,
+    height: Option<i64>,
+    path: &str,
+) -> Result<Size, Issue> {
     let width = width.unwrap_or(i64::from(Size::DEFAULT.width()));
     let height = height.unwrap_or(i64::from(Size::DEFAULT.height()));
-    Size::new(width, height).map_err(|error| {
+    Size::of(kind, width, height).map_err(|error| {
         Issue::new(
             path,
             error.to_string(),

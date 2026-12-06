@@ -181,11 +181,12 @@ fn a_module_places_its_own_window_on_the_monitors_there_are() {
 
     let to = json!({ "position": { "x": 770, "y": 370 } });
     desk.call_as(&module, Command::MoveWindow, &to).ok();
-    let size = json!({ "size": { "width": 380, "height": 340 } });
-    desk.call_as(&module, Command::ResizeWindow, &size).ok();
+    // As small as a bar, which no app's window may be.
+    let bar = json!({ "size": { "width": 1280, "height": 40 } });
+    desk.call_as(&module, Command::ResizeWindow, &bar).ok();
     let placed = [
         Request::Move(audit.clone(), Spot::Position(Position { x: 770, y: 370 })),
-        Request::Resize(audit, Size::new(380, 340).unwrap()),
+        Request::Resize(audit, Size::of(Kind::Module, 1280, 40).unwrap()),
     ];
     assert_eq!(desk.host.take(), placed);
 }

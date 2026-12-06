@@ -64,7 +64,9 @@ user closing it, hide it. The window stays on the module's own page.
 what the taskbar leaves, with its `dpi`. They are in logical pixels at the scale of the module's
 window, which is how `window.setBounds({ position, size })` reads a position, so ask again once the
 window has moved to a monitor that scales differently. `setBounds` moves the window's top left
-corner, resizes its content, or both, rounding to whole pixels. This puts the window in the middle of the primary monitor:
+corner, resizes its content, or both, rounding to whole pixels. A module's window without a frame
+may be as small as 32 by 32, so a bar or a one-line toast fits; an app's window is at least 200 by
+150. This puts the window in the middle of the primary monitor:
 
 ```ts
 const [primary] = await window.monitors();

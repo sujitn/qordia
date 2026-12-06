@@ -8,11 +8,11 @@ use std::thread;
 use std::time::Duration;
 
 use qordia_core::{InstanceId, lock};
-use qordia_windows::{Corner, HostError, HostEvent, Size, WindowState};
+use qordia_windows::{Corner, HostError, HostEvent, Kind, Size, WindowState};
 use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
 
 use crate::host::dpi;
-use crate::{desk, pages, window_of};
+use crate::{desk, page_of, pages, window_of};
 
 /// How long news gathers before it is reported: a frame at 60 Hz.
 const FRAME: Duration = Duration::from_millis(16);
@@ -177,7 +177,8 @@ fn place<R: Runtime>(window: &WebviewWindow<R>) -> Option<(Corner, Size)> {
         y: corner.y,
         dpi: dpi(scale),
     };
-    Some((corner, Size::nearest(size.width, size.height)))
+    let kind = page_of(window.label()).map_or(Kind::App, |(kind, _)| kind);
+    Some((corner, Size::nearest(kind, size.width, size.height)))
 }
 
 #[cfg(test)]

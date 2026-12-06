@@ -6,7 +6,7 @@ use qordia_types::monitor_v1 as wire;
 use qordia_types::workspace_v1::{Bounds, SavedMonitor};
 
 use crate::geometry::{Corner, Size, logical, physical};
-use crate::host::WindowState;
+use crate::host::{Kind, WindowState};
 
 /// The height of a title bar, in logical pixels.
 const TITLE: u32 = 30;
@@ -72,7 +72,7 @@ impl Monitor {
         let height = size
             .height()
             .min(room(self.work.height).saturating_sub(TITLE));
-        let size = Size::nearest(width, height);
+        let size = Size::nearest(Kind::App, width, height);
         let window = Area::of(
             Corner {
                 dpi: self.dpi,
@@ -161,7 +161,7 @@ pub fn restore(
         dpi: monitor.dpi,
     };
     let axis = |length: i64| u32::try_from(length.max(0)).unwrap_or(u32::MAX);
-    let size = Size::nearest(axis(bounds.width), axis(bounds.height));
+    let size = Size::nearest(Kind::App, axis(bounds.width), axis(bounds.height));
     let unchanged = same.is_some_and(|monitor| i64::from(monitor.dpi) == saved.dpi);
     if unchanged && in_reach(corner, size, monitors) {
         return Some((corner, size));
@@ -234,7 +234,7 @@ mod tests {
     fn window(x: i32, y: i32, dpi: u32, width: u32, height: u32) -> WindowState {
         WindowState {
             corner: Corner { x, y, dpi },
-            size: Size::nearest(width, height),
+            size: Size::nearest(Kind::App, width, height),
             focused: false,
         }
     }

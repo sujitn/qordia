@@ -84,11 +84,11 @@
       "required": ["width", "height"],
       "properties": {
         "width": {
-          "description": "From 200 to 16384.",
+          "description": "From 200 to 16384, or from 32 for a module's window.",
           "type": "integer"
         },
         "height": {
-          "description": "From 150 to 16384.",
+          "description": "From 150 to 16384, or from 32 for a module's window.",
           "type": "integer"
         }
       }

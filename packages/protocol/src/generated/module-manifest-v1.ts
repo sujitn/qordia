@@ -63,11 +63,11 @@ export interface ModuleManifest {
  */
 export interface ModuleWindow {
   /**
-   * Initial width in logical pixels.
+   * Initial width in logical pixels, from 32 to 16384.
    */
   width?: number;
   /**
-   * Initial height in logical pixels.
+   * Initial height in logical pixels, from 32 to 16384.
    */
   height?: number;
   /**

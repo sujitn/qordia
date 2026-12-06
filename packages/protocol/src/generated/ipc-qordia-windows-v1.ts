@@ -71,11 +71,11 @@ export interface Position {
  */
 export interface Size {
   /**
-   * From 200 to 16384.
+   * From 200 to 16384, or from 32 for a module's window.
    */
   width: number;
   /**
-   * From 150 to 16384.
+   * From 150 to 16384, or from 32 for a module's window.
    */
   height: number;
 }
