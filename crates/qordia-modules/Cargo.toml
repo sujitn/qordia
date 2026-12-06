@@ -1,12 +1,24 @@
 [package]
 name = "qordia-modules"
-description = "Module registry, contribution resolution and the interceptor chain."
+description = "Modules: their manifests (qordia-module.json), the desk's registry of what they contribute, and the interceptor chain."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
+
+[dependencies]
+qordia-core = { workspace = true }
+qordia-manifest = { workspace = true }
+qordia-types = { workspace = true }
+qordia-windows = { workspace = true }
+semver = { workspace = true }
+serde_json = { workspace = true }
+url = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
 
 [lints]
 workspace = true

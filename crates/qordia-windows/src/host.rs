@@ -165,6 +165,26 @@ pub struct WindowSpec {
     pub resizable: bool,
 }
 
+/// How a window looks, beyond its size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Style {
+    /// Whether it has the system's title bar and border.
+    pub frame: bool,
+    /// Whether it stays above other windows.
+    pub always_on_top: bool,
+    /// Whether it shows in the taskbar.
+    pub taskbar: bool,
+}
+
+impl Style {
+    /// An ordinary window: framed, in the taskbar, not kept on top.
+    pub const NORMAL: Self = Self {
+        frame: true,
+        always_on_top: false,
+        taskbar: true,
+    };
+}
+
 /// What an app window shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Content {

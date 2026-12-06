@@ -3877,6 +3877,7 @@ dependencies = [
  "qordia-types",
  "qordia-windows",
  "qordia-workspace",
+ "serde",
  "serde_json",
  "serde_path_to_error",
  "thiserror 2.0.21",
@@ -3886,6 +3887,16 @@ dependencies = [
 [[package]]
 name = "qordia-modules"
 version = "0.0.0"
+dependencies = [
+ "proptest",
+ "qordia-core",
+ "qordia-manifest",
+ "qordia-types",
+ "qordia-windows",
+ "semver",
+ "serde_json",
+ "url",
+]
 
 [[package]]
 name = "qordia-permissions"

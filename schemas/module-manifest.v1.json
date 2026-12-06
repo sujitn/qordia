@@ -1,0 +1,285 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://qordia.dev/schemas/module-manifest.v1.json",
+  "title": "ModuleManifest",
+  "description": "A Qordia module (`qordia-module.json`, at the root of its package or folder): what it is, the prebuilt script that runs it, what it may do, and what it adds to the desk. Relative paths in it resolve against its own location.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "version", "engine", "title", "main"],
+  "properties": {
+    "$schema": {
+      "description": "This schema's URL, for editor completion and validation.",
+      "type": "string"
+    },
+    "id": {
+      "description": "The module's id, such as `acme.audit-log`: lowercase letters and digits, with `.` and `-` inside, at most 56 characters. No two modules of a desk, and no module and app, share one. Its contributions' ids start with it and a `.`.",
+      "type": "string"
+    },
+    "version": {
+      "description": "The module's version, in semantic versioning, such as `1.2.0`.",
+      "type": "string"
+    },
+    "engine": {
+      "description": "The versions of the Qordia runtime the module works with, as a semantic versioning range such as `^0.4.0`.",
+      "type": "string"
+    },
+    "title": {
+      "description": "The module's name for people.",
+      "type": "string"
+    },
+    "description": {
+      "description": "What the module does, for people.",
+      "type": "string"
+    },
+    "main": {
+      "description": "The module's prebuilt ES module script, relative to this file, such as `dist/index.js`. Its default export is the module's definition, from `defineModule()`.",
+      "type": "string"
+    },
+    "permissions": {
+      "description": "Platform features the module may use. It gets nothing that is not listed here, and on a desk that lists permissions for it, nothing that is not listed there too.",
+      "type": "array",
+      "items": {
+        "$ref": "platform-manifest.v1.json#/definitions/Permission"
+      }
+    },
+    "window": {
+      "$ref": "#/definitions/ModuleWindow"
+    },
+    "contributes": {
+      "$ref": "#/definitions/Contributions"
+    }
+  },
+  "definitions": {
+    "ModuleWindow": {
+      "title": "ModuleWindow",
+      "description": "The module's window, which it shows and hides itself. It starts hidden. Without this, the module runs in a window that is never shown.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "width": {
+          "description": "Initial width in logical pixels.",
+          "type": "integer"
+        },
+        "height": {
+          "description": "Initial height in logical pixels.",
+          "type": "integer"
+        },
+        "resizable": {
+          "description": "Whether the user can resize the window. Defaults to true.",
+          "type": "boolean"
+        },
+        "frame": {
+          "description": "Whether the window has the system's title bar and border. Defaults to true.",
+          "type": "boolean"
+        },
+        "alwaysOnTop": {
+          "description": "Whether the window stays above other windows. Defaults to false.",
+          "type": "boolean"
+        },
+        "taskbar": {
+          "description": "Whether the window shows in the taskbar. Defaults to true.",
+          "type": "boolean"
+        }
+      }
+    },
+    "Contributions": {
+      "title": "Contributions",
+      "description": "What the module adds to the desk. Every id starts with the module's id and a `.`.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "commands": {
+          "description": "Actions people run by a key, the tray, a dock item or the launcher. The module handles them with `ctx.commands.handle()`.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/CommandContribution"
+          }
+        },
+        "dockItems": {
+          "description": "Buttons a dock shows, each running a command.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DockItem"
+          }
+        },
+        "settings": {
+          "description": "The module's settings, by name. The desk's manifest and its users may set them.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/Setting"
+          }
+        },
+        "intents": {
+          "description": "FDC3 intents the module handles, by name, as an app's `interop.intents.listensFor`. Other apps find the module's window as a running app that handles them.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "platform-manifest.v1.json#/definitions/IntentHandler"
+          }
+        },
+        "notificationActions": {
+          "description": "Buttons a notification center adds to notifications about a context of one of the types listed. Each raises an intent with the notification's context.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/NotificationAction"
+          }
+        },
+        "interceptors": {
+          "description": "Points where the module sees what apps send before it is delivered, and may stop it. They run only with the `broadcasts.intercept` permission. The module handles them with `ctx.interceptors.handle()`.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Interceptor"
+          }
+        }
+      }
+    },
+    "CommandContribution": {
+      "title": "CommandContribution",
+      "description": "An action people can run.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title"],
+      "properties": {
+        "id": {
+          "description": "The command's id, such as `acme.audit-log.show`.",
+          "type": "string"
+        },
+        "title": {
+          "description": "The command's name for people.",
+          "type": "string"
+        },
+        "hotkey": {
+          "description": "A key that runs it while a window of the desk has the focus: modifiers and one key, joined by `+`, such as `Ctrl+Space` or `CmdOrCtrl+Shift+K`. The desk's manifest may change it.",
+          "type": "string"
+        },
+        "tray": {
+          "description": "Whether the desk's tray menu lists it. Defaults to false.",
+          "type": "boolean"
+        }
+      }
+    },
+    "DockItem": {
+      "title": "DockItem",
+      "description": "A button a dock shows.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "command"],
+      "properties": {
+        "id": {
+          "description": "The item's id, such as `acme.audit-log.dock`.",
+          "type": "string"
+        },
+        "title": {
+          "description": "The item's name for people.",
+          "type": "string"
+        },
+        "icon": {
+          "description": "An image for the item: a path relative to this file, or an https URL.",
+          "type": "string"
+        },
+        "command": {
+          "description": "The id of the command it runs, which any module of the desk may contribute.",
+          "type": "string"
+        },
+        "order": {
+          "description": "Where the item goes: lower first, then in the desk's order of modules. Defaults to 0.",
+          "type": "integer"
+        }
+      }
+    },
+    "Setting": {
+      "title": "Setting",
+      "description": "One setting of the module.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "default"],
+      "properties": {
+        "type": {
+          "$ref": "#/definitions/SettingType"
+        },
+        "default": {
+          "description": "The value when neither the desk nor the user sets one. It must be of the setting's type."
+        },
+        "title": {
+          "description": "The setting's name for people.",
+          "type": "string"
+        },
+        "description": {
+          "description": "What the setting does, for people.",
+          "type": "string"
+        },
+        "enum": {
+          "description": "The only values allowed.",
+          "type": "array"
+        },
+        "minimum": {
+          "description": "For a number or integer setting, the smallest value allowed.",
+          "type": "integer"
+        },
+        "maximum": {
+          "description": "For a number or integer setting, the largest value allowed.",
+          "type": "integer"
+        }
+      }
+    },
+    "SettingType": {
+      "title": "SettingType",
+      "description": "What a setting holds.",
+      "type": "string",
+      "enum": ["string", "number", "integer", "boolean"]
+    },
+    "NotificationAction": {
+      "title": "NotificationAction",
+      "description": "A button on notifications about a context of one of the types listed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "intent", "contexts"],
+      "properties": {
+        "id": {
+          "description": "The action's id, such as `acme.charts.view`.",
+          "type": "string"
+        },
+        "title": {
+          "description": "The button's text.",
+          "type": "string"
+        },
+        "intent": {
+          "description": "The FDC3 intent it raises, with the notification's context.",
+          "type": "string"
+        },
+        "contexts": {
+          "description": "The context types of the notifications it goes on.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "Interceptor": {
+      "title": "Interceptor",
+      "description": "A point where the module sees what apps send before it is delivered.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "on"],
+      "properties": {
+        "id": {
+          "description": "The interceptor's id, such as `acme.audit-log.broadcasts`.",
+          "type": "string"
+        },
+        "on": {
+          "$ref": "#/definitions/InterceptionPoint"
+        },
+        "order": {
+          "description": "When it runs: lower first, then in the desk's order of modules. Defaults to 0.",
+          "type": "integer"
+        }
+      }
+    },
+    "InterceptionPoint": {
+      "title": "InterceptionPoint",
+      "description": "What an interceptor sees: `fdc3.broadcast`, each context an app broadcasts.",
+      "type": "string",
+      "enum": ["fdc3.broadcast"]
+    }
+  }
+}

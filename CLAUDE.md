@@ -40,7 +40,7 @@ Rust (`crates/`):
   - `qordia-permissions`: manifest permissions to capability decisions
   - `qordia-auth`: token broker logic, scope checks, session policy, with `SecretStore` and `IdpClient` ports
   - `qordia-workspace`: snapshots, schema migrations, conflict policy, with a `StateStore` port
-  - `qordia-modules`: module registry, contribution resolution, interceptor chain
+  - `qordia-modules`: module manifests (`qordia-module.json`), the module registry, contribution resolution, interceptor chain
 - `qordia-runtime`: the application layer. It holds use cases (launch app, save workspace, sign in) and the internal event bus. It depends only on domain crates and their ports.
 - Adapters. Each implements ports and holds no business rules:
   - `qordia-adapter-tauri`: `WindowHost` and `Transport` over Tauri IPC

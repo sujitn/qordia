@@ -1,0 +1,26 @@
+# cargo-fuzz target for the module manifest parser (docs/adr/0002). Run it with
+# `cargo +nightly fuzz run module` from crates/qordia-modules. It is not a workspace
+# member: it needs nightly and libFuzzer, and libFuzzer's entry point needs unsafe code.
+[package]
+name = "qordia-modules-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+qordia-modules = { path = ".." }
+url = "2.5"
+
+[[bin]]
+name = "module"
+path = "fuzz_targets/module.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
+members = ["."]

@@ -29,11 +29,7 @@
       }
     },
     "modules": {
-      "description": "Modules that extend the platform, such as the dock or the launcher.",
-      "type": "array",
-      "items": {
-        "$ref": "#/definitions/Module"
-      }
+      "$ref": "#/definitions/Modules"
     },
     "auth": {
       "$ref": "#/definitions/Auth"
@@ -402,9 +398,17 @@
         }
       }
     },
+    "PermissionCeiling": {
+      "title": "PermissionCeiling",
+      "description": "The most a module may have: it gets the permissions its own `qordia-module.json` asks for that are also listed here, so `[]` gives it none. Required for a module from a URL other than localhost, whose manifest could change after it was listed.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Permission"
+      }
+    },
     "Permission": {
       "title": "Permission",
-      "description": "A platform feature an app may use.",
+      "description": "A platform feature an app or module may use.",
       "oneOf": [
         {
           "description": "List the desk's apps and launch them.",
@@ -425,6 +429,26 @@
         {
           "description": "Sign the user out of the desk.",
           "const": "auth.signOut"
+        },
+        {
+          "description": "Put any app's windows on a user channel, or take them off it.",
+          "const": "channels.manage"
+        },
+        {
+          "description": "Modules only: ask the user which app should handle an intent, when the desktop agent leaves the choice to them.",
+          "const": "intents.resolve"
+        },
+        {
+          "description": "Modules only: receive every notification on the desk, and show them as system notifications.",
+          "const": "notifications.manage"
+        },
+        {
+          "description": "Modules only: see each context apps broadcast before it is delivered, and stop it, through the module's interceptors.",
+          "const": "broadcasts.intercept"
+        },
+        {
+          "description": "Modules only: see the desk's windows, channels, contexts, listeners and modules. Only on a desk started with `--dev`.",
+          "const": "desk.inspect"
         }
       ]
     },
@@ -480,16 +504,39 @@
         }
       }
     },
+    "Modules": {
+      "title": "Modules",
+      "description": "Modules that extend the desk, such as its dock or its launcher. Without this list the desk gets Qordia's intent resolver, notification center, dock and launcher; with it, exactly the modules listed, so `[]` gives none.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Module"
+      }
+    },
     "Module": {
       "title": "Module",
-      "description": "A platform module.",
+      "description": "A module that extends the desk, such as its dock or its launcher.",
       "type": "object",
       "additionalProperties": false,
       "required": ["source"],
       "properties": {
         "source": {
-          "description": "Where the module comes from: an npm package name, a path relative to this manifest, or an https URL.",
+          "description": "Where the module comes from: an npm package name such as `@qordia/dock`, the path of its folder relative to this manifest, or the https URL of its folder. Each holds a `qordia-module.json`.",
           "type": "string"
+        },
+        "permissions": {
+          "$ref": "#/definitions/PermissionCeiling"
+        },
+        "settings": {
+          "description": "Values for the settings the module declares, by name. Users may change them for themselves.",
+          "type": "object",
+          "additionalProperties": true
+        },
+        "hotkeys": {
+          "description": "Keys for the module's commands, by command id, in place of those it declares, such as `{ \"qordia.launcher.open\": \"Ctrl+Alt+Space\" }`.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         }
       }
     },

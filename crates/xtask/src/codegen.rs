@@ -16,7 +16,7 @@ use typespace::settings::ContainerType;
 
 use crate::failure::{self, Context, Failure, Result};
 use crate::repo::{self, extension};
-use crate::{dacp, process, protocol};
+use crate::{dacp, process, protocol, shared};
 
 const RUST_DIR: &str = "crates/qordia-types/src/generated";
 const TS_DIR: &str = "packages/protocol/src/generated";
@@ -128,17 +128,7 @@ fn render(root: &Path, files: &[String]) -> Result<Vec<Output>> {
     let mut modules = Vec::with_capacity(schemas.len() + 1);
     for schema in schemas {
         let module = module_name(schema);
-        let parsed = serde_json::from_str(&repo::read(root, schema)?)
-            .context(format!("{schema} is not a valid JSON Schema"))?;
-        let rust = rustfmt(root, &module, &rust_types(schema, parsed)?)?;
-        outputs.push(Output {
-            path: format!("{RUST_DIR}/{module}.rs"),
-            text: rust,
-        });
-        outputs.push(Output {
-            path: format!("{TS_DIR}/{}.ts", ts_file_stem(&module)),
-            text: node(root, &["tools/codegen-ts.mjs", schema])?,
-        });
+        outputs.extend(schema_types(root, schema, &module)?);
         modules.push(module);
     }
     outputs.push(Output {
@@ -160,7 +150,7 @@ fn render(root: &Path, files: &[String]) -> Result<Vec<Output>> {
     // TypeScript takes the FDC3 types from `@finos/fdc3-schema`, so they are Rust only.
     let bundle = serde_json::from_value(dacp::bundle(root, files)?)
         .context("the bundled FDC3 schema is not a valid JSON Schema")?;
-    let rust = without_examples(&rust_types(dacp::DIR, bundle)?);
+    let rust = without_examples(&rust_types(dacp::DIR, bundle, &[])?);
     outputs.push(Output {
         path: format!("{RUST_DIR}/{}.rs", dacp::MODULE),
         text: rustfmt(root, dacp::MODULE, &rust)?,
@@ -178,13 +168,49 @@ fn render(root: &Path, files: &[String]) -> Result<Vec<Output>> {
     Ok(outputs)
 }
 
+/// The Rust and TypeScript types of one schema, generated as the module `module`.
+fn schema_types(root: &Path, schema: &str, module: &str) -> Result<[Output; 2]> {
+    let parsed = serde_json::from_str(&repo::read(root, schema)?)
+        .context(format!("{schema} is not JSON"))?;
+    let inlined = shared::inline(root, schema, parsed)?;
+    let parsed = serde_json::from_value(inlined.rust)
+        .context(format!("{schema} is not a valid JSON Schema"))?;
+    let rust = Output {
+        path: format!("{RUST_DIR}/{module}.rs"),
+        text: rustfmt(root, module, &rust_types(schema, parsed, &inlined.shared)?)?,
+    };
+    // Each shared type, as `--import Name=file`, and where it is used, as `--type /pointer=Name`.
+    let imports = inlined.shared.iter().map(|s| {
+        (
+            "--import",
+            format!("{}={}", s.name, ts_file_stem(&s.module)),
+        )
+    });
+    let types = inlined
+        .refs
+        .iter()
+        .map(|(at, name)| ("--type", format!("{at}={name}")));
+    let flags: Vec<(&str, String)> = imports.chain(types).collect();
+    let mut args = vec!["tools/codegen-ts.mjs", schema];
+    args.extend(
+        flags
+            .iter()
+            .flat_map(|(flag, value)| [*flag, value.as_str()]),
+    );
+    let ts = Output {
+        path: format!("{TS_DIR}/{}.ts", ts_file_stem(module)),
+        text: node(root, &args)?,
+    };
+    Ok([rust, ts])
+}
+
 /// What a Node script in the repo prints, with LF line endings.
 fn node(root: &Path, args: &[&str]) -> Result<String> {
     Ok(process::capture("node", args, root)?.replace("\r\n", "\n"))
 }
 
 /// `schemas/ipc/qordia/open.v1.json` becomes `ipc_qordia_open_v1`.
-fn module_name(schema: &str) -> String {
+pub(crate) fn module_name(schema: &str) -> String {
     let stem = schema.strip_prefix("schemas/").unwrap_or(schema);
     let stem = stem.strip_suffix(".json").unwrap_or(stem);
     stem.replace(['/', '.', '-'], "_")
@@ -194,9 +220,18 @@ fn ts_file_stem(module: &str) -> String {
     module.replace('_', "-")
 }
 
-/// Rust types for `root_schema`, read from `schema`.
-fn rust_types(schema: &str, root_schema: schemars::schema::RootSchema) -> Result<String> {
+/// Rust types for `root_schema`, read from `schema`. Each of `shared` is the type of the schema it
+/// comes from, not a copy.
+fn rust_types(
+    schema: &str,
+    root_schema: schemars::schema::RootSchema,
+    shared: &[shared::Shared],
+) -> Result<String> {
     let mut settings = typify::TypeSpaceSettings::default();
+    for shared in shared {
+        let path = format!("super::{}::{}", shared.module, shared.name);
+        settings.with_replacement(&shared.name, path, core::iter::empty());
+    }
     // So checked models can hold generated types and still be compared, and maps iterate in
     // the same order every time.
     settings.map_typespace_settings(|s| {

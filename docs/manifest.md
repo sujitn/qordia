@@ -46,7 +46,7 @@ A URL must be https, or http on `localhost`, `127.0.0.1` or `[::1]` for local de
 | `workspaces` | no | Named sets of apps to open together: `{ "id", "title", "apps": [{ "appId" }] }`. |
 | `auth` | no | How users sign in ([below](#sign-in)). Without it, nobody does. |
 | `state` | no | How layouts and app state are kept ([below](#layouts-and-state)). |
-| `modules` | no | Platform modules. Accepted and checked now; they take effect in a later release. |
+| `modules` | no | Modules that extend the desk ([below](#modules)). Without it, the desk gets Qordia's own. |
 
 ### Apps
 
@@ -85,8 +85,40 @@ Qordia adds three fields:
   - `state.shared`: read and change the state that apps share.
   - `workspaces.manage`: save, restore, list and delete the user's workspaces.
   - `auth.signOut`: sign the user out of the desk.
+  - `channels.manage`: put the window of any app on a user channel, or take it off.
 - `auth.scopes`: the OAuth scopes the app may get access tokens for. `openid`, `profile` and `email`
   also let it know the user's id, name and email address.
+
+### Modules
+
+Modules add to the desk: its dock, launcher, notification center and intent resolver are modules,
+and so is anything a company adds. Without a `modules` list, the desk gets Qordia's intent
+resolver, notification center, dock and launcher. With one, it gets exactly the modules listed, so
+`"modules": []` gives none. A desk lists at most 16.
+
+```json
+"modules": [
+  { "source": "@qordia/launcher", "hotkeys": { "qordia.launcher.open": "Ctrl+Alt+Space" } },
+  { "source": "./modules/audit-log", "settings": { "level": "all" } },
+  { "source": "https://modules.acme.example/news/", "permissions": ["apps.launch"] }
+]
+```
+
+- `source` (required): an npm package name, the path of the module's folder relative to this
+  manifest (starting with `./`), or the URL of its folder. Each holds a `qordia-module.json`. Each
+  module is listed once.
+- `permissions`: the most the module may have. It gets the permissions its own `qordia-module.json`
+  asks for that are also listed here, so `[]` gives it none. A module from a URL other than
+  localhost must have this list, because its manifest could change after the desk listed it.
+- `settings`: values for the settings the module declares, by name.
+- `hotkeys`: keys for the module's commands, by command id, in place of the module's own.
+
+Four permissions are for modules only, and a manifest that gives one to an app is rejected:
+- `intents.resolve`: answer the user's intent choices. Only the first module granted it does.
+- `notifications.manage`: receive the desk's notifications. Only the first module granted it does.
+- `broadcasts.intercept`: see each context apps broadcast before it is delivered, and stop it.
+- `desk.inspect`: see the desk's windows, channels, contexts, listeners and modules, on a desk
+  started with `--dev` only.
 
 ### Sign-in
 

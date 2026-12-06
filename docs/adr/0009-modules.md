@@ -1,0 +1,128 @@
+# 0009: Modules
+
+- Status: accepted
+- Date: 2026-12-05
+- Milestone: M6
+- Changes: ADR 0002, where only an app's own origin gets its capability and the built-in launcher
+  waits for M6, and ADR 0003, where the resolver's waiting lives in the Tauri adapter
+
+## Context
+
+Everything beyond the kernel is a module on the public module API, our dock, notifications and
+launcher included. A company swaps our dock for its own without touching the runtime, and a web
+developer writes a module with Node.js only. Modules do more than apps: they answer intent choices,
+see every notification, and see what apps broadcast before it is delivered. So they need their own
+place in the security model, and limits on how long they can hold the desk up.
+
+## Decision
+
+### A module is its own principal
+
+A module is not an app. It has its own manifest, `qordia-module.json`
+(`schemas/module-manifest.v1.json`), at the root of its package or folder: an id, a version, the
+runtime versions it works with (`engine`, a semver range over the runtime's version, which a
+pre-release runtime matches as its release), its prebuilt ES module script (`main`), the
+permissions it asks for, an optional window, and what it contributes.
+
+- Its id is lowercase letters and digits with `.` and `-` inside, at most 56 characters, so that
+  its key (the id with `-` for `.`) fits a DNS label after `module-`. No two modules of a desk share
+  an id or a key, no module's id followed by `.` starts another's, since contribution ids start
+  that way, and no module shares an app's id.
+- Each instance runs in its own window, labelled `module:<key>:<instance>`, on its own origin: the
+  scheme `module-<key>` (`http://module-<key>.localhost` on Windows). Its capability is bound to
+  `module:<key>:*`. Windows of modules are not in the window registry, so they are not in
+  `windows.list`, window events, workspaces or the launcher's list.
+- The runtime makes each module's page. It loads `main` as `<script type="module">`, from the
+  module's own files or, for a module from a URL, from that URL (which must allow CORS). So the code
+  of a module from a URL runs under the module's local capability, unlike a remote app, whose
+  capability covers only its own origin (ADR 0002). The desk's ceiling, below, is what limits it.
+- A module joins FDC3 with its id as its `appId`. Its intents (`contributes.intents`) make it a
+  handler that is never started by `open` or `raiseIntent`: only its running instance is offered.
+
+`qordia-modules` is the domain crate: it parses and checks module manifests (every problem with
+its JSON path and a fix, through the same tools as `qordia.json`), builds the desk's `Registry`,
+and runs the interceptor `Chain`. It depends on `qordia-manifest` for those tools: issues, the
+URL rules, and the intent and hotkey checks. The desk's hotkeys for modules are parsed with the
+rest of `qordia.json`, so a bad one is reported at its JSON path.
+
+### Permissions: what the module asks for, within the desk's ceiling
+
+A module gets the permissions its manifest asks for that the desk's entry for it also lists, if
+that entry lists any (`modules[].permissions`, its ceiling). `[]` grants nothing. A module from a
+URL other than localhost must have a ceiling, because its manifest can change after the desk lists
+it; `qordia.json` without one is rejected. A refusal names the file to change: the module's
+manifest when it did not ask, `qordia.json` when the ceiling left the permission out.
+
+Five permissions are new. `channels.manage` (put any app's window on a user channel) is for apps
+and modules. `intents.resolve`, `notifications.manage`, `broadcasts.intercept` and `desk.inspect`
+are for modules only, and a manifest that grants one to an app is rejected. `desk.inspect` works
+only on a desk started with `--dev`. Only the first module granted `intents.resolve` answers intent choices, and only the first
+granted `notifications.manage` receives notifications.
+
+The `Permission` enum is written once, in `platform-manifest.v1.json`. The module manifest refers
+to it with `$ref`, and codegen turns such a reference into the other schema's type in Rust (a
+typify replacement) and TypeScript (an import), not a copy.
+
+### Where modules come from
+
+A desk entry's `source` is an npm package name, a folder relative to `qordia.json` (starting with
+`./`), or the URL of a folder. A package resolves to the nearest `node_modules/<name>` above a local
+manifest, as Node does, else to the runtime's built-in copy, which only first-party modules have.
+`cargo xtask codegen` builds the first-party modules and commits their bundles to the Tauri
+adapter, so building the runtime needs no Node and a desk needs no `node_modules`.
+
+Without a `modules` list, a desk gets the intent resolver, notification center, dock and launcher.
+With one, it gets exactly what it lists, so `[]` gives none. A module that fails to load is skipped
+and logged, and the user sees one notification; the desk still starts.
+
+The kernel keeps what must work with no modules: the sign-in page, the tray with Quit, the system
+notification when no module receives notifications, and `UserCancelledResolution` when no module
+answers intent choices.
+
+### Contributions are merged in the desk's order
+
+Commands (with hotkeys, and in the tray if asked), dock items, settings, intents, notification
+actions and interceptors. Every contribution id starts with the module's id and a `.`. Each list
+holds at most 32. When two clash, the earlier module in the desk's list wins and the later one is
+reported: a later command loses its hotkey. A dock item whose command no module contributes is
+dropped. Dock items and interceptors go by `order`, then the desk's order.
+
+A setting's value is the user's, when the setting allows it, else the desk's
+(`modules[].settings`), else its default. The desk may give a command another hotkey
+(`modules[].hotkeys`).
+
+Hotkeys work only while a window of the desk has the focus. A global Ctrl+Space would take Excel's
+select-column key and the Chinese and Japanese input switch.
+
+### Interceptors see broadcasts, and may stop them
+
+The only interception point is `fdc3.broadcast`, and a module's interceptors run only with the
+`broadcasts.intercept` permission, since they see every context. Each interceptor answers pass or
+block; there is no way to change the context, because FDC3 3.0 says a desktop agent forwards
+contexts and their metadata unchanged. A blocked broadcast reaches no one, and the app gets the
+`AccessDenied` error.
+
+A desk runs at most 8 interceptors at a point: the first 8 in the desk's order of modules, run by
+`order`. Each has 1 second to answer, and the whole chain ends 3 seconds after the broadcast
+arrived, so the app hears back well before FDC3's 10-second timeout. A broadcast that waits behind
+another spends its 3 seconds waiting. An interceptor out of time passes the broadcast, so a broken
+module cannot stop the desk: interceptors are for auditing and policy that can fail open, not for
+enforcement that must not. After 3 timeouts in a row, an interceptor is no longer asked until its
+module reloads. A timeout cut short by the 3 seconds does not count against it. With no
+interceptors, broadcasts are not held at all.
+
+### The resolver's waiting moves to the runtime
+
+The resolver module answers choices through its module API, so the waiting for a choice moves from
+the Tauri adapter to the runtime, where it follows ADR 0003's rules: one choice per app window, a
+newer one cancels the older, and closing or reloading the window that asked cancels it.
+
+## Consequences
+
+- Our dock, notification center, launcher and intent resolver use only public packages, so a
+  company can replace each one with its own package and no runtime change.
+- A module from a URL runs code its desk did not ship. The ceiling bounds what it can do; E2 adds
+  integrity pins and allowed registries.
+- Interceptors fail open. A company that must stop some broadcasts whatever happens needs a
+  different mechanism.
+- Limits: 16 modules per desk, 32 entries in each contribution list, 8 interceptors per point.

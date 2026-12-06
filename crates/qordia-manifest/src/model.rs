@@ -10,6 +10,8 @@ use qordia_windows::Size;
 use qordia_workspace::{Key, PlatformId};
 use url::Url;
 
+use crate::hotkey::Hotkey;
+
 /// Marker for [`WorkspaceId`].
 pub enum WorkspaceKind {}
 impl IdKind for WorkspaceKind {
@@ -30,6 +32,7 @@ pub struct Manifest {
     pub(crate) start_workspace: Option<WorkspaceId>,
     pub(crate) auth: Option<Auth>,
     pub(crate) state: State,
+    pub(crate) modules: Option<Vec<ModuleEntry>>,
 }
 
 impl Manifest {
@@ -88,6 +91,37 @@ impl Manifest {
     pub const fn state(&self) -> &State {
         &self.state
     }
+
+    /// The modules the desk lists, in order, or `None` when it has no `modules` list and the
+    /// runtime picks them. No two have the same source.
+    #[must_use]
+    pub fn modules(&self) -> Option<&[ModuleEntry]> {
+        self.modules.as_deref()
+    }
+}
+
+/// A module the desk lists. What the module is and asks for is in its own manifest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModuleEntry {
+    /// Where it comes from.
+    pub source: ModuleSource,
+    /// The most it may have, when the desk lists any (`permissions`).
+    pub permissions: Option<BTreeSet<Permission>>,
+    /// Values for its settings, by name, not yet checked against those it declares.
+    pub settings: serde_json::Map<String, serde_json::Value>,
+    /// Keys for its commands, by command id, not yet checked against those it contributes.
+    pub hotkeys: BTreeMap<String, Hotkey>,
+}
+
+/// Where a module comes from. Each holds a `qordia-module.json`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ModuleSource {
+    /// An npm package, by name, such as `@qordia/dock`.
+    Package(String),
+    /// A folder inside the manifest's folder, as a `file:` URL ending in `/`.
+    Folder(Url),
+    /// A folder on the network, ending in `/`: https, or http on a loopback host.
+    Remote(Url),
 }
 
 /// How the desk's user signs in, through an OIDC provider.

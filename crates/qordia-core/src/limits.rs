@@ -14,15 +14,22 @@ pub enum Limit {
     ListenersPerChannel,
     /// Most windows open at once for one app.
     WindowsPerApp,
-    /// Most modules loaded at once.
+    /// Most modules one desk loads.
     Modules,
+    /// Longest module id, in bytes: short enough for its key, prefixed with `module-`, to fit a
+    /// 63-byte DNS label.
+    ModuleIdLength,
+    /// Most entries in each list one module contributes, such as its commands or its settings.
+    ContributionsPerModule,
+    /// Most interceptors that see one message, across the desk's modules.
+    InterceptorsPerChain,
     /// Largest capacity of any bounded queue.
     QueueDepth,
     /// Longest typed id, in bytes.
     IdLength,
     /// Longest app key, in bytes: short enough for a prefixed 63-byte DNS label.
     AppKeyLength,
-    /// Largest platform manifest, in bytes (1 MiB).
+    /// Largest platform or module manifest, in bytes (1 MiB).
     ManifestBytes,
     /// Most apps in one manifest.
     Apps,
@@ -32,7 +39,7 @@ pub enum Limit {
     Windows,
     /// Longest request path into a static app bundle, in bytes.
     BundlePathBytes,
-    /// Most problems one manifest report lists.
+    /// Most problems one report on a platform or module manifest lists.
     ManifestIssues,
     /// Most redirects one fetch follows.
     Redirects,
@@ -59,7 +66,7 @@ pub enum Limit {
     /// Most bytes of context one channel keeps (its latest context of each type), so one
     /// full-size context always fits.
     ChannelContextBytes,
-    /// Most intents one app handles (`interop.intents.listensFor`).
+    /// Most intents one app handles.
     IntentsPerApp,
     /// Most context types one app accepts for one intent it handles.
     ContextTypesPerIntent,
@@ -107,11 +114,14 @@ pub enum Limit {
 
 impl Limit {
     /// Every limit, so tests can hit each one.
-    pub const ALL: [Self; 46] = [
+    pub const ALL: [Self; 49] = [
         Self::ContextPayloadBytes,
         Self::ListenersPerChannel,
         Self::WindowsPerApp,
         Self::Modules,
+        Self::ModuleIdLength,
+        Self::ContributionsPerModule,
+        Self::InterceptorsPerChain,
         Self::QueueDepth,
         Self::IdLength,
         Self::AppKeyLength,
@@ -177,8 +187,7 @@ impl Limit {
             | Self::DocumentKeyBytes
             | Self::DocumentsPerPage
             | Self::UnsyncedDocuments => 256,
-            Self::Modules
-            | Self::Workspaces
+            Self::Workspaces
             | Self::AppChannels
             | Self::PrivateChannels
             | Self::ContextTypesPerChannel
@@ -189,8 +198,14 @@ impl Limit {
             | Self::CachedTokens
             | Self::PendingTokens => 64,
             Self::ProviderBytes => 256 * 1024,
-            Self::WindowsPerApp | Self::ContextTypesPerIntent | Self::ContextTypesPerListener => 32,
+            Self::WindowsPerApp
+            | Self::ContextTypesPerIntent
+            | Self::ContextTypesPerListener
+            | Self::ContributionsPerModule => 32,
+            Self::InterceptorsPerChain => 8,
+            Self::ModuleIdLength => 56,
             Self::ImagesPerApp
+            | Self::Modules
             | Self::CallsPerOpeningWindow
             | Self::PendingSaves
             | Self::LiveStreamsPerUser => 16,
@@ -214,6 +229,9 @@ impl Limit {
             Self::ListenersPerChannel => "listeners_per_channel",
             Self::WindowsPerApp => "windows_per_app",
             Self::Modules => "modules",
+            Self::ModuleIdLength => "module_id_length",
+            Self::ContributionsPerModule => "contributions_per_module",
+            Self::InterceptorsPerChain => "interceptors_per_chain",
             Self::QueueDepth => "queue_depth",
             Self::IdLength => "id_length",
             Self::AppKeyLength => "app_key_length",
@@ -307,6 +325,11 @@ mod tests {
     #[test]
     fn context_payload_is_one_mebibyte() {
         assert_eq!(Limit::ContextPayloadBytes.max(), 1_048_576);
+    }
+
+    #[test]
+    fn a_module_key_fits_a_dns_label_after_its_prefix() {
+        assert_eq!("module-".len() + Limit::ModuleIdLength.max(), 63);
     }
 
     #[test]

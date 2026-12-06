@@ -17,6 +17,7 @@ use crate::failure::{Context, Failure, Result};
 use crate::repo;
 
 pub(crate) use copies::drift;
+pub(crate) use refs::{MAX_NODES, reference};
 
 /// Where the copies live, repo-relative.
 pub(crate) const DIR: &str = "schemas/ipc/fdc3";

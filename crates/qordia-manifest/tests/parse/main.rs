@@ -1,33 +1,20 @@
 //! `parse` end to end: whole manifests in, a checked `Manifest` or a list of issues out.
 #![cfg(test)]
 
+mod modules;
+mod support;
+
 use qordia_core::{AppId, Limit};
-use qordia_manifest::{AppSource, Issue, Permission, parse};
+use qordia_manifest::{AppSource, Permission, parse};
 use url::Url;
+
+use support::{BLOTTER, issues, local, manifest};
 
 /// The richest application example in the FDC3 2.2 App Directory schema
 /// (`/components/examples/MyAppDefinition`), with the two vendor names under
 /// `hostManifests` and one vendor-specific key replaced by neutral ones.
-const APPD_EXAMPLE: &str = include_str!("fixtures/appd-v2-example.json");
+const APPD_EXAMPLE: &str = include_str!("../fixtures/appd-v2-example.json");
 
-fn local() -> Url {
-    Url::parse("file:///C:/desk/qordia.json").unwrap()
-}
-
-/// A manifest with `apps`, `platform` fields after `id` and `name`, and top-level fields
-/// after `apps`. Each of the extras starts with a comma.
-fn manifest(apps: &str, platform: &str, top: &str) -> String {
-    format!(r#"{{"platform": {{"id": "acme", "name": "Acme"{platform}}}, "apps": [{apps}]{top}}}"#)
-}
-
-fn issues(text: &str) -> Vec<Issue> {
-    parse(text.as_bytes(), &local())
-        .unwrap_err()
-        .issues()
-        .to_vec()
-}
-
-const BLOTTER: &str = r#"{"appId": "blotter", "title": "Blotter", "type": "web", "details": {"url": "blotter/index.html"}}"#;
 const CHART: &str = r#"{"appId": "chart", "title": "Chart", "type": "web", "details": {"url": "https://charts.acme.example/"}, "permissions": ["apps.launch"], "window": {"width": 640, "height": 480, "resizable": false}}"#;
 
 #[test]
@@ -272,7 +259,7 @@ fn collection_caps_hold_at_the_boundary() {
         manifest("", "", &format!(r#", "workspaces": [{each}]"#))
     });
     capped("modules", Limit::Modules, |count| {
-        let each = items(count, |_| r#"{"source": "m"}"#.to_owned());
+        let each = items(count, |n| format!(r#"{{"source": "m{n}"}}"#));
         manifest("", "", &format!(r#", "modules": [{each}]"#))
     });
     let intents = "apps[0].interop.intents.listensFor";

@@ -5,10 +5,12 @@ use serde_json::{Map, Value, json};
 
 use crate::failure::{Failure, Result};
 
-/// Upper bound on the schema nodes visited (Power of 10, rule 2). The bundle has about 3,000.
-const MAX_NODES: usize = 100_000;
+/// Upper bound on the nodes visited in one schema (Power of 10, rule 2). The FDC3 bundle, the
+/// largest, has about 3,000.
+pub(crate) const MAX_NODES: usize = 100_000;
 
-pub(super) fn reference(name: &str) -> Value {
+/// A `$ref` to the definition `name` of the same schema.
+pub(crate) fn reference(name: &str) -> Value {
     json!({ "$ref": format!("#/definitions/{name}") })
 }
 

@@ -350,14 +350,45 @@ pub struct LocalState {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub mode: ::std::option::Option<LocalMode>,
 }
-///A platform module.
+///A module that extends the desk, such as its dock or its launcher.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Module {
-    ///Where the module comes from: an npm package name, a path relative to this manifest, or an https URL.
+    ///Keys for the module's commands, by command id, in place of those it declares, such as `{ "qordia.launcher.open": "Ctrl+Alt+Space" }`.
+    #[serde(
+        default,
+        skip_serializing_if = "::std::collections::BTreeMap::is_empty"
+    )]
+    pub hotkeys: ::std::collections::BTreeMap<::std::string::String, ::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub permissions: ::std::option::Option<PermissionCeiling>,
+    ///Values for the settings the module declares, by name. Users may change them for themselves.
+    #[serde(default, skip_serializing_if = "::serde_json::Map::is_empty")]
+    pub settings: ::serde_json::Map<::std::string::String, ::serde_json::Value>,
+    ///Where the module comes from: an npm package name such as `@qordia/dock`, the path of its folder relative to this manifest, or the https URL of its folder. Each holds a `qordia-module.json`.
     pub source: ::std::string::String,
 }
-///A platform feature an app may use.
+///Modules that extend the desk, such as its dock or its launcher. Without this list the desk gets Qordia's intent resolver, notification center, dock and launcher; with it, exactly the modules listed, so `[]` gives none.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
+#[serde(transparent)]
+pub struct Modules(pub ::std::vec::Vec<Module>);
+impl ::std::ops::Deref for Modules {
+    type Target = ::std::vec::Vec<Module>;
+    fn deref(&self) -> &::std::vec::Vec<Module> {
+        &self.0
+    }
+}
+impl ::std::convert::From<Modules> for ::std::vec::Vec<Module> {
+    fn from(value: Modules) -> Self {
+        value.0
+    }
+}
+impl ::std::convert::From<::std::vec::Vec<Module>> for Modules {
+    fn from(value: ::std::vec::Vec<Module>) -> Self {
+        Self(value)
+    }
+}
+///A platform feature an app or module may use.
 #[derive(
     ::serde::Deserialize,
     ::serde::Serialize,
@@ -386,6 +417,21 @@ pub enum Permission {
     ///Sign the user out of the desk.
     #[serde(rename = "auth.signOut")]
     AuthSignOut,
+    ///Put any app's windows on a user channel, or take them off it.
+    #[serde(rename = "channels.manage")]
+    ChannelsManage,
+    ///Modules only: ask the user which app should handle an intent, when the desktop agent leaves the choice to them.
+    #[serde(rename = "intents.resolve")]
+    IntentsResolve,
+    ///Modules only: receive every notification on the desk, and show them as system notifications.
+    #[serde(rename = "notifications.manage")]
+    NotificationsManage,
+    ///Modules only: see each context apps broadcast before it is delivered, and stop it, through the module's interceptors.
+    #[serde(rename = "broadcasts.intercept")]
+    BroadcastsIntercept,
+    ///Modules only: see the desk's windows, channels, contexts, listeners and modules. Only on a desk started with `--dev`.
+    #[serde(rename = "desk.inspect")]
+    DeskInspect,
 }
 impl ::std::fmt::Display for Permission {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
@@ -395,6 +441,11 @@ impl ::std::fmt::Display for Permission {
             Self::StateShared => f.write_str("state.shared"),
             Self::WorkspacesManage => f.write_str("workspaces.manage"),
             Self::AuthSignOut => f.write_str("auth.signOut"),
+            Self::ChannelsManage => f.write_str("channels.manage"),
+            Self::IntentsResolve => f.write_str("intents.resolve"),
+            Self::NotificationsManage => f.write_str("notifications.manage"),
+            Self::BroadcastsIntercept => f.write_str("broadcasts.intercept"),
+            Self::DeskInspect => f.write_str("desk.inspect"),
         }
     }
 }
@@ -407,6 +458,11 @@ impl ::std::str::FromStr for Permission {
             "state.shared" => Ok(Self::StateShared),
             "workspaces.manage" => Ok(Self::WorkspacesManage),
             "auth.signOut" => Ok(Self::AuthSignOut),
+            "channels.manage" => Ok(Self::ChannelsManage),
+            "intents.resolve" => Ok(Self::IntentsResolve),
+            "notifications.manage" => Ok(Self::NotificationsManage),
+            "broadcasts.intercept" => Ok(Self::BroadcastsIntercept),
+            "desk.inspect" => Ok(Self::DeskInspect),
             _ => Err("invalid value".into()),
         }
     }
@@ -423,6 +479,26 @@ impl ::std::convert::TryFrom<::std::string::String> for Permission {
         value: ::std::string::String,
     ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
+    }
+}
+///The most a module may have: it gets the permissions its own `qordia-module.json` asks for that are also listed here, so `[]` gives it none. Required for a module from a URL other than localhost, whose manifest could change after it was listed.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
+#[serde(transparent)]
+pub struct PermissionCeiling(pub ::std::vec::Vec<Permission>);
+impl ::std::ops::Deref for PermissionCeiling {
+    type Target = ::std::vec::Vec<Permission>;
+    fn deref(&self) -> &::std::vec::Vec<Permission> {
+        &self.0
+    }
+}
+impl ::std::convert::From<PermissionCeiling> for ::std::vec::Vec<Permission> {
+    fn from(value: PermissionCeiling) -> Self {
+        value.0
+    }
+}
+impl ::std::convert::From<::std::vec::Vec<Permission>> for PermissionCeiling {
+    fn from(value: ::std::vec::Vec<Permission>) -> Self {
+        Self(value)
     }
 }
 ///The desk's identity and branding.
@@ -451,9 +527,8 @@ pub struct PlatformManifest {
     pub apps: ::std::vec::Vec<App>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub auth: ::std::option::Option<Auth>,
-    ///Modules that extend the platform, such as the dock or the launcher.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub modules: ::std::vec::Vec<Module>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub modules: ::std::option::Option<Modules>,
     pub platform: Platform,
     ///This schema's URL, for editor completion and validation.
     #[serde(

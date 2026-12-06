@@ -16,7 +16,8 @@ pub struct Issue {
 }
 
 impl Issue {
-    pub(crate) fn new(
+    /// An issue at `path`.
+    pub fn new(
         path: impl Into<String>,
         problem: impl Into<String>,
         fix: impl Into<String>,
@@ -35,9 +36,9 @@ impl fmt::Display for Issue {
     }
 }
 
-/// Why a manifest was rejected: between 1 and [`Limit::ManifestIssues`] issues, mostly in file
-/// order (an app's intents come by name). Later ones are dropped, so a badly broken file cannot
-/// produce an unbounded report.
+/// Why a platform or module manifest was rejected: between 1 and [`Limit::ManifestIssues`]
+/// issues, mostly in file order (an app's intents come by name). Later ones are dropped, so a badly
+/// broken file cannot produce an unbounded report.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ManifestError {
     issues: Vec<Issue>,
@@ -81,22 +82,27 @@ impl Classify for ManifestError {
 
 /// Collects issues up to [`Limit::ManifestIssues`].
 #[derive(Debug, Default)]
-pub(crate) struct Issues(Vec<Issue>);
+pub struct Issues(Vec<Issue>);
 
 impl Issues {
-    pub(crate) fn push(&mut self, issue: Issue) {
+    /// Records `issue`, unless the report is full.
+    pub fn push(&mut self, issue: Issue) {
         if self.0.len() < Limit::ManifestIssues.max() {
             self.0.push(issue);
         }
     }
 
     /// The value, or `None` after recording the issue.
-    pub(crate) fn keep<T>(&mut self, result: Result<T, Issue>) -> Option<T> {
+    pub fn keep<T>(&mut self, result: Result<T, Issue>) -> Option<T> {
         result.map_err(|issue| self.push(issue)).ok()
     }
 
     /// `value` when no issue was found. There is a value then.
-    pub(crate) fn finish<T>(self, value: Option<T>) -> Result<T, ManifestError> {
+    ///
+    /// # Errors
+    ///
+    /// [`ManifestError`] with the issues found, or when there is no value.
+    pub fn finish<T>(self, value: Option<T>) -> Result<T, ManifestError> {
         match value {
             Some(value) if self.0.is_empty() => Ok(value),
             _ => {

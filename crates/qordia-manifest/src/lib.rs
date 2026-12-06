@@ -10,20 +10,29 @@ mod apps;
 mod auth;
 mod check;
 mod decode;
+mod desk_id;
 mod error;
+mod hotkey;
 mod intents;
 mod listing;
 mod location;
 mod model;
+mod modules;
 mod state;
 
 use url::Url;
 
-pub use error::{Issue, ManifestError};
-pub use location::{NetworkRefusal, check_network, is_desk_id};
+pub use apps::window_size;
+pub use check::{fdc3_name, is_lowercase_name, not_blank, within};
+pub use decode::decode;
+pub use desk_id::is_desk_id;
+pub use error::{Issue, Issues, ManifestError};
+pub use hotkey::Hotkey;
+pub use intents::{check_contexts, check_intents};
+pub use location::{Base, NetworkRefusal, check_network};
 pub use model::{
-    App, AppSource, Auth, Listing, Manifest, Platform, RemoteState, State, Workspace, WorkspaceId,
-    WorkspaceKind,
+    App, AppSource, Auth, Listing, Manifest, ModuleEntry, ModuleSource, Platform, RemoteState,
+    State, Workspace, WorkspaceId, WorkspaceKind,
 };
 pub use qordia_types::manifest_v1::{LocalMode, Permission};
 
@@ -38,6 +47,6 @@ pub use qordia_types::manifest_v1::{LocalMode, Permission};
 /// plain http to a remote host, or a bundle outside the manifest's folder).
 pub fn parse(bytes: &[u8], location: &Url) -> Result<Manifest, ManifestError> {
     let base = location::Base::new(location)?;
-    let record = decode::decode(bytes)?;
+    let record = decode::decode(bytes, decode::SCHEMA)?;
     check::check(&record, &base)
 }
