@@ -79,6 +79,10 @@
         "taskbar": {
           "description": "Whether the window shows in the taskbar. Defaults to true.",
           "type": "boolean"
+        },
+        "focusable": {
+          "description": "Whether the window takes the keyboard when the user clicks it. Defaults to true. One that does not, such as for toasts, leaves the keyboard with the app the user works in.",
+          "type": "boolean"
         }
       }
     },

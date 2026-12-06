@@ -171,6 +171,9 @@ pub struct ModuleWindow {
         skip_serializing_if = "::std::option::Option::is_none"
     )]
     pub always_on_top: ::std::option::Option<bool>,
+    ///Whether the window takes the keyboard when the user clicks it. Defaults to true. One that does not, such as for toasts, leaves the keyboard with the app the user works in.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub focusable: ::std::option::Option<bool>,
     ///Whether the window has the system's title bar and border. Defaults to true.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub frame: ::std::option::Option<bool>,

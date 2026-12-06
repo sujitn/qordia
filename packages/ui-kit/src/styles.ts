@@ -43,7 +43,35 @@ body { margin: 0; }
   font: inherit;
   cursor: pointer;
 }
-.q-button:focus-visible { outline: 2px solid var(--q-accent, Highlight); outline-offset: 1px; }
+.q-button:focus-visible, .q-toast-close:focus-visible {
+  outline: 2px solid var(--q-accent, Highlight);
+  outline-offset: 1px;
+}
+.q-toast {
+  padding: 10px 12px;
+  border: 1px solid var(--q-border, GrayText);
+  border-radius: var(--q-radius, 6px);
+  background: var(--q-surface, Canvas);
+}
+.q-toast header { display: flex; align-items: baseline; gap: 8px; }
+.q-toast-from { flex: 1; font-size: 0.85em; opacity: 0.7; }
+.q-toast-close {
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.q-toast h2, .q-toast p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.q-toast h2 { margin: 2px 0; font-size: 1em; font-weight: 600; -webkit-line-clamp: 2; }
+.q-toast p { margin: 0; white-space: pre-line; -webkit-line-clamp: 4; }
+.q-toast .q-actions { gap: 8px; padding: 8px 0 0; }
 `;
 
 let sheet: CSSStyleSheet | undefined;

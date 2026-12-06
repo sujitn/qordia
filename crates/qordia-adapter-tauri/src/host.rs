@@ -98,18 +98,24 @@ impl<R: Runtime> WindowHost for TauriWindowHost<R> {
 
     fn focus(&self, instance: &InstanceId) -> Result<(), HostError> {
         self.ask(instance, |window| {
+            // tao gives the keyboard only to a window it counts shown, and not to one shown
+            // quietly. A hidden window stays hidden.
+            if window.is_visible()? {
+                window.show()?;
+            }
             window.unminimize()?;
             window.set_focus()
         })
     }
 
     fn show(&self, instance: &InstanceId, shown: bool) -> Result<(), HostError> {
-        self.ask(
-            instance,
-            |window| {
-                if shown { window.show() } else { window.hide() }
-            },
-        )
+        self.ask(instance, |window| {
+            if shown {
+                show_quietly(window)
+            } else {
+                hide(window)
+            }
+        })
     }
 
     fn show_apps(&self, shown: bool) {
@@ -148,6 +154,53 @@ impl<R: Runtime> WindowHost for TauriWindowHost<R> {
     fn quit(&self) {
         self.app.exit(0);
     }
+}
+
+/// Shows `window` and leaves the keyboard where it is. tao gives the keyboard to each window it
+/// shows, so on Windows the system shows it, and tao counts it hidden until [`WindowHost::focus`].
+fn show_quietly<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
+    #[cfg(windows)]
+    if system_show(window, winsafe::co::SW::SHOWNOACTIVATE)? {
+        return Ok(());
+    }
+    window.show()
+}
+
+/// Hides `window`, whether tao or the system showed it.
+fn hide<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
+    window.hide()?;
+    #[cfg(windows)]
+    system_show(window, winsafe::co::SW::HIDE)?;
+    Ok(())
+}
+
+/// Has Windows show or hide `window`, as `command` says, and waits until it has. Answers false
+/// when the system does not list it, as in tests. It looks for the window among the system's,
+/// since making a handle of its own from tao's takes `unsafe`. tao still counts a window shown
+/// this way hidden, and hides it when any of its flags changes: only `focus` and `hide` may change
+/// those of a module's window.
+#[cfg(windows)]
+fn system_show<R: Runtime>(
+    window: &WebviewWindow<R>,
+    command: winsafe::co::SW,
+) -> tauri::Result<bool> {
+    let ours = window.hwnd()?.0;
+    let mut found = false;
+    let listed = winsafe::EnumWindows(|hwnd| {
+        found = hwnd.ptr() == ours;
+        if found {
+            // It answers whether the window was visible before.
+            hwnd.ShowWindow(command);
+        }
+        !found
+    });
+    // Stopping at the window makes the listing fail, which then does not count.
+    if found {
+        return Ok(true);
+    }
+    listed
+        .map(|()| false)
+        .map_err(|error| std::io::Error::other(error).into())
 }
 
 fn position(spot: Spot) -> tauri::Position {
@@ -204,6 +257,7 @@ fn build<R: Runtime>(
         .decorations(spec.style.frame)
         .always_on_top(spec.style.always_on_top)
         .skip_taskbar(!spec.style.taskbar)
+        .focusable(spec.focusable)
         .on_navigation(move |url| may_visit(kind, &home, url));
     if kind == Kind::Module {
         builder = builder.visible(false);

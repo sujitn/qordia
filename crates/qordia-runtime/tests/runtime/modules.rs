@@ -23,7 +23,7 @@ use crate::support::{
 fn audit() -> Value {
     json!({"id": "acme.audit", "version": "1.2.0", "engine": "*", "title": "Audit log",
         "main": "index.js", "permissions": ["apps.launch", "windows.manage"],
-        "window": {"width": 480, "height": 360, "alwaysOnTop": true}})
+        "window": {"width": 480, "height": 360, "alwaysOnTop": true, "focusable": false}})
 }
 
 /// The module window that `requests` open.
@@ -63,7 +63,7 @@ fn a_module_window_opens_hidden_once_someone_signs_in() {
     let path = "/".to_owned();
     assert_eq!(spec.content, Content::Bundle { path });
     assert_eq!((spec.size.width(), spec.size.height()), (480, 360));
-    assert!(spec.style.always_on_top);
+    assert!(spec.style.always_on_top && !spec.focusable);
 }
 
 #[test]
@@ -249,6 +249,9 @@ fn a_module_window_shows_when_asked_hides_while_locked_and_closes_after_sign_out
     let (desk, audit) = signed_in();
     desk.host.take();
     let module = Caller::Module(audit.clone());
+    let quietly = json!({ "shown": true });
+    desk.call_as(&module, Command::ShowWindow, &quietly).ok();
+    assert_eq!(desk.host.take(), [Request::Show(audit.clone(), true)]);
     let show = json!({ "shown": true, "focus": true });
     desk.call_as(&module, Command::ShowWindow, &show).ok();
     let shown = [

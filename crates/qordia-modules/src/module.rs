@@ -48,6 +48,8 @@ pub struct Window {
     pub size: Size,
     /// Whether people can resize it.
     pub resizable: bool,
+    /// Whether it takes the keyboard when people click it.
+    pub focusable: bool,
     /// How it looks.
     pub style: Style,
 }
@@ -109,6 +111,7 @@ fn window(record: &record::ModuleWindow, issues: &mut Issues) -> Option<Window> 
     Some(Window {
         size,
         resizable: record.resizable.unwrap_or(true),
+        focusable: record.focusable.unwrap_or(true),
         style: Style {
             frame: record.frame.unwrap_or(Style::NORMAL.frame),
             always_on_top: record.always_on_top.unwrap_or(Style::NORMAL.always_on_top),

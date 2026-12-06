@@ -48,13 +48,16 @@ export default defineModule({
 - `permissions`: what the module may use, from the same list as apps', plus four for modules only
   (see [the manifest](manifest.md#modules)). The desk may give it fewer.
 - `window`: the size and look of its window: `width`, `height`, `resizable`, `frame`,
-  `alwaysOnTop` and `taskbar`.
+  `alwaysOnTop`, `taskbar`, and `focusable`, which a window for toasts turns off so a click on it
+  leaves the keyboard with the app the user works in.
 
 ## Its window
 
 The module's window opens hidden when someone signs in, or as the desk starts if it has no
-sign-in, and the module's code runs then. It shows when the module calls `window.show()`, hides
-while the desk is locked, and closes a second after the user signs out. `window.close()`, and the
+sign-in, and the module's code runs then. It shows when the module calls `window.show()`, and
+on Windows takes the keyboard only with `show({ focus: true })`; elsewhere, for now, showing it
+does. It hides while the desk is locked, and
+closes a second after the user signs out. `window.close()`, and the
 user closing it, hide it. The window stays on the module's own page.
 
 `window.monitors()` lists the monitors, the primary one first: `area` is all of one and `work`
@@ -123,20 +126,24 @@ await notifications.onCreated(({ app, title, body, context, actions, metadata })
 
 `actions` are the buttons the notification asked for, then those that modules contribute in
 `notificationActions` for its context's type. Until the center listens, each notification waits
-up to ten seconds, and sixteen at most, before the operating system shows it.
+up to ten seconds, and sixteen at most, before the operating system shows it. Qordia's own center,
+`@qordia/notification-center`, shows up to three in the corner of the primary monitor for eight
+seconds each. A button raises its intent with the notification's metadata, so the handler's
+`metadata.source` is the center module, and its `traceId` and `custom` are the notification's.
 
 ## Its look
 
 `@qordia/ui-kit` gives Qordia's own modules their look and controls, and any module or app may use
-it: `adoptKit()` styles the page, and `pickList(items, label, onPick)` is a list to pick one item
-from, by mouse or keyboard. Its colours, font and corners follow the system unless the page sets the
+it: `adoptKit()` styles the page, `pickList(items, label, onPick)` is a list to pick one item
+from, by mouse or keyboard, `toast({ from, title, body, actions }, onClose)` is a notification's
+card, and `button(text, className, onClick)` is a button. Its colours, font and corners follow the system unless the page sets the
 `--q-*` CSS variables, such as `--q-accent`.
 
 ## Qordia's own modules
 
-The runtime comes with Qordia's own modules, so a desk lists `@qordia/intent-resolver` with
-nothing installed. A package of the same name in a `node_modules` folder above the desk's manifest
-comes first.
+The runtime comes with Qordia's own modules, so a desk lists `@qordia/intent-resolver` or
+`@qordia/notification-center` with nothing installed. A package of the same name in a
+`node_modules` folder above the desk's manifest comes first.
 
 ## Testing
 

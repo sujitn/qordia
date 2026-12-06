@@ -226,6 +226,7 @@ fn spec(loaded: &Loaded, instance: InstanceId) -> WindowSpec {
         spot: None,
         size: window.map_or(Size::DEFAULT, |window| window.size),
         resizable: window.is_none_or(|window| window.resizable),
+        focusable: window.is_none_or(|window| window.focusable),
         style: window.map_or(Style::NORMAL, |window| window.style),
     }
 }

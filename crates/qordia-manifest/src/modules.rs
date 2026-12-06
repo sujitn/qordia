@@ -17,7 +17,7 @@ use crate::model::{ModuleEntry, ModuleSource};
 const PACKAGE_NAME_BYTES: usize = 214;
 
 /// The packages of Qordia's own modules, which a desk without a `modules` list gets, in order.
-pub const FIRST_PARTY: [&str; 1] = ["@qordia/intent-resolver"];
+pub const FIRST_PARTY: [&str; 2] = ["@qordia/intent-resolver", "@qordia/notification-center"];
 
 /// The modules listed, in order, or Qordia's own when the manifest has no `modules` list.
 pub(crate) fn modules(

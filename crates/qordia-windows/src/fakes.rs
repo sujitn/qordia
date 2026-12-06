@@ -211,6 +211,7 @@ mod tests {
             spot: None,
             size: Size::DEFAULT,
             resizable: true,
+            focusable: true,
             style: Style::NORMAL,
         };
         host.open(spec.clone()).unwrap();

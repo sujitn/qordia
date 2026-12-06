@@ -54,7 +54,8 @@ pub trait WindowHost: Send + Sync {
     /// As [`Self::close`].
     fn focus(&self, instance: &InstanceId) -> Result<(), HostError>;
 
-    /// Requests that the window of `instance` show or hide. Hiding does not close it.
+    /// Requests that the window of `instance` show, leaving the keyboard where it is where the
+    /// system allows, or hide. Hiding does not close it.
     ///
     /// # Errors
     ///
@@ -175,6 +176,8 @@ pub struct WindowSpec {
     pub size: Size,
     /// Whether the user can resize the window.
     pub resizable: bool,
+    /// Whether it takes the keyboard when the user clicks it.
+    pub focusable: bool,
     /// How it looks.
     pub style: Style,
 }

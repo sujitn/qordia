@@ -74,6 +74,7 @@ impl Runtime {
             spot: start.spot,
             size: start.size.unwrap_or(app.size),
             resizable: app.resizable,
+            focusable: true,
             style: Style::NORMAL,
         };
         let asked = self.user().and_then(|user| {

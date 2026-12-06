@@ -86,6 +86,10 @@ export interface ModuleWindow {
    * Whether the window shows in the taskbar. Defaults to true.
    */
   taskbar?: boolean;
+  /**
+   * Whether the window takes the keyboard when the user clicks it. Defaults to true. One that does not, such as for toasts, leaves the keyboard with the app the user works in.
+   */
+  focusable?: boolean;
 }
 /**
  * What the module adds to the desk. Every id starts with the module's id and a `.`.

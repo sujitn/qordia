@@ -145,7 +145,20 @@ importers:
 
   modules/launcher: {}
 
-  modules/notification-center: {}
+  modules/notification-center:
+    devDependencies:
+      '@finos/fdc3-standard':
+        specifier: 3.0.0
+        version: 3.0.0
+      '@qordia/module':
+        specifier: workspace:*
+        version: link:../../packages/module
+      '@qordia/testing':
+        specifier: workspace:*
+        version: link:../../packages/testing
+      '@qordia/ui-kit':
+        specifier: workspace:*
+        version: link:../../packages/ui-kit
 
   packages/cli: {}
 

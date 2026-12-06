@@ -20,7 +20,8 @@ fn full() -> Value {
         "description": "Logs every broadcast.",
         "main": "dist/index.js",
         "permissions": ["windows.manage", "intents.resolve"],
-        "window": {"width": 400, "height": 300, "frame": false, "alwaysOnTop": true, "taskbar": false},
+        "window": {"width": 400, "height": 300, "frame": false, "alwaysOnTop": true, "taskbar": false,
+            "focusable": false},
         "contributes": {
             "commands": [{"id": "acme.audit.show", "title": "Show audit log", "hotkey": "shift+ctrl+a", "tray": true}],
             "dockItems": [{"id": "acme.audit.dock", "title": "Audit", "icon": "icon.svg", "command": "acme.audit.show", "order": 5}],
@@ -65,6 +66,7 @@ fn a_full_manifest_is_read_field_for_field() {
     assert_eq!((window.size.width(), window.size.height()), (400, 300));
     let style = window.style;
     assert!(window.resizable && !style.frame && style.always_on_top && !style.taskbar);
+    assert!(!window.focusable);
 }
 
 #[test]

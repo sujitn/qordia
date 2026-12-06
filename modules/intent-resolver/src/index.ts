@@ -5,7 +5,7 @@
  * @packageDocumentation
  */
 import { type Choice, type ChoiceRequest, type ThisWindow, defineModule } from '@qordia/module';
-import { adoptKit, pickList } from '@qordia/ui-kit';
+import { adoptKit, button, pickList } from '@qordia/ui-kit';
 
 /** Where `choice` would go, told apart from the others. */
 function place(choice: Choice): string {
@@ -35,11 +35,7 @@ function render(request: ChoiceRequest, answer: (index: number | null) => void):
     title: choice.app.title,
     detail: place(choice),
   }));
-  const cancel = document.createElement('button');
-  cancel.type = 'button';
-  cancel.className = 'q-button';
-  cancel.textContent = 'Cancel';
-  cancel.addEventListener('click', () => {
+  const cancel = button('Cancel', 'q-button', () => {
     answer(null);
   });
   const actions = document.createElement('div');

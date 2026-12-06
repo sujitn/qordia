@@ -1,0 +1,19 @@
+{
+  "$schema": "https://qordia.dev/schemas/module-manifest.v1.json",
+  "id": "qordia.notification-center",
+  "version": "0.0.0",
+  "engine": "~0.0.0",
+  "title": "Notification center",
+  "description": "Shows the desk's notifications, whose buttons raise intents.",
+  "main": "dist/index.js",
+  "permissions": ["notifications.manage"],
+  "window": {
+    "width": 360,
+    "height": 150,
+    "frame": false,
+    "resizable": false,
+    "alwaysOnTop": true,
+    "taskbar": false,
+    "focusable": false
+  }
+}

@@ -1,11 +1,28 @@
 {
   "name": "@qordia/notification-center",
   "version": "0.0.0",
-  "private": true,
-  "description": "First-party notification center module: toasts, history and actions. Stub until M6.",
+  "description": "Qordia's notification center: shows the desk's notifications, whose buttons raise intents.",
   "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sujitn/qordia.git",
+    "directory": "modules/notification-center"
+  },
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "files": [
+    "qordia-module.json",
+    "dist"
+  ],
   "scripts": {
     "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@finos/fdc3-standard": "3.0.0",
+    "@qordia/module": "workspace:*",
+    "@qordia/testing": "workspace:*",
+    "@qordia/ui-kit": "workspace:*"
   }
 }
