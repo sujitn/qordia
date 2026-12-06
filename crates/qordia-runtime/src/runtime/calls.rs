@@ -6,6 +6,7 @@ use qordia_manifest::App;
 use qordia_permissions::{Command, Principal, check_command, check_window};
 use qordia_types::WorkspaceInfo;
 use qordia_types::fdc3::AppIntent;
+use qordia_types::monitor_v1::Monitor;
 use qordia_types::session_v1::SessionState;
 use qordia_types::windows_v1 as wire;
 use qordia_types::{ModuleInfo, PlatformError, User, manifest_v1};
@@ -56,6 +57,8 @@ pub enum Answer {
     Workspaces(Vec<WorkspaceInfo>),
     /// `current_module`: `null` for an app.
     Module(Option<ModuleInfo>),
+    /// `list_monitors`, the primary one first.
+    Monitors(Vec<Monitor>),
     /// `fdc3_choose_intent`: `null` when the user cancelled.
     Choice(Option<Chosen>),
 }
@@ -287,20 +290,21 @@ impl Runtime {
         let host = &self.ports.host;
         match command {
             Command::ListWindows => return Ok(Answer::Windows(self.windows_for(who)?)),
+            Command::ListMonitors => return Ok(Answer::Monitors(self.monitors_seen_by(me))),
             Command::Fdc3Post => self.fdc3_post(me, &need(args.message, "message")?)?,
             Command::CloseWindow if args.instance_id.is_none() => host.close(me)?,
-            Command::CloseWindow => host.close(&self.target(who, args.instance_id)?)?,
-            Command::FocusWindow => host.focus(&self.target(who, args.instance_id)?)?,
+            Command::CloseWindow => host.close(&self.target(me, who, args.instance_id)?)?,
+            Command::FocusWindow => host.focus(&self.target(me, who, args.instance_id)?)?,
             Command::MoveWindow => {
                 let position = need(args.position, "position")?.try_into()?;
                 host.move_to(
-                    &self.target(who, args.instance_id)?,
+                    &self.target(me, who, args.instance_id)?,
                     Spot::Position(position),
                 )?;
             }
             Command::ResizeWindow => {
                 let size = need(args.size, "size")?.try_into()?;
-                host.resize(&self.target(who, args.instance_id)?, size)?;
+                host.resize(&self.target(me, who, args.instance_id)?, size)?;
             }
             other => {
                 return match who {
@@ -348,11 +352,20 @@ impl Runtime {
         Ok(Answer::Passed)
     }
 
-    /// The app instance `id` names, whose window `who` must be allowed to control. Nobody
-    /// controls the windows of a locked desk, so no app can bring one back. No page learns an
-    /// id before the native window exists, so the host has it even if it is yet to say so.
-    fn target(&self, who: Principal<'_>, id: Option<String>) -> Result<InstanceId, RuntimeError> {
+    /// The app instance `id` names, whose window `who` must be allowed to control, or with no
+    /// `id` a module's own window, `me`. Nobody controls the windows of a locked desk, so no app
+    /// can bring one back. No page learns an id before the native window exists, so the host has
+    /// it even if it is yet to say so.
+    fn target(
+        &self,
+        me: &InstanceId,
+        who: Principal<'_>,
+        id: Option<String>,
+    ) -> Result<InstanceId, RuntimeError> {
         self.user()?;
+        if let (Principal::Module(_), None) = (who, &id) {
+            return Ok(me.clone());
+        }
         let id = need(id, "instanceId")?;
         let target = InstanceId::parse(&id)?;
         check_window(who, &self.app_of(&target)?.id)?;

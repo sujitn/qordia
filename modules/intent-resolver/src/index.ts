@@ -48,6 +48,19 @@ function render(request: ChoiceRequest, answer: (index: number | null) => void):
   document.body.replaceChildren(heading, from, pickList(items, 'Apps', answer), actions);
 }
 
+/** Puts `window` in the middle of the primary monitor, clear of the taskbar. */
+async function centre(window: ThisWindow): Promise<void> {
+  const [primary] = await window.monitors();
+  if (primary !== undefined) {
+    const { x, y, width, height } = primary.work;
+    const position = {
+      x: x + (width - globalThis.innerWidth) / 2,
+      y: y + (height - globalThis.innerHeight) / 2,
+    };
+    await window.setBounds({ position });
+  }
+}
+
 /**
  * Asks the user `request` in `window`: the index of their pick, or `null` once they cancel, with
  * Escape too, or `cancelled` aborts.
@@ -88,9 +101,23 @@ export default defineModule({
     // One choice at a time, in the order they come; the window hides once none waits.
     let turn = Promise.resolve();
     let waiting = 0;
+    let shown = false;
+    const next = async (request: ChoiceRequest, cancelled: AbortSignal) => {
+      if (cancelled.aborted) {
+        return null;
+      }
+      if (!shown) {
+        shown = true;
+        await centre(window).catch((error: unknown) => {
+          console.error('Qordia: the intent resolver could not centre itself', error);
+        });
+      }
+      return ask(request, cancelled, window);
+    };
     const done = async (): Promise<void> => {
       waiting -= 1;
       if (waiting === 0) {
+        shown = false;
         document.body.replaceChildren();
         await window.hide().catch((error: unknown) => {
           console.error('Qordia: the intent resolver could not hide', error);
@@ -99,7 +126,7 @@ export default defineModule({
     };
     await intents.onChoose((request, cancelled) => {
       waiting += 1;
-      const answer = turn.then(() => (cancelled.aborted ? null : ask(request, cancelled, window)));
+      const answer = turn.then(() => next(request, cancelled));
       turn = answer.then(done, done);
       return answer;
     });

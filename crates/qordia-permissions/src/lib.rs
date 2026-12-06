@@ -118,7 +118,7 @@ const fn grant(command: Command) -> Grant {
         | Command::GetUser
         | Command::SaveAppState
         | Command::SetState => Grant::Apps,
-        Command::ShowWindow => Grant::Modules,
+        Command::ShowWindow | Command::ListMonitors => Grant::Modules,
         Command::CurrentModule
         | Command::Fdc3Connect
         | Command::Fdc3Post
@@ -288,6 +288,7 @@ mod tests {
             (Command::SignOut, false),
             (Command::SignIn, false),
             (Command::ShowWindow, false),
+            (Command::ListMonitors, false),
             (Command::CurrentModule, true),
         ] {
             assert_eq!(access.commands.contains(&command), allowed, "{command:?}");

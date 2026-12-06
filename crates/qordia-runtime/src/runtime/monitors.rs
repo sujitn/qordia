@@ -16,6 +16,16 @@ pub(super) struct Monitors {
 }
 
 impl Runtime {
+    /// The monitors at the last look, or now if there has been none, with the primary one first.
+    pub(super) fn known_monitors(&self) -> Vec<Monitor> {
+        let seen = lock(&self.monitors).seen.clone();
+        if seen.is_empty() {
+            self.ports.host.monitors()
+        } else {
+            seen
+        }
+    }
+
     /// Brings windows back from a monitor that is gone. The window system may do so itself, so it
     /// has until the next tick.
     pub(super) fn check_monitors(&self) {

@@ -91,6 +91,7 @@ fn a_module_may_call_its_commands_and_those_a_permission_could_grant_on_its_own_
     assert_eq!(access.origin, Origin::Local);
     for (command, allowed) in [
         (Command::ShowWindow, true),
+        (Command::ListMonitors, true),
         (Command::LaunchApp, true),
         (Command::Fdc3Post, true),
         // The runtime refuses it, naming the file to change.

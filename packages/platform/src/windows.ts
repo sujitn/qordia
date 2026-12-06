@@ -1,5 +1,13 @@
 import type { Listener } from '@finos/fdc3-standard';
-import type { Connection, Position, Size, WindowEvent, WindowInfo } from '@qordia/protocol';
+import {
+  type Connection,
+  type Position,
+  type Size,
+  type WindowEvent,
+  type WindowInfo,
+  wholePosition,
+  wholeSize,
+} from '@qordia/protocol';
 
 /** Where a window goes. The desk's manifest and the window system fill in what is left out. */
 export interface Placement {
@@ -52,11 +60,3 @@ export function createWindows(connection: Connection): Windows {
       }),
   };
 }
-
-/** Pages measure in fractions of a pixel, and the desktop in whole ones. */
-const wholePosition = ({ x, y }: Position): Position => ({ x: Math.round(x), y: Math.round(y) });
-
-const wholeSize = ({ width, height }: Size): Size => ({
-  width: Math.round(width),
-  height: Math.round(height),
-});

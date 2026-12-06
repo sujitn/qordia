@@ -2,6 +2,7 @@
 
 use core::cmp::Reverse;
 
+use qordia_types::monitor_v1 as wire;
 use qordia_types::workspace_v1::{Bounds, SavedMonitor};
 
 use crate::geometry::{Corner, Size, logical, physical};
@@ -89,6 +90,24 @@ impl Monitor {
             dpi: self.dpi,
         };
         (corner, size)
+    }
+
+    /// The monitor as a window at `dpi` sees it: in logical pixels at that window's scale, which
+    /// is how the window system reads the logical positions that window is moved to.
+    #[must_use]
+    pub fn seen_at(&self, dpi: u32) -> wire::Monitor {
+        let rect = |area: Area| wire::Rect {
+            x: logical(area.x.into(), dpi),
+            y: logical(area.y.into(), dpi),
+            width: logical(area.width.into(), dpi),
+            height: logical(area.height.into(), dpi),
+        };
+        wire::Monitor {
+            name: self.name.clone(),
+            area: rect(self.area),
+            work: rect(self.work),
+            dpi: self.dpi.into(),
+        }
     }
 
     fn saved(&self) -> SavedMonitor {
@@ -228,6 +247,23 @@ mod tests {
             size,
             ..*window
         }
+    }
+
+    #[test]
+    fn a_window_sees_a_monitor_in_logical_pixels_at_the_windows_own_scale() {
+        let wide = monitor("wide", -3840, 0, (3840, 2160), 192);
+        let at_150 = wide.seen_at(144);
+        assert_eq!((at_150.area.x, at_150.area.width), (-2560, 2560));
+        let wide = wide.seen_at(192);
+        let rect = |x, y, width, height| wire::Rect {
+            x,
+            y,
+            width,
+            height,
+        };
+        assert_eq!(wide.area, rect(-1920, 0, 1920, 1080));
+        assert_eq!(wide.work, rect(-1920, 0, 1920, 1040));
+        assert_eq!((wide.name.as_deref(), wide.dpi), (Some("wide"), 192));
     }
 
     #[test]

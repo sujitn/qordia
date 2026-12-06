@@ -8,6 +8,7 @@ use std::sync::MutexGuard;
 use qordia_core::{AppId, InstanceId, lock};
 use qordia_modules::Loaded;
 use qordia_permissions::Principal;
+use qordia_types::monitor_v1 as wire;
 use qordia_types::windows_v1::WindowEventType;
 use qordia_windows::{Change, Content, HostEvent, Kind, Size, Style, WindowRegistry, WindowSpec};
 
@@ -170,6 +171,21 @@ impl Runtime {
             _ => {}
         }
         Ok(true)
+    }
+
+    /// The monitors as the module window `me` sees them, at its own scale, or at the primary
+    /// monitor's until it has opened.
+    pub(super) fn monitors_seen_by(&self, me: &InstanceId) -> Vec<wire::Monitor> {
+        let monitors = self.known_monitors();
+        let opened = self.module_windows().registry.window(me).ok();
+        let primary = monitors.first().map(|monitor| monitor.dpi);
+        let Some(dpi) = opened.map(|window| window.state.corner.dpi).or(primary) else {
+            return Vec::new();
+        };
+        monitors
+            .iter()
+            .map(|monitor| monitor.seen_at(dpi))
+            .collect()
     }
 
     fn module_by(&self, app: &AppId) -> Option<&Loaded> {

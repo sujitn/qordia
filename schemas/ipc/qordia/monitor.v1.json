@@ -1,0 +1,36 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://qordia.dev/schemas/ipc/qordia/monitor.v1.json",
+  "title": "Monitor",
+  "description": "A monitor, in logical pixels at the scale of the window that asks, which is how the window system reads the positions that window moves to: `area` is all of it, and `work` what the taskbar leaves.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "area", "work", "dpi"],
+  "properties": {
+    "name": {
+      "description": "The system's name for it, if it has one.",
+      "type": ["string", "null"]
+    },
+    "area": { "$ref": "#/definitions/Rect" },
+    "work": { "$ref": "#/definitions/Rect" },
+    "dpi": {
+      "description": "Its pixels per inch, as the system scales it: 96 for not at all, 144 for 150%.",
+      "type": "integer"
+    }
+  },
+  "definitions": {
+    "Rect": {
+      "title": "Rect",
+      "description": "A part of the desktop, from the top left of the primary monitor.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y", "width", "height"],
+      "properties": {
+        "x": { "description": "Its left edge.", "type": "integer" },
+        "y": { "description": "Its top edge.", "type": "integer" },
+        "width": { "description": "Its width.", "type": "integer" },
+        "height": { "description": "Its height.", "type": "integer" }
+      }
+    }
+  }
+}

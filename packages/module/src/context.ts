@@ -2,11 +2,18 @@ import type { DesktopAgent } from '@finos/fdc3-standard';
 import {
   type Auth,
   type Events,
+  type Placement,
   type Windows,
   type Workspaces,
   createPlatform,
 } from '@qordia/platform';
-import type { Connection, ModuleInfo } from '@qordia/protocol';
+import {
+  type Connection,
+  type ModuleInfo,
+  type Monitor,
+  wholePosition,
+  wholeSize,
+} from '@qordia/protocol';
 
 import { type IntentChoices, createIntents } from './intents';
 
@@ -43,6 +50,10 @@ export interface ThisWindow {
   show(options?: { focus?: boolean }): Promise<void>;
   /** Hides the window. `window.close()`, and the user closing it, hide it too. */
   hide(): Promise<void>;
+  /** Moves the window, resizes its content, or both, in logical pixels as `monitors` gives them. */
+  setBounds(bounds: Placement): Promise<void>;
+  /** The monitors, the primary one first, in the pixels `setBounds` takes now. */
+  monitors(): Promise<Monitor[]>;
 }
 
 /** The context of the module `module`, whose page has `connection` and `fdc3`. */
@@ -58,6 +69,15 @@ export function createContext(
     window: {
       show: ({ focus = false } = {}) => connection.invoke('show_window', { shown: true, focus }),
       hide: () => connection.invoke('show_window', { shown: false }),
+      async setBounds({ position, size }) {
+        if (position) {
+          await connection.invoke('move_window', { position: wholePosition(position) });
+        }
+        if (size) {
+          await connection.invoke('resize_window', { size: wholeSize(size) });
+        }
+      },
+      monitors: () => connection.invoke('list_monitors'),
     },
     windows,
     events,

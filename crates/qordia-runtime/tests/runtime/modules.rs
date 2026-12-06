@@ -8,7 +8,9 @@ use qordia_permissions::Command;
 use qordia_runtime::{Caller, Fetched, load_manifest, load_modules};
 use qordia_types::ErrorCode;
 use qordia_windows::fakes::Request;
-use qordia_windows::{Content, HostError, HostEvent, Kind, WindowSpec};
+use qordia_windows::{
+    Content, Corner, HostError, HostEvent, Kind, Position, Size, Spot, WindowSpec,
+};
 use semver::Version;
 use serde_json::{Value, json};
 use url::Url;
@@ -152,6 +154,40 @@ fn a_module_window_hides_when_its_module_or_the_user_closes_it() {
     desk.idle();
     desk.come_back();
     assert!(!desk.host.take().contains(&Request::Show(audit, true)));
+}
+
+#[test]
+fn a_module_places_its_own_window_on_the_monitors_there_are() {
+    let (desk, audit) = signed_in();
+    desk.host.take();
+    let module = Caller::Module(audit.clone());
+    let monitors = desk.call_as(&module, Command::ListMonitors, &json!({}));
+    let area = json!({ "x": 0, "y": 0, "width": 1920, "height": 1080 });
+    let main = json!({ "name": "main", "area": area, "work": area, "dpi": 96 });
+    assert_eq!(monitors.ok(), json!([main]));
+    // As the window system reads its logical positions once it is on a monitor at 150%.
+    let corner = Corner {
+        x: 0,
+        y: 0,
+        dpi: 144,
+    };
+    let moved = HostEvent::Moved {
+        instance: audit.clone(),
+        corner,
+    };
+    desk.runtime.on_host_event(&moved).unwrap();
+    let monitors = desk.call_as(&module, Command::ListMonitors, &json!({}));
+    assert_eq!(monitors.ok()[0]["work"]["width"], 1280);
+
+    let to = json!({ "position": { "x": 770, "y": 370 } });
+    desk.call_as(&module, Command::MoveWindow, &to).ok();
+    let size = json!({ "size": { "width": 380, "height": 340 } });
+    desk.call_as(&module, Command::ResizeWindow, &size).ok();
+    let placed = [
+        Request::Move(audit.clone(), Spot::Position(Position { x: 770, y: 370 })),
+        Request::Resize(audit, Size::new(380, 340).unwrap()),
+    ];
+    assert_eq!(desk.host.take(), placed);
 }
 
 #[test]

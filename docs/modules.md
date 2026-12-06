@@ -57,6 +57,20 @@ sign-in, and the module's code runs then. It shows when the module calls `window
 while the desk is locked, and closes a second after the user signs out. `window.close()`, and the
 user closing it, hide it. The window stays on the module's own page.
 
+`window.monitors()` lists the monitors, the primary one first: `area` is all of one and `work`
+what the taskbar leaves, with its `dpi`. They are in logical pixels at the scale of the module's
+window, which is how `window.setBounds({ position, size })` reads a position, so ask again once the
+window has moved to a monitor that scales differently. `setBounds` moves the window's top left
+corner, resizes its content, or both, rounding to whole pixels. This puts the window in the middle of the primary monitor:
+
+```ts
+const [primary] = await window.monitors();
+const { x, y, width, height } = primary.work;
+await window.setBounds({
+  position: { x: x + (width - innerWidth) / 2, y: y + (height - innerHeight) / 2 },
+});
+```
+
 ## Its context
 
 `defineModule(definition)` runs `definition.activate(context)` once, as the window loads, and
@@ -65,7 +79,7 @@ window, such as in a test, it only returns `definition`. The context has:
 
 - `module`: the module's `id`, `version` and `title`.
 - `fdc3`: the module's own `window.fdc3`.
-- `window`: `show({ focus })` and `hide()`, for its own window.
+- `window`: `show({ focus })`, `hide()`, `setBounds()` and `monitors()`, for its own window.
 - `windows`, `events` and `workspaces`: as in [`@qordia/platform`](platform.md), for app windows.
   Opening one needs `apps.launch`, controlling any app's needs `windows.manage`, and workspaces
   need `workspaces.manage`.

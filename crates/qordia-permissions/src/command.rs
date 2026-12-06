@@ -34,6 +34,8 @@ pub enum Command {
     FocusWindow,
     /// Show or hide the calling module's window.
     ShowWindow,
+    /// List the monitors, for a module to place its window.
+    ListMonitors,
     /// Describe the calling module, or answer `null` to an app.
     CurrentModule,
     /// Hear what happens to the windows the app may control.
@@ -74,7 +76,7 @@ pub enum Command {
 
 impl Command {
     /// Every command.
-    pub const ALL: [Self; 33] = [
+    pub const ALL: [Self; 34] = [
         Self::ListApps,
         Self::LaunchApp,
         Self::Fdc3Connect,
@@ -90,6 +92,7 @@ impl Command {
         Self::ResizeWindow,
         Self::FocusWindow,
         Self::ShowWindow,
+        Self::ListMonitors,
         Self::CurrentModule,
         Self::WatchEvents,
         Self::GetState,
@@ -129,6 +132,7 @@ impl Command {
             Self::ResizeWindow => "resize_window",
             Self::FocusWindow => "focus_window",
             Self::ShowWindow => "show_window",
+            Self::ListMonitors => "list_monitors",
             Self::CurrentModule => "current_module",
             Self::WatchEvents => "watch_events",
             Self::GetState => "get_state",

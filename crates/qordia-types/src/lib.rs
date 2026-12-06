@@ -11,6 +11,7 @@ pub use generated::fdc3;
 pub use generated::ipc_qordia_choice_cancelled_v1 as choice_cancelled_v1;
 pub use generated::ipc_qordia_choice_requested_v1 as choice_requested_v1;
 pub use generated::ipc_qordia_module_info_v1::ModuleInfo;
+pub use generated::ipc_qordia_monitor_v1 as monitor_v1;
 pub use generated::ipc_qordia_session_v1 as session_v1;
 pub use generated::ipc_qordia_state_event_v1 as state_event_v1;
 pub use generated::ipc_qordia_user_v1::User;

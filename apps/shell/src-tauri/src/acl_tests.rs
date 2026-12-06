@@ -170,6 +170,7 @@ const CHOOSE: &str = "plugin:qordia|fdc3_choose_intent";
 const CLOSE: &str = "plugin:qordia|close_window";
 const ANSWER: &str = "plugin:qordia|answer_choice";
 const SHOW: &str = "plugin:qordia|show_window";
+const MONITORS: &str = "plugin:qordia|list_monitors";
 const TOKEN: &str = "plugin:qordia|get_token";
 const WATCH: &str = "plugin:qordia|watch_events";
 const MODULE: &str = "plugin:qordia|current_module";
@@ -223,6 +224,7 @@ fn every_other_call_is_denied() {
     let cases = [
         ("an app without the permission", news.as_str(), NEWS, LIST),
         ("an app without the permission", &news, NEWS, LAUNCH),
+        ("an app, for a module's command", &news, NEWS, MONITORS),
         ("Tauri's own commands", &chart, CHART, "plugin:window|close"),
         ("Tauri's own commands", &chart, CHART, "plugin:event|emit"),
         (
@@ -284,6 +286,8 @@ fn a_module_calls_from_its_own_page_and_hears_what_permission_it_lacks() {
     let dock = dock_label(&desk);
     let shown = invoke(&desk, &dock, module_page(), SHOW, json!({ "shown": true }));
     assert_eq!(shown, Ok(Value::Null));
+    let monitors = invoke(&desk, &dock, module_page(), MONITORS, json!({}));
+    assert!(monitors.unwrap().is_array());
     let me = invoke(&desk, &dock, module_page(), MODULE, json!({})).unwrap();
     assert_eq!(me["id"], "acme.dock");
     let channel = json!({ "channel": "__CHANNEL__:7" });
