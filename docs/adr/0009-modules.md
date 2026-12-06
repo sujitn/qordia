@@ -72,7 +72,8 @@ refusal reaches the module, its Tauri capability lists every command some permis
 it, and the runtime, which checks every call, refuses those it lacks. An app's capability lists
 only what it is granted, as before (ADR 0002). A module gets no access tokens in M6, no state and
 nothing of the user, and none of the commands about an app's own window or its entry in
-`qordia.json`. `show_window` is for modules only.
+`qordia.json`. `show_window` is for modules only. `current_module` answers a module's page with
+the module, and an app's with `null`, so `defineModule()` runs a module only on its own page.
 
 Five permissions are new. `channels.manage` (put any app's window on a user channel) is for apps
 and modules. `intents.resolve`, `notifications.manage`, `broadcasts.intercept` and `desk.inspect`

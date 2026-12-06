@@ -1,0 +1,23 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://qordia.dev/schemas/ipc/qordia/module-info.v1.json",
+  "title": "ModuleInfo",
+  "description": "The module whose window calls, as its `qordia-module.json` describes it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "version", "title"],
+  "properties": {
+    "id": {
+      "description": "Its id, which FDC3 knows it by as its `appId`.",
+      "type": "string"
+    },
+    "version": {
+      "description": "Its version.",
+      "type": "string"
+    },
+    "title": {
+      "description": "Its name for people.",
+      "type": "string"
+    }
+  }
+}

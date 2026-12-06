@@ -1,0 +1,63 @@
+import type { DesktopAgent } from '@finos/fdc3-standard';
+import {
+  type Auth,
+  type Events,
+  type Windows,
+  type Workspaces,
+  createPlatform,
+} from '@qordia/platform';
+import type { Connection, ModuleInfo } from '@qordia/protocol';
+
+/**
+ * What a module's code gets. Every call rejects with a `QordiaError`. One that needs a permission
+ * the module lacks rejects with `permission_denied`, naming the permission and the file to add it
+ * to.
+ */
+export interface ModuleContext {
+  /** The module, as its `qordia-module.json` describes it. */
+  readonly module: ModuleInfo;
+  /** The module's own `window.fdc3`. FDC3 knows the module by its id, as its `appId`. */
+  readonly fdc3: DesktopAgent;
+  /** The module's own window, which starts hidden. */
+  readonly window: ThisWindow;
+  /**
+   * The desk's app windows. Opening one needs `apps.launch`, and controlling any app's needs
+   * `windows.manage`.
+   */
+  readonly windows: Omit<Windows, 'current'>;
+  /** What happens to the app windows the module may control. */
+  readonly events: Events;
+  /** The user's workspaces. Needs `workspaces.manage`. */
+  readonly workspaces: Workspaces;
+  /** The user's session. Signing out needs `auth.signOut`. */
+  readonly auth: Pick<Auth, 'signOut' | 'onSessionChange'>;
+}
+
+/** The module's own window. */
+export interface ThisWindow {
+  /** Shows the window, and with `focus` gives it the keyboard. */
+  show(options?: { focus?: boolean }): Promise<void>;
+  /** Hides the window. `window.close()`, and the user closing it, hide it too. */
+  hide(): Promise<void>;
+}
+
+/** The context of the module `module`, whose page has `connection` and `fdc3`. */
+export function createContext(
+  module: ModuleInfo,
+  connection: Connection,
+  fdc3: DesktopAgent,
+): ModuleContext {
+  const { windows, events, workspaces, auth } = createPlatform(connection);
+  return {
+    module,
+    fdc3,
+    window: {
+      show: ({ focus = false } = {}) => connection.invoke('show_window', { shown: true, focus }),
+      hide: () => connection.invoke('show_window', { shown: false }),
+    },
+    windows,
+    events,
+    workspaces,
+    auth,
+  };
+}

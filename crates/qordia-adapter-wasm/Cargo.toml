@@ -14,16 +14,18 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 # The fakes are the test desk's ports: predictable ids, a clock the test kit sets, records of
 # the desktop agent's messages and the windows asked for, and a provider that signs anyone in.
+# Modules are listed as if from npm, with no ceiling.
 qordia-auth = { workspace = true, features = ["fakes"] }
 qordia-core = { workspace = true, features = ["fakes"] }
 qordia-fdc3 = { workspace = true, features = ["fakes"] }
 qordia-manifest = { workspace = true }
-qordia-modules = { workspace = true }
+qordia-modules = { workspace = true, features = ["fakes"] }
 qordia-permissions = { workspace = true }
 qordia-runtime = { workspace = true }
 qordia-types = { workspace = true }
 qordia-windows = { workspace = true, features = ["fakes"] }
 qordia-workspace = { workspace = true, features = ["fakes"] }
+semver = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 url = { workspace = true }

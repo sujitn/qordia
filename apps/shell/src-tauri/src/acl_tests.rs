@@ -172,6 +172,7 @@ const ANSWER: &str = "plugin:qordia|answer_choice";
 const SHOW: &str = "plugin:qordia|show_window";
 const TOKEN: &str = "plugin:qordia|get_token";
 const WATCH: &str = "plugin:qordia|watch_events";
+const MODULE: &str = "plugin:qordia|current_module";
 
 #[test]
 fn an_app_runs_the_commands_its_permissions_grant() {
@@ -294,6 +295,8 @@ fn a_module_calls_from_its_own_page_and_hears_what_permission_it_lacks() {
     let dock = dock_label(&desk);
     let shown = invoke(&desk, &dock, module_page(), SHOW, json!({ "shown": true }));
     assert_eq!(shown, Ok(Value::Null));
+    let me = invoke(&desk, &dock, module_page(), MODULE, json!({})).unwrap();
+    assert_eq!(me["id"], "acme.dock");
     let channel = json!({ "channel": "__CHANNEL__:7" });
     let watched = invoke(&desk, &dock, module_page(), WATCH, channel);
     assert_eq!(watched, Ok(Value::Null));
@@ -331,6 +334,11 @@ fn a_module_page_is_its_own() {
         ),
     ];
     assert_denied(&desk, &cases);
+    // The app may ask which module it is, and hears it is none.
+    assert_eq!(
+        invoke(&desk, &app, DOCK, MODULE, json!({})),
+        Ok(Value::Null)
+    );
 }
 
 /// `@qordia/protocol` reports arguments Tauri cannot read by the start of this text.

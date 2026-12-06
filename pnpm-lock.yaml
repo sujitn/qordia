@@ -136,7 +136,17 @@ importers:
 
   packages/cli: {}
 
-  packages/module: {}
+  packages/module:
+    dependencies:
+      '@finos/fdc3-standard':
+        specifier: 3.0.0
+        version: 3.0.0
+      '@qordia/platform':
+        specifier: workspace:*
+        version: link:../platform
+      '@qordia/protocol':
+        specifier: workspace:*
+        version: link:../protocol
 
   packages/platform:
     dependencies:
@@ -288,6 +298,9 @@ importers:
       '@finos/fdc3-standard':
         specifier: 3.0.0
         version: 3.0.0
+      '@qordia/module':
+        specifier: workspace:*
+        version: link:../module
       '@qordia/platform':
         specifier: workspace:*
         version: link:../platform

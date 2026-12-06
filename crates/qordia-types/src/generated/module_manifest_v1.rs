@@ -143,7 +143,7 @@ pub struct ModuleManifest {
     pub engine: ::std::string::String,
     ///The module's id, such as `acme.audit-log`: lowercase letters and digits, with `.` and `-` inside, at most 56 characters. No two modules of a desk, and no module and app, share one. Its contributions' ids start with it and a `.`.
     pub id: ::std::string::String,
-    ///The module's prebuilt ES module script, relative to this file, such as `dist/index.js`. Its default export is the module's definition, from `defineModule()`.
+    ///The module's prebuilt ES module script, relative to this file, such as `dist/index.js`. It passes the module's definition to `defineModule()` from `@qordia/module`, which runs it.
     pub main: ::std::string::String,
     ///Platform features the module may use. It gets nothing that is not listed here, and on a desk that lists permissions for it, nothing that is not listed there too.
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]

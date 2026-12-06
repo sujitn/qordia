@@ -92,6 +92,15 @@ fn tick<R: Runtime>(app: AppHandle<R>) -> std::io::Result<()> {
     thread.spawn(ticking).map(drop)
 }
 
+/// The commands the plugin runs itself. Their calls never reach the runtime, which checks every
+/// other call, so only the ACL guards them.
+const OURS: [Command; 4] = [
+    Command::Fdc3Connect,
+    Command::Fdc3ChooseIntent,
+    Command::AnswerChoice,
+    Command::WatchEvents,
+];
+
 /// Runs a command, whose capability already allows it. Most are calls to the runtime. The rest
 /// bring a channel, or concern the resolver's window.
 fn invoked<R: Runtime>(invoke: Invoke<R>) -> bool {
@@ -103,12 +112,7 @@ fn invoked<R: Runtime>(invoke: Invoke<R>) -> bool {
     ];
     match Command::named(invoke.message.command()) {
         None => false,
-        Some(
-            Command::Fdc3Connect
-            | Command::Fdc3ChooseIntent
-            | Command::AnswerChoice
-            | Command::WatchEvents,
-        ) => ours(invoke),
+        Some(command) if OURS.contains(&command) => ours(invoke),
         Some(command) => {
             calls::queue(command, invoke);
             true
@@ -209,4 +213,37 @@ fn instance<R: Runtime>(
 ) -> Result<InstanceId, PlatformError> {
     let not_an_app = || to_platform_error(&RuntimeError::NotAnApp(command));
     instance_of(webview.label()).ok_or_else(not_an_app)
+}
+
+#[cfg(test)]
+mod tests {
+    use qordia_modules::Loaded;
+    use qordia_modules::fakes::listed;
+    use qordia_permissions::{Principal, check_command, decide};
+
+    use super::*;
+
+    /// A module's capability admits every command some permission could grant it, and leaves
+    /// the rest to the runtime, which the plugin's own commands never reach.
+    #[test]
+    fn the_plugin_runs_no_command_a_modules_capability_admits_but_the_runtime_refuses() {
+        let manifest = serde_json::json!({"id": "acme.dock", "version": "1.0.0", "engine": "*",
+            "title": "Dock", "main": "index.js"});
+        let at = url::Url::parse("https://modules.acme.example/dock/qordia-module.json").unwrap();
+        let module = qordia_modules::parse(manifest.to_string().as_bytes(), &at).unwrap();
+        let listed = listed(module);
+        let (module, entry) = (listed.module, listed.entry);
+        let granted = std::collections::BTreeSet::new();
+        let dock = Loaded {
+            module,
+            entry,
+            granted,
+        };
+        let who = Principal::Module(&dock);
+        let admitted = decide(who).commands;
+        for command in OURS {
+            let refused = check_command(who, command).is_err();
+            assert!(!(admitted.contains(&command) && refused), "{command:?}");
+        }
+    }
 }

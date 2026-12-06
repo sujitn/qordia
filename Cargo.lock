@@ -3820,6 +3820,7 @@ dependencies = [
  "qordia-types",
  "qordia-windows",
  "qordia-workspace",
+ "semver",
  "serde",
  "serde_json",
  "url",

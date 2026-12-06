@@ -91,6 +91,11 @@ fn a_module_joins_fdc3_as_itself_and_apps_never_see_its_window() {
 fn a_module_calls_with_its_own_permissions() {
     let (desk, audit) = signed_in();
     let module = Caller::Module(audit);
+    let me = desk
+        .call_as(&module, Command::CurrentModule, &json!({}))
+        .ok();
+    let described = json!({ "id": "acme.audit", "version": "1.2.0", "title": "Audit log" });
+    assert_eq!(me, described);
     let apps = desk.call_as(&module, Command::ListApps, &json!({})).ok();
     assert_eq!(apps[0]["appId"], "blotter");
     let refused = |command, args| desk.call_as(&module, command, &args).error();
@@ -108,6 +113,8 @@ fn a_module_calls_with_its_own_permissions() {
     let dock = desk.open("dock");
     let app = desk.call(&dock, Command::ShowWindow, &json!({ "shown": true }));
     assert_eq!(app.error().1, "`show_window` is for modules, not apps");
+    let app = desk.call(&dock, Command::CurrentModule, &json!({}));
+    assert_eq!(app.ok(), Value::Null);
 }
 
 #[test]

@@ -110,6 +110,8 @@ await fdc3.raiseIntent('ViewChart', { type: 'fdc3.instrument', id: { ticker: 'AA
   choice to the user, as the runtime's resolver window does. It returns the
   `{ intent, appId }` to raise at, or nothing when the user cancels. Without it the user
   cancels every choice, so a raise that needs one rejects with `UserCancelledResolution`.
+- `modules` runs [modules](modules.md#testing) on the desk, each from its manifest and its
+  definition.
 
 ## A desktop agent over another transport
 

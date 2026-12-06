@@ -1,3 +1,4 @@
 # @qordia/module
 
-defineModule() and the contribution-point types for Qordia modules. Stub until M6.
+`defineModule()` and the context a Qordia module's code gets. See
+[docs/modules.md](../../docs/modules.md).

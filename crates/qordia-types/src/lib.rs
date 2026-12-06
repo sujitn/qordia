@@ -8,6 +8,7 @@ pub mod generated;
 
 pub use generated::error_v1::{ErrorCode, PlatformError};
 pub use generated::fdc3;
+pub use generated::ipc_qordia_module_info_v1::ModuleInfo;
 pub use generated::ipc_qordia_session_v1 as session_v1;
 pub use generated::ipc_qordia_state_event_v1 as state_event_v1;
 pub use generated::ipc_qordia_user_v1::User;

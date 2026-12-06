@@ -37,6 +37,7 @@ objc2-core-graphics = { workspace = true }
 
 [dev-dependencies]
 qordia-core = { workspace = true, features = ["fakes"] }
+qordia-modules = { workspace = true, features = ["fakes"] }
 tempfile = { workspace = true }
 
 [build-dependencies]

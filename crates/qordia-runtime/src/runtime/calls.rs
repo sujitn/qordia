@@ -7,7 +7,7 @@ use qordia_permissions::{Command, Principal, check_command, check_window};
 use qordia_types::WorkspaceInfo;
 use qordia_types::session_v1::SessionState;
 use qordia_types::windows_v1 as wire;
-use qordia_types::{PlatformError, User, manifest_v1};
+use qordia_types::{ModuleInfo, PlatformError, User, manifest_v1};
 use qordia_windows::{Position, Size, Spot, WindowError};
 use qordia_workspace::Key;
 use serde::{Deserialize, Serialize, Serializer};
@@ -52,6 +52,8 @@ pub enum Answer {
     Value(Option<Value>),
     /// `list_workspaces`.
     Workspaces(Vec<WorkspaceInfo>),
+    /// `current_module`: `null` for an app.
+    Module(Option<ModuleInfo>),
 }
 
 /// Writes a token, for the app that asked for it.
@@ -196,6 +198,17 @@ impl Runtime {
             (Command::SaveWorkspace, Some(_)) => Ok(Next::Save(need(args.name, "name")?)),
             (Command::CurrentWindow, Some((me, Principal::App(_)))) => {
                 Ok(Next::Describe(me.clone()))
+            }
+            (Command::CurrentModule, Some((_, Principal::Module(loaded)))) => {
+                let module = &loaded.module;
+                Ok(Next::Answer(Answer::Module(Some(ModuleInfo {
+                    id: module.id.to_string(),
+                    version: module.version.to_string(),
+                    title: module.title.clone(),
+                }))))
+            }
+            (Command::CurrentModule, Some((_, Principal::App(_)))) => {
+                Ok(Next::Answer(Answer::Module(None)))
             }
             // A module's window hides rather than closes, so its module goes on.
             (Command::CloseWindow, Some((me, Principal::Module(_))))

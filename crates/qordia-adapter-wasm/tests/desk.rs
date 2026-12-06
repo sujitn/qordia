@@ -26,7 +26,8 @@ fn post(desk: &Desk, instance: &str, message: &str) -> Value {
 
 /// A desk with one blotter open and connected, and its instance id.
 fn connected() -> (Desk, String) {
-    let desk = Desk::new(MANIFEST, 0).unwrap();
+    let desk = Desk::new(MANIFEST, "[]", 0).unwrap();
+    desk.start().unwrap();
     let blotter = desk.open("blotter").unwrap();
     let joined = done(desk.connect(&blotter, 0));
     assert_eq!(joined["messages"], json!([]));
@@ -108,7 +109,8 @@ fn a_user_has_signed_in_to_a_desk_that_needs_one() {
     });
     manifest["apps"][0]["auth"] = json!({ "scopes": ["openid", "trades"] });
     let now = 1_796_211_045_000;
-    let desk = Desk::new(&manifest.to_string(), now).unwrap();
+    let desk = Desk::new(&manifest.to_string(), "[]", now).unwrap();
+    desk.start().unwrap();
     let blotter = desk.open("blotter").unwrap();
     let call =
         |command, args| done(desk.call(0, &blotter, command, args, now))["answers"][0][1].take();
@@ -126,8 +128,22 @@ fn a_user_has_signed_in_to_a_desk_that_needs_one() {
 
 #[test]
 fn mistakes_are_reported_as_text() {
-    let problems = Desk::new(r#"{"apps": []}"#, 0).err().unwrap();
+    let problems = Desk::new(r#"{"apps": []}"#, "[]", 0).err().unwrap();
     assert!(problems.contains("platform"), "{problems}");
+    let module = r#"[{"id": "acme.audit", "version": "1.0.0", "engine": ">=9", "title": "Audit",
+        "main": "index.js"}]"#;
+    let problems = Desk::new(MANIFEST, module, 0).err().unwrap();
+    assert!(problems.contains("needs Qordia >=9"), "{problems}");
+    // As in the runtime, a module that loses out on what it asked for still runs.
+    let resolves = json!(["intents.resolve"]);
+    let both = json!([
+        {"id": "acme.a", "version": "1.0.0", "engine": "*", "title": "A", "main": "a.js",
+         "permissions": resolves},
+        {"id": "acme.b", "version": "1.0.0", "engine": "*", "title": "B", "main": "b.js",
+         "permissions": resolves},
+    ]);
+    let desk = Desk::new(MANIFEST, &both.to_string(), 0).unwrap();
+    assert_eq!(done(desk.start())["launches"].as_array().unwrap().len(), 2);
     let (desk, blotter) = connected();
     assert_eq!(
         desk.open("chart").unwrap_err(),
@@ -141,4 +157,27 @@ fn mistakes_are_reported_as_text() {
     assert!(desk.call(0, &blotter, "format_disk", "{}", 0).is_err());
     assert!(desk.call(0, &blotter, "list_windows", "{", 0).is_err());
     assert!(desk.call(0, "", "list_windows", "{}", 0).is_err());
+}
+
+#[test]
+fn a_modules_window_is_reported_as_the_desk_starts_and_calls_as_the_module() {
+    let module = json!([{"id": "acme.audit", "version": "1.2.0", "engine": "*",
+        "title": "Audit log", "main": "index.js", "permissions": ["apps.launch"]}]);
+    let desk = Desk::new(MANIFEST, &module.to_string(), 0).unwrap();
+    let started = done(desk.start());
+    let launch = &started["launches"][0];
+    assert_eq!(launch["appId"], "acme.audit");
+    assert_eq!(launch["module"], true);
+    let audit = launch["instanceId"].as_str().unwrap();
+    let call = |instance, command| done(desk.call(0, instance, command, "{}", 0));
+    let me = call(audit, "current_module")["answers"][0][1].take();
+    assert_eq!(
+        me["Ok"],
+        json!({"id": "acme.audit", "version": "1.2.0", "title": "Audit log"})
+    );
+    let apps = call(audit, "list_apps")["answers"][0][1].take();
+    assert_eq!(apps["Ok"][0]["appId"], "blotter");
+    let blotter = desk.open("blotter").unwrap();
+    let app = call(&blotter, "current_module")["answers"][0][1].take();
+    assert_eq!(app, json!({ "Ok": null }));
 }

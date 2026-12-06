@@ -1,0 +1,96 @@
+# Writing a module
+
+A module is code the desk runs in a window of its own, with the permissions its manifest asks for.
+The desk's dock, launcher, notification center and intent resolver are modules, and a company adds
+its own the same way. A module is a folder with a `qordia-module.json` and a prebuilt ES module
+script, shipped as an npm package, a folder next to the desk's manifest, or a folder at a URL. The
+desk lists it in its [`modules`](manifest.md#modules). Nothing needs Rust.
+
+```json
+{
+  "$schema": "https://qordia.dev/schemas/module-manifest.v1.json",
+  "id": "acme.audit-log",
+  "version": "1.0.0",
+  "engine": "*",
+  "title": "Audit log",
+  "main": "dist/index.js",
+  "permissions": ["windows.manage"],
+  "window": { "width": 480, "height": 360, "alwaysOnTop": true }
+}
+```
+
+```ts
+import { defineModule } from '@qordia/module';
+
+export default defineModule({
+  async activate({ fdc3, window, events }) {
+    await fdc3.joinUserChannel('fdc3.channel.1');
+    await fdc3.addContextListener(null, (context) => log(context));
+    await events.on('app.closed', ({ window: closed }) => log(`${closed.title} closed`));
+    await window.show();
+  },
+  deactivate() {
+    flushLog();
+  },
+});
+```
+
+## The manifest
+
+- `id`: lowercase letters and digits, with `.` and `-` inside. FDC3 knows the module by it, as its
+  `appId`, and no app or other module of the desk may have it.
+- `version`: the module's version, such as `1.2.0`.
+- `engine`: the runtime versions it works with, as a range such as `^0.4.0`. A desk whose runtime
+  is outside it leaves the module out, and logs why.
+- `title`, and `description`: for people.
+- `main`: the script, in the module's folder. It runs as a `<script type="module">` on a page of
+  its own, at an origin of its own.
+- `permissions`: what the module may use, from the same list as apps', plus four for modules only
+  (see [the manifest](manifest.md#modules)). The desk may give it fewer.
+- `window`: the size and look of its window: `width`, `height`, `resizable`, `frame`,
+  `alwaysOnTop` and `taskbar`.
+
+## Its window
+
+The module's window opens hidden when someone signs in, or as the desk starts if it has no
+sign-in, and the module's code runs then. It shows when the module calls `window.show()`, hides
+while the desk is locked, and closes a second after the user signs out. `window.close()`, and the
+user closing it, hide it. The window stays on the module's own page.
+
+## Its context
+
+`defineModule(definition)` runs `definition.activate(context)` once, as the window loads, and
+`definition.deactivate()` once, when the user signs out or the page goes away. Outside a module's
+window, such as in a test, it only returns `definition`. The context has:
+
+- `module`: the module's `id`, `version` and `title`.
+- `fdc3`: the module's own `window.fdc3`.
+- `window`: `show({ focus })` and `hide()`, for its own window.
+- `windows`, `events` and `workspaces`: as in [`@qordia/platform`](platform.md), for app windows.
+  Opening one needs `apps.launch`, controlling any app's needs `windows.manage`, and workspaces
+  need `workspaces.manage`.
+- `auth`: `signOut()`, which needs `auth.signOut`, and `onSessionChange(handler)`.
+
+A module gets no access tokens, no state of its own, and nothing of the user. Every call rejects
+with a `QordiaError`. One the module lacks a permission for rejects with `permission_denied`, whose
+message names the permission and the file to add it to: the module's `qordia-module.json`, or the
+desk's `qordia.json` when the desk's entry for the module leaves it out.
+
+## Testing
+
+[`@qordia/testing`](fdc3.md#testing-apps-without-the-runtime) runs modules on the real runtime,
+compiled to WebAssembly:
+
+```ts
+import { createDesk } from '@qordia/testing';
+
+import manifest from '../qordia-module.json';
+import auditLog from './index';
+
+const desk = await createDesk(deskManifest, { modules: [{ manifest, definition: auditLog }] });
+const { fdc3 } = await desk.connect('blotter');
+```
+
+Each module is on the desk as if its package were installed, with no ceiling. Its window opens as
+the desk starts, and `createDesk` resolves once every module has activated, or rejects with the
+error of one that failed.

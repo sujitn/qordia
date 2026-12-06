@@ -1,14 +1,17 @@
 /**
- * Runs apps against the real Qordia runtime, compiled to WebAssembly, without the shell: in
- * Vitest, Jest or a browser test runner.
+ * Runs apps and modules against the real Qordia runtime, compiled to WebAssembly, without the
+ * shell: in Vitest, Jest or a browser test runner.
  *
  * @packageDocumentation
  */
 import type { DesktopAgent } from '@finos/fdc3-standard';
+import { type ModuleDefinition, runModule } from '@qordia/module';
 import { type Platform, createPlatform } from '@qordia/platform';
 import {
+  type Connection,
   type DeskEvent,
   type Ipc,
+  type ModuleManifest,
   type PlatformError,
   type PlatformManifest,
   QordiaError,
@@ -53,18 +56,45 @@ export interface DeskOptions {
    * as the user would in the runtime's resolver window. Without it, the user cancels.
    */
   chooseIntent?: ChooseIntent;
+  /**
+   * The desk's modules, each as if its package were installed, with no ceiling: the desk's own
+   * `modules` are not loaded. Their windows open as the desk starts, and again for each new
+   * session, and `createDesk` resolves once each has activated.
+   */
+  modules?: TestModule[];
+}
+
+/** A module of a test desk. */
+export interface TestModule {
+  /** Its `qordia-module.json`. */
+  manifest: ModuleManifest;
+  /** Its code, as its script passes it to `defineModule`. */
+  definition: ModuleDefinition;
 }
 
 /** What the runtime did with one input. */
 interface Done {
   messages: { to: string; message: AgentMessage }[];
   events: { to: string[]; event: DeskEvent }[];
-  launches: { instanceId: string; appId: string }[];
+  launches: Launch[];
   /** The calls it answered, by number. */
   answers: [number, Answer][];
 }
 
 type Answer = { Ok: unknown } | { Err: PlatformError };
+
+/** A window the runtime opened: an app's, or with `module`, a module's. */
+interface Launch {
+  instanceId: string;
+  appId: string;
+  module: boolean;
+}
+
+/** What the page in a window gets. */
+interface Page {
+  connection: Connection;
+  fdc3: DesktopAgent;
+}
 
 /** How often the runtime hears that time has passed, in milliseconds. */
 const TICK = 100;
@@ -75,17 +105,21 @@ const cancel: ChooseIntent = () => Promise.resolve();
 /**
  * A desk for the apps of `manifest`, the platform manifest (`qordia.json`). Relative URLs in it
  * resolve as for a manifest served over https. If users sign in to the desk, one has, with the id
- * `alice`, and apps get a token for any scopes they declare.
+ * `alice`, and apps get a token for any scopes they declare. Rejects if a module fails to
+ * activate.
  */
 export async function createDesk(
   manifest: PlatformManifest,
   options: DeskOptions = {},
 ): Promise<TestDesk> {
   await loadRuntime();
-  return new WasmDesk(
-    deskCall(() => new Desk(JSON.stringify(manifest), now())),
+  const modules = JSON.stringify((options.modules ?? []).map((module) => module.manifest));
+  const desk = new WasmDesk(
+    deskCall(() => new Desk(JSON.stringify(manifest), modules, now())),
     options,
   );
+  await desk.start();
+  return desk;
 }
 
 class WasmDesk implements TestDesk {
@@ -103,23 +137,20 @@ class WasmDesk implements TestDesk {
   }
 
   async connect(appId: string): Promise<TestApp> {
-    return this.#start(
+    return this.#app(
       deskCall(() => this.#desk.open(appId)),
       appId,
     );
   }
 
-  async #start(instanceId: string, appId: string): Promise<TestApp> {
-    const joined = deskCall(() => this.#desk.connect(instanceId, now()));
-    const ipc = this.#ipc(instanceId);
-    const messaging = new QordiaMessaging({ appId, instanceId }, (message) =>
-      ipc.invoke('fdc3_post', { message }),
-    );
-    this.#agents.set(instanceId, messaging);
-    this.#deliver(joined);
-    const fdc3 = createDesktopAgent(messaging, this.#options.chooseIntent ?? cancel);
-    await fdc3.connect();
-    const connection = createConnection(ipc);
+  /** Starts the desk, and resolves once the modules whose windows it opened have activated. */
+  async start(): Promise<void> {
+    const { launches } = JSON.parse(deskCall(() => this.#desk.start())) as Done;
+    await Promise.all(launches.map((launch) => this.#run(launch)));
+  }
+
+  async #app(instanceId: string, appId: string): Promise<TestApp> {
+    const { connection, fdc3 } = await this.#page(instanceId, appId);
     const install = (): Promise<void> => {
       installConnection(connection);
       Object.assign(globalThis, { fdc3 });
@@ -130,6 +161,29 @@ class WasmDesk implements TestDesk {
       return Promise.resolve();
     };
     return { ...createPlatform(connection), fdc3, install };
+  }
+
+  async #module(instanceId: string, moduleId: string): Promise<void> {
+    const page = await this.#page(instanceId, moduleId);
+    const module = this.#options.modules?.find(({ manifest }) => manifest.id === moduleId);
+    if (module === undefined) {
+      throw new Error(`the test desk has no module ${moduleId}`);
+    }
+    await runModule(module.definition, page.connection, page.fdc3);
+  }
+
+  /** The page in the window of `instanceId`, of `appId`, once it has joined the agent. */
+  async #page(instanceId: string, appId: string): Promise<Page> {
+    const joined = deskCall(() => this.#desk.connect(instanceId, now()));
+    const ipc = this.#ipc(instanceId);
+    const messaging = new QordiaMessaging({ appId, instanceId }, (message) =>
+      ipc.invoke('fdc3_post', { message }),
+    );
+    this.#agents.set(instanceId, messaging);
+    this.#deliver(joined);
+    const fdc3 = createDesktopAgent(messaging, this.#options.chooseIntent ?? cancel);
+    await fdc3.connect();
+    return { connection: createConnection(ipc), fdc3 };
   }
 
   /** What carries the calls of the page in the window of `instanceId`. */
@@ -175,9 +229,9 @@ class WasmDesk implements TestDesk {
         this.#watchers.get(instanceId)?.(event);
       }
     }
-    for (const { instanceId, appId } of done.launches) {
-      this.#launch(instanceId, appId).catch((error: unknown) => {
-        console.error(`Qordia: the test desk could not start ${appId}`, error);
+    for (const launch of done.launches) {
+      this.#run(launch).catch((error: unknown) => {
+        console.error(`Qordia: the test desk could not start ${launch.appId}`, error);
       });
     }
     for (const [call, answer] of done.answers) {
@@ -185,8 +239,13 @@ class WasmDesk implements TestDesk {
     }
   }
 
+  /** Runs the page of a window the runtime opened. */
+  #run({ instanceId, appId, module }: Launch): Promise<void> {
+    return module ? this.#module(instanceId, appId) : this.#launch(instanceId, appId);
+  }
+
   async #launch(instanceId: string, appId: string): Promise<void> {
-    const app = await this.#start(instanceId, appId);
+    const app = await this.#app(instanceId, appId);
     await this.#options.onLaunch?.(appId, app);
   }
 }

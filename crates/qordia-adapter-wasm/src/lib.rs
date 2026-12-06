@@ -10,14 +10,16 @@ use std::sync::{Arc, Mutex};
 
 use qordia_auth::fakes::{FakeEntropy, FakePresence, MemorySecrets};
 use qordia_core::fakes::{FakeClock, SequentialIdGen};
-use qordia_core::{AppId, Clock, InstanceId, Timestamp, lock};
+use qordia_core::{AppId, Clock, InstanceId, Limit, Timestamp, lock};
 use qordia_fdc3::fakes::RecordingTransport;
+use qordia_manifest::Manifest;
 use qordia_modules::Registry;
+use qordia_modules::fakes::listed;
 use qordia_permissions::Command;
 use qordia_runtime::{Answer, Caller, Event, EventSink, Ports, Runtime};
 use qordia_types::PlatformError;
 use qordia_windows::fakes::{FakeWindowHost, Request};
-use qordia_windows::{HostEvent, WindowSpec};
+use qordia_windows::{HostEvent, Kind, WindowSpec};
 use qordia_workspace::fakes::MemoryStore;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -48,13 +50,13 @@ pub struct Desk {
 type Answered = (u32, Result<Answer, PlatformError>);
 
 /// What the runtime did with one input, as JSON for the test kit.
-#[derive(Serialize)]
+#[derive(Default, Serialize)]
 struct Done {
     /// Each desktop agent message, with the instance it goes to, in order.
     messages: Vec<Delivery>,
     /// What happened to windows, with the instances that may hear of it, in order.
     events: Vec<Happened>,
-    /// The app instances to start.
+    /// The app and module instances to start.
     launches: Vec<Started>,
     answers: Vec<Answered>,
 }
@@ -70,6 +72,8 @@ struct Delivery {
 struct Started {
     instance_id: String,
     app_id: String,
+    /// Whether it is a module's window.
+    module: bool,
 }
 
 #[derive(Serialize)]
@@ -93,17 +97,22 @@ impl EventSink for Events {
 
 #[wasm_bindgen]
 impl Desk {
-    /// A desk for `manifest`, a platform manifest (`qordia.json`) as JSON, at `now`. If users sign
-    /// in to it, one has.
+    /// A desk for `manifest`, a platform manifest (`qordia.json`) as JSON, with the modules of
+    /// `modules`, a JSON array of module manifests (`qordia-module.json`), at `now`. [`start`]
+    /// starts it.
+    ///
+    /// [`start`]: Desk::start
     ///
     /// # Errors
     ///
-    /// The manifest's problems, each with its fix.
+    /// The manifests' problems, each with its fix, or the problems of the modules when the desk
+    /// would leave one out.
     #[wasm_bindgen(constructor)]
-    pub fn new(manifest: &str, now: u64) -> Result<Desk, String> {
+    pub fn new(manifest: &str, modules: &str, now: u64) -> Result<Desk, String> {
         let location = Url::parse(LOCATION).map_err(|e| e.to_string())?;
         let manifest =
             qordia_manifest::parse(manifest.as_bytes(), &location).map_err(|e| e.to_string())?;
+        let modules = registry(&manifest, modules, &location)?;
         let host = Arc::new(FakeWindowHost::new());
         let sent = Arc::new(RecordingTransport::new());
         let events = Arc::new(Events::default());
@@ -124,7 +133,7 @@ impl Desk {
             sync: None,
         };
         let desk = Self {
-            runtime: Runtime::new(manifest, Registry::default(), ports),
+            runtime: Runtime::new(manifest, modules, ports),
             host,
             sent,
             events,
@@ -133,18 +142,35 @@ impl Desk {
             answers: Arc::default(),
             focused: Cell::new(None),
         };
-        desk.runtime.start();
+        Ok(desk)
+    }
+
+    /// Starts the desk and signs its user in, if it has sign-in, which opens the start workspace
+    /// and the modules' windows. It closes the workspace's, as a test opens the windows it wants,
+    /// and returns the modules' as launches. Call it once, before any other input.
+    ///
+    /// # Errors
+    ///
+    /// When a window could not open or close.
+    pub fn start(&self) -> Result<String, String> {
+        self.runtime.start();
         let (user, sign_in) = (Caller::Launcher, Command::SignIn);
-        desk.runtime
+        self.runtime
             .call(&user, sign_in, &json!({}), Box::new(drop));
-        // That opens the start workspace. A test opens the windows it wants.
-        for window in desk.settle()? {
+        let (modules, apps): (Vec<_>, Vec<_>) =
+            self.settle()?.into_iter().partition(|window| window.module);
+        for window in apps {
             let instance = InstanceId::parse(&window.instance_id).map_err(|e| e.to_string())?;
-            let closed = desk.runtime.on_host_event(&HostEvent::Closed(instance));
+            let closed = self.runtime.on_host_event(&HostEvent::Closed(instance));
             closed.map_err(|e| e.to_string())?;
         }
-        desk.done()?;
-        Ok(desk)
+        // No page has joined yet to hear what starting did.
+        self.done()?;
+        let started = Done {
+            launches: modules,
+            ..Done::default()
+        };
+        serde_json::to_string(&started).map_err(|e| e.to_string())
     }
 
     /// Opens a window of the app `app_id`, as the desk's user would, and returns its instance
@@ -190,7 +216,11 @@ impl Desk {
         now: u64,
     ) -> Result<String, String> {
         self.clock.set(Timestamp::from_millis(now));
-        let caller = Caller::App(InstanceId::parse(instance_id).map_err(|e| e.to_string())?);
+        let instance = InstanceId::parse(instance_id).map_err(|e| e.to_string())?;
+        let caller = match self.runtime.window_key(&instance) {
+            Ok((Kind::Module, _)) => Caller::Module(instance),
+            _ => Caller::App(instance),
+        };
         let known = Command::named(command);
         let command = known.ok_or_else(|| format!("no command is named `{command}`"))?;
         let args: Value = serde_json::from_str(args).map_err(|e| e.to_string())?;
@@ -240,6 +270,7 @@ impl Desk {
                 launches.push(Started {
                     instance_id: spec.instance.to_string(),
                     app_id: spec.app.to_string(),
+                    module: spec.kind == Kind::Module,
                 });
             }
             for report in self.reports(&request) {
@@ -265,4 +296,30 @@ impl Desk {
         });
         blurred.into_iter().chain(request.report())
     }
+}
+
+/// The registry of `modules`, a JSON array of module manifests, for the desk of `manifest` at
+/// `location`. Each is listed as if from npm, with no ceiling, and checked against this runtime's
+/// version. As in the runtime, a module keeps running when one of its contributions is dropped.
+fn registry(manifest: &Manifest, modules: &str, location: &Url) -> Result<Registry, String> {
+    let modules: Vec<Value> = serde_json::from_str(modules).map_err(|e| e.to_string())?;
+    Limit::Modules
+        .check(modules.len())
+        .map_err(|e| e.to_string())?;
+    let mut list = Vec::new();
+    for (n, module) in modules.iter().enumerate() {
+        let at = location.join(&format!("modules/{n}/qordia-module.json"));
+        let at = at.map_err(|e| e.to_string())?;
+        let parsed = qordia_modules::parse(module.to_string().as_bytes(), &at);
+        list.push(listed(parsed.map_err(|e| e.to_string())?));
+    }
+    let apps: Vec<AppId> = manifest.apps().iter().map(|app| app.id.clone()).collect();
+    let version = semver::Version::parse(env!("CARGO_PKG_VERSION")).map_err(|e| e.to_string())?;
+    let count = list.len();
+    let (registry, problems) = Registry::build(list, &apps, &version);
+    if registry.modules().len() < count {
+        let problems: Vec<String> = problems.iter().map(ToString::to_string).collect();
+        return Err(problems.join("\n"));
+    }
+    Ok(registry)
 }

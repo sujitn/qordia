@@ -45,7 +45,7 @@ export interface ModuleManifest {
    */
   description?: string;
   /**
-   * The module's prebuilt ES module script, relative to this file, such as `dist/index.js`. Its default export is the module's definition, from `defineModule()`.
+   * The module's prebuilt ES module script, relative to this file, such as `dist/index.js`. It passes the module's definition to `defineModule()` from `@qordia/module`, which runs it.
    */
   main: string;
   /**
