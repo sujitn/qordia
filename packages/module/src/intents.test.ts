@@ -116,3 +116,44 @@ describe('an onChoose listener', () => {
     expect(unwatched).toHaveBeenCalledOnce();
   });
 });
+
+describe('module listeners', () => {
+  const stops = (calls: [string, unknown][]) =>
+    calls.filter(([, args]) => (args as { listening?: boolean }).listening === false);
+
+  it('keep the runtime listening until the last one unsubscribes', async () => {
+    const { connection, calls, hear } = page();
+    const intents = createIntents(connection);
+    const [first, second] = [
+      vi.fn(() => Promise.resolve(null)),
+      vi.fn(() => Promise.resolve(null)),
+    ];
+    const one = await intents.onChoose(first);
+    const two = await intents.onChoose(second);
+    await one.unsubscribe();
+    await one.unsubscribe();
+    hear(requested(1));
+    expect([first.mock.calls.length, second.mock.calls.length, stops(calls).length]).toEqual([
+      0, 1, 0,
+    ]);
+    await two.unsubscribe();
+    expect(stops(calls)).toEqual([['listen_choices', { listening: false }]]);
+  });
+
+  it('stop hearing even when the runtime cannot be told', async () => {
+    const { connection, hear } = page();
+    const refused = new QordiaError({ code: 'unavailable', message: 'the runtime has gone' });
+    const failing = {
+      ...connection,
+      invoke: <T>(command: string, args?: Record<string, unknown>): Promise<T> =>
+        args?.['listening'] === false
+          ? Promise.reject(refused)
+          : connection.invoke<T>(command, args),
+    };
+    const handler = vi.fn(() => Promise.resolve(null));
+    const listener = await createIntents(failing).onChoose(handler);
+    await expect(listener.unsubscribe()).rejects.toBe(refused);
+    hear(requested(1));
+    expect(handler).not.toHaveBeenCalled();
+  });
+});

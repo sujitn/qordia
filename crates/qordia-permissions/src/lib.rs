@@ -108,6 +108,7 @@ const fn grant(command: Command) -> Grant {
         | Command::DeleteWorkspace
         | Command::SetDefaultWorkspace => Grant::Listed(Permission::WorkspacesManage),
         Command::AnswerChoice | Command::ListenChoices => Grant::Listed(Permission::IntentsResolve),
+        Command::ListenNotifications => Grant::Listed(Permission::NotificationsManage),
         Command::GetSession | Command::SignIn | Command::CancelSignIn => Grant::BuiltIn,
         Command::CurrentWindow
         | Command::DeleteState
@@ -119,7 +120,8 @@ const fn grant(command: Command) -> Grant {
         | Command::SaveAppState
         | Command::SetState => Grant::Apps,
         Command::ShowWindow | Command::ListMonitors => Grant::Modules,
-        Command::CurrentModule
+        Command::CreateNotification
+        | Command::CurrentModule
         | Command::Fdc3Connect
         | Command::Fdc3Post
         | Command::Fdc3ChooseIntent
@@ -129,6 +131,15 @@ const fn grant(command: Command) -> Grant {
         | Command::MoveWindow
         | Command::ResizeWindow
         | Command::WatchEvents => Grant::Everyone,
+    }
+}
+
+/// The permission a manifest must list to call `command`, if one does.
+#[must_use]
+pub const fn listed_permission(command: Command) -> Option<Permission> {
+    match grant(command) {
+        Grant::Listed(permission) => Some(permission),
+        _ => None,
     }
 }
 

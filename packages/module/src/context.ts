@@ -16,6 +16,7 @@ import {
 } from '@qordia/protocol';
 
 import { type IntentChoices, createIntents } from './intents';
+import { type ModuleNotifications, createModuleNotifications } from './notifications';
 
 /**
  * What a module's code gets. Every call rejects with a `QordiaError`. One that needs a permission
@@ -42,6 +43,8 @@ export interface ModuleContext {
   readonly auth: Pick<Auth, 'signOut' | 'onSessionChange'>;
   /** The choices the user makes when more than one app can handle an intent. */
   readonly intents: IntentChoices;
+  /** Notifications for the user, and showing the desk's as its notification center. */
+  readonly notifications: ModuleNotifications;
 }
 
 /** The module's own window. */
@@ -62,7 +65,7 @@ export function createContext(
   connection: Connection,
   fdc3: DesktopAgent,
 ): ModuleContext {
-  const { windows, events, workspaces, auth } = createPlatform(connection);
+  const { windows, events, workspaces, auth, notifications } = createPlatform(connection);
   return {
     module,
     fdc3,
@@ -84,5 +87,6 @@ export function createContext(
     workspaces,
     auth,
     intents: createIntents(connection),
+    notifications: createModuleNotifications(connection, notifications),
   };
 }

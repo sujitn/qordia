@@ -12,15 +12,16 @@ use std::time::Duration;
 
 use qordia_auth::fakes::{FakeBrowser, FakeEntropy, FakeIdp, FakePresence, MemorySecrets, reports};
 use qordia_core::fakes::{FakeClock, SequentialIdGen};
-use qordia_core::{AppId, InstanceId, Timestamp, lock};
+use qordia_core::{AppId, InstanceId, Timestamp};
 use qordia_fdc3::fakes::RecordingTransport;
 use qordia_manifest::Manifest;
 use qordia_modules::Registry;
 use qordia_modules::fakes::listed;
 use qordia_permissions::Command;
+use qordia_runtime::fakes::{RecordingEvents, RecordingNotifier};
 use qordia_runtime::{
-    Caller, Event, EventSink, Fetch, FetchError, Fetched, ManifestSource, Ports, Runtime,
-    StateService, StateSync, load_manifest,
+    Caller, Fetch, FetchError, Fetched, ManifestSource, Ports, Runtime, StateService, StateSync,
+    load_manifest,
 };
 use qordia_types::{ErrorCode, PlatformError};
 use qordia_windows::fakes::{FakeWindowHost, Request};
@@ -65,24 +66,6 @@ pub(crate) fn no_fetch() -> CannedFetch {
     CannedFetch(Err(FetchError::Failed("not used".to_owned())))
 }
 
-/// Records every event, as pages get it, with the instances that may hear of it.
-#[derive(Default)]
-pub(crate) struct Recorder(Mutex<Vec<(Value, Vec<InstanceId>)>>);
-
-impl Recorder {
-    /// The events since the last look.
-    pub(crate) fn take(&self) -> Vec<(Value, Vec<InstanceId>)> {
-        std::mem::take(&mut *lock(&self.0))
-    }
-}
-
-impl EventSink for Recorder {
-    fn publish(&self, event: &Event, audience: &[InstanceId]) {
-        let event = serde_json::to_value(event).unwrap();
-        lock(&self.0).push((event, audience.to_vec()));
-    }
-}
-
 /// Where users sign in.
 pub(crate) const ISSUER: &str = "https://login.acme.example";
 
@@ -121,7 +104,8 @@ impl Answered {
 pub(crate) struct Desk {
     pub(crate) runtime: Runtime,
     pub(crate) host: Arc<FakeWindowHost>,
-    pub(crate) events: Arc<Recorder>,
+    pub(crate) events: Arc<RecordingEvents>,
+    pub(crate) notifier: Arc<RecordingNotifier>,
     pub(crate) sent: Arc<RecordingTransport>,
     pub(crate) clock: Arc<FakeClock>,
     pub(crate) idp: Arc<FakeIdp>,
@@ -291,7 +275,10 @@ pub(crate) fn desk_with_modules(manifest: Manifest, modules: &[Value]) -> Desk {
     });
     let apps: Vec<AppId> = manifest.apps().iter().map(|app| app.id.clone()).collect();
     let (registry, problems) = Registry::build(listed.collect(), &apps, &Version::new(0, 1, 0));
-    assert_eq!(registry.modules().len(), modules.len(), "{problems:?}");
+    assert!(
+        problems.iter().all(|problem| !problem.left_out),
+        "{problems:?}"
+    );
     desk_with(manifest, registry, Arc::default(), None)
 }
 
@@ -301,9 +288,10 @@ pub(crate) fn desk_with(
     store: Arc<MemoryStore>,
     service: Option<Arc<dyn StateService>>,
 ) -> Desk {
-    let (host, events) = (
+    let (host, events, notifier) = (
         Arc::new(FakeWindowHost::new()),
-        Arc::new(Recorder::default()),
+        Arc::new(RecordingEvents::default()),
+        Arc::new(RecordingNotifier::default()),
     );
     let sent = Arc::new(RecordingTransport::new());
     let clock = Arc::new(FakeClock::new(Timestamp::from_millis(1_796_211_045_123)));
@@ -321,6 +309,7 @@ pub(crate) fn desk_with(
         host: host.clone(),
         ids: Arc::new(SequentialIdGen::new()),
         events: events.clone(),
+        notifier: notifier.clone(),
         transport: sent.clone(),
         clock: clock.clone(),
         idp: idp.clone(),
@@ -335,6 +324,7 @@ pub(crate) fn desk_with(
         runtime: Runtime::new(manifest, modules, ports),
         host,
         events,
+        notifier,
         sent,
         clock,
         idp,

@@ -115,6 +115,9 @@ await fdc3.raiseIntent('ViewChart', { type: 'fdc3.instrument', id: { ticker: 'AA
   desk without one a raise that needs the user rejects with `UserCancelledResolution`.
 - `modules` runs [modules](modules.md#testing) on the desk, each from its manifest and its
   definition.
+- `desk.systemNotifications` lists the `{ title, body }` of each
+  [notification](platform.md#notifications) the operating system showed, as the shell would: on a
+  desk without a notification center, or once one has waited ten seconds for the center.
 
 ## A desktop agent over another transport
 

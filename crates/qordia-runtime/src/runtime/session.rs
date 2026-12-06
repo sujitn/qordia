@@ -11,7 +11,7 @@ use qordia_types::session_v1::{SessionEvent, SessionEventType, SessionState};
 use qordia_workspace::UserKey;
 
 use super::Runtime;
-use super::calls::{Answer, Reply};
+use super::answers::{Answer, Reply};
 use crate::error::{RuntimeError, to_platform_error};
 use crate::events::Event;
 

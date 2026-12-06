@@ -82,6 +82,8 @@ and modules. `intents.resolve`, `notifications.manage`, `broadcasts.intercept` a
 are for modules only, and a manifest that grants one to an app is rejected. `desk.inspect` works
 only on a desk started with `--dev`. Only the first module granted `intents.resolve` answers
 intent choices, and only the first granted `notifications.manage` receives notifications.
+Another module granted either is told so when it listens. The runtime adds the contributed
+notification actions to each notification, so the center needs no call to look them up.
 
 The `Permission` enum is written once, in `platform-manifest.v1.json`. The module manifest refers
 to it with `$ref`, and codegen turns such a reference into the other schema's type in Rust (a
@@ -102,7 +104,9 @@ and logged, and the user sees one notification; the desk still starts.
 
 The kernel keeps what must work with no modules: the sign-in page, the tray with Quit, the system
 notification when no module receives notifications, and `UserCancelledResolution` when no module
-answers intent choices.
+answers intent choices. The runtime shows system notifications with `notify-rust`, not Tauri's
+notification plugin, because the plugin replaces `window.Notification` in every page, an app's
+too, with one that calls a command apps are not granted.
 
 ### Contributions are merged in the desk's order
 

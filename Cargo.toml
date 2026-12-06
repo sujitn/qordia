@@ -36,6 +36,7 @@ getrandom = "0.4"
 jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
 keyring-core = "1.1"
 native-tls = "0.2"
+notify-rust = "4.19"
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["CGEventSource", "CGEventTypes"] }
 percent-encoding = "2"
 postgres-native-tls = "0.5"

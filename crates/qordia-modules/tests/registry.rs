@@ -94,6 +94,16 @@ fn modules_the_desk_cannot_run_are_refused() {
 }
 
 #[test]
+fn only_a_refusal_leaves_a_module_out() {
+    let resolves = json!({"permissions": ["intents.resolve"]});
+    let (one, two) = (listed("acme.one", &resolves), listed("acme.two", &resolves));
+    let newer = listed("acme.newer", &json!({"engine": "^0.5.0"}));
+    let (_, problems) = Registry::build(vec![newer, one, two], &[], &runtime());
+    let left_out: Vec<bool> = problems.iter().map(|problem| problem.left_out).collect();
+    assert_eq!(left_out, [true, false]);
+}
+
+#[test]
 fn a_pre_release_runtime_runs_the_modules_of_its_release() {
     let beta = Version::parse("0.4.1-beta.1").unwrap();
     let (registry, problems) = Registry::build(vec![listed("acme.audit", &json!({}))], &[], &beta);
@@ -130,6 +140,7 @@ fn only_the_first_module_granted_a_role_has_it() {
         listed("acme.one", &resolves),
         listed("acme.two", &resolves),
     ]);
+    assert_eq!(ids(&registry), ["acme.one", "acme.two"]);
     assert_eq!(registry.resolver(), Some(&id("acme.one")));
     assert_eq!(registry.notification_center(), Some(&id("acme.one")));
     assert_eq!(problems.len(), 2);

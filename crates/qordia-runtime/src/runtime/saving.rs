@@ -11,7 +11,7 @@ use qordia_workspace::{Key, UserKey, VERSION, check_value};
 use serde_json::Value;
 
 use super::Runtime;
-use super::calls::{Answer, Reply};
+use super::answers::{Answer, Reply};
 use super::layouts::{Phase, SETTLE_TIMEOUT};
 use crate::error::{RuntimeError, to_platform_error};
 use crate::events::Event;

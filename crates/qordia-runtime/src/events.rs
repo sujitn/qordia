@@ -3,6 +3,7 @@
 use qordia_core::InstanceId;
 use qordia_types::choice_cancelled_v1::ChoiceCancelled;
 use qordia_types::choice_requested_v1::ChoiceRequested;
+use qordia_types::notification_created_v1::NotificationCreated;
 use qordia_types::session_v1::SessionEvent;
 use qordia_types::state_event_v1::StateEvent;
 use qordia_types::windows_v1::WindowEvent;
@@ -25,6 +26,8 @@ pub enum Event {
     ChoiceRequested(ChoiceRequested),
     /// A choice the resolver module was asked no longer waits.
     ChoiceCancelled(ChoiceCancelled),
+    /// The notification center module is given a notification to show.
+    NotificationCreated(NotificationCreated),
 }
 
 /// The `EventSink` port: where the runtime publishes events.
@@ -32,4 +35,11 @@ pub trait EventSink: Send + Sync {
     /// Publishes one event to the pages of `audience`, the only instances that may hear of it.
     /// It must not block or call back into the runtime.
     fn publish(&self, event: &Event, audience: &[InstanceId]);
+}
+
+/// The `SystemNotifier` port: the operating system's notifications, for a desk without a
+/// notification center module, or with one that is not listening yet.
+pub trait SystemNotifier: Send + Sync {
+    /// Shows the user a notification. It must not block or call back into the runtime.
+    fn notify(&self, title: &str, body: &str);
 }

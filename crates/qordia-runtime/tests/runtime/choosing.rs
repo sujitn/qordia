@@ -58,12 +58,18 @@ pub(crate) fn resolving() -> (Desk, [InstanceId; 3]) {
 }
 
 pub(crate) fn listen(desk: &Desk, resolver: &InstanceId, listening: bool) -> Answered {
-    let caller = Caller::Module(resolver.clone());
-    desk.call_as(
-        &caller,
-        Command::ListenChoices,
-        &json!({ "listening": listening }),
-    )
+    listen_with(desk, resolver, Command::ListenChoices, listening)
+}
+
+/// The module of `window` starts or stops listening with `command`.
+pub(crate) fn listen_with(
+    desk: &Desk,
+    window: &InstanceId,
+    command: Command,
+    listening: bool,
+) -> Answered {
+    let caller = Caller::Module(window.clone());
+    desk.call_as(&caller, command, &json!({ "listening": listening }))
 }
 
 /// `from` raises `ViewChart`, which a new chart or ladder could handle.
@@ -108,11 +114,11 @@ pub(crate) fn answer(
     )
 }
 
-/// What the resolver heard: each cancelled choice's number.
-fn cancelled(desk: &Desk, resolver: &InstanceId) -> Vec<Value> {
+/// The events since the last look that went to `window` alone.
+pub(crate) fn heard_by(desk: &Desk, window: &InstanceId) -> Vec<Value> {
     let heard = heard(desk).into_iter();
-    let to_resolver = heard.filter(|(_, to)| to.as_slice() == [resolver.clone()]);
-    to_resolver.map(|(event, _)| event).collect()
+    let to_window = heard.filter(|(_, to)| to.as_slice() == core::slice::from_ref(window));
+    to_window.map(|(event, _)| event).collect()
 }
 
 #[test]
@@ -168,7 +174,7 @@ fn a_choice_ends_when_its_raisers_page_goes_or_the_user_closes_the_resolver() {
     desk.runtime.page_left(&blotter);
     assert!(reloaded.ok().is_null());
     assert_eq!(
-        cancelled(&desk, &resolver),
+        heard_by(&desk, &resolver),
         [json!({ "type": "choice.cancelled", "id": id })]
     );
 
@@ -183,7 +189,7 @@ fn a_choice_ends_when_its_raisers_page_goes_or_the_user_closes_the_resolver() {
     let close = HostEvent::CloseRequested(resolver.clone());
     desk.runtime.on_host_event(&close).unwrap();
     assert!(both.iter().all(|raised| raised.ok().is_null()));
-    let heard = cancelled(&desk, &resolver);
+    let heard = heard_by(&desk, &resolver);
     let cancels = heard.iter().filter(|e| e["type"] == "choice.cancelled");
     assert_eq!(
         cancels.count(),
@@ -203,7 +209,7 @@ fn a_choice_waits_a_while_for_the_resolver_to_listen() {
     listen(&desk, &resolver, false);
     assert!(raised.ok().is_null(), "it stopped asking");
     let ended = json!({ "type": "choice.cancelled", "id": id });
-    assert_eq!(cancelled(&desk, &resolver), [ended]);
+    assert_eq!(heard_by(&desk, &resolver), [ended]);
 
     let late = raise(&desk, &blotter);
     desk.wait(Duration::from_secs(9));
@@ -227,8 +233,12 @@ fn only_the_first_module_granted_intents_resolve_asks_the_user() {
     let (desk, opened) = started(&[resolver("acme.first"), resolver("acme.second")]);
     let second = window(&opened, "acme.second");
     let refused = listen(&desk, &second, true).error();
-    let message = "module `acme.first` asks the user the desk's intent choices".to_owned();
-    assert_eq!(refused, (ErrorCode::PermissionDenied, message));
+    let message =
+        "only module `acme.first`, the first granted `intents.resolve`, uses it on this desk"
+            .to_owned();
+    assert_eq!(refused, (ErrorCode::PermissionDenied, message.clone()));
+    let answered = answer(&desk, &second, 0, None).error();
+    assert_eq!(answered, (ErrorCode::PermissionDenied, message));
     let blotter = window(&opened, "blotter");
     let caller = Caller::App(blotter);
     let app = desk.call_as(

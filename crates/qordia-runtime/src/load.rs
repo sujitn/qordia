@@ -142,7 +142,8 @@ async fn load_parsed<T>(
 /// `qordia-module.json`, from its package, folder or URL, then the desk's registry of them. A
 /// package installed beside the manifest comes first; otherwise one of the runtime's own, in the
 /// folder of its name in `own`, such as `<own>/@qordia/dock`. A module that cannot be loaded, or
-/// that the registry refuses, is left out, and the reasons are returned.
+/// that the registry refuses, is left out, and the reasons are returned. A contribution the
+/// registry refuses is only logged.
 pub async fn load_modules(
     manifest: &Manifest,
     version: &Version,
@@ -168,7 +169,13 @@ pub async fn load_modules(
     }
     let apps: Vec<AppId> = manifest.apps().iter().map(|app| app.id.clone()).collect();
     let (registry, problems) = Registry::build(listed, &apps, version);
-    left_out.extend(problems.iter().map(ToString::to_string));
+    for problem in problems {
+        if problem.left_out {
+            left_out.push(problem.to_string());
+        } else {
+            tracing::warn!(%problem, "the desk does without a module's contribution");
+        }
+    }
     (registry, left_out)
 }
 

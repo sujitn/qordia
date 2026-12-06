@@ -37,6 +37,9 @@ pub struct Loaded {
     pub granted: BTreeSet<Permission>,
 }
 
+/// The permissions only the first module granted each uses.
+const ROLES: [Permission; 2] = [Permission::IntentsResolve, Permission::NotificationsManage];
+
 /// Something one module contributes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Contributed<T> {
@@ -55,9 +58,12 @@ pub struct Problem {
     pub problem: String,
     /// How to fix it.
     pub fix: String,
+    /// Whether the desk does without the module itself, not only without a contribution.
+    pub left_out: bool,
 }
 
 impl Problem {
+    /// A problem with one of `module`'s contributions, which the desk does without.
     pub(crate) fn new(
         module: &ModuleId,
         problem: impl Into<String>,
@@ -67,6 +73,19 @@ impl Problem {
             module: module.clone(),
             problem: problem.into(),
             fix: fix.into(),
+            left_out: false,
+        }
+    }
+
+    /// A problem that leaves `module` out of the desk.
+    pub(crate) fn leaving_out(
+        module: &ModuleId,
+        problem: impl Into<String>,
+        fix: impl Into<String>,
+    ) -> Self {
+        Self {
+            left_out: true,
+            ..Self::new(module, problem, fix)
         }
     }
 }
@@ -77,6 +96,7 @@ impl fmt::Display for Problem {
             module,
             problem,
             fix,
+            ..
         } = self;
         write!(f, "module `{module}`: {problem}\n  fix: {fix}")
     }
@@ -106,7 +126,7 @@ impl Registry {
         let dock_items = resolve::dock_items(&modules, &commands, &mut problems);
         let point = InterceptionPoint::Fdc3Broadcast;
         let broadcast = resolve::interceptors(&modules, point, &mut problems);
-        for role in [Permission::IntentsResolve, Permission::NotificationsManage] {
+        for role in ROLES {
             resolve::one_holder(&modules, role, &mut problems);
         }
         let registry = Self {
@@ -180,6 +200,16 @@ impl Registry {
     #[must_use]
     pub fn notification_center(&self) -> Option<&ModuleId> {
         self.first_granted(Permission::NotificationsManage)
+    }
+
+    /// The module that alone uses `permission`, when it is a role, such as `intents.resolve`,
+    /// and a module has it.
+    #[must_use]
+    pub fn holder(&self, permission: Permission) -> Option<&ModuleId> {
+        ROLES
+            .contains(&permission)
+            .then(|| self.first_granted(permission))
+            .flatten()
     }
 
     fn first_granted(&self, permission: Permission) -> Option<&ModuleId> {

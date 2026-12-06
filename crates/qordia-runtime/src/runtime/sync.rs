@@ -10,7 +10,7 @@ use qordia_manifest::RemoteState;
 use qordia_workspace::{Place, StateKey, StateStore, StoreError, UserKey, sync};
 
 use super::Runtime;
-use super::calls::Answer;
+use super::answers::Answer;
 use crate::state::StateSync;
 
 /// How often the desk looks for changes that nobody told it of.

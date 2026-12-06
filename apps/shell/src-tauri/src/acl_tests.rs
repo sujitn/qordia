@@ -13,6 +13,7 @@ use qordia_core::fakes::SequentialIdGen;
 use qordia_core::{AppId, AppKey};
 use qordia_modules::Registry;
 use qordia_modules::fakes::listed;
+use qordia_runtime::fakes::RecordingNotifier;
 use qordia_runtime::{ManifestSource, Ports, Runtime, manifest_source};
 use qordia_windows::Kind;
 use qordia_windows::fakes::{FakeWindowHost, Request};
@@ -99,6 +100,7 @@ fn desk() -> App<MockRuntime> {
         sync: None,
         ids: Arc::new(SequentialIdGen::new()),
         events: pages.clone(),
+        notifier: Arc::new(RecordingNotifier::default()),
         transport: pages,
         clock: Arc::new(SystemClock),
         idp: Arc::new(FakeIdp::default()),
@@ -174,6 +176,8 @@ const MONITORS: &str = "plugin:qordia|list_monitors";
 const TOKEN: &str = "plugin:qordia|get_token";
 const WATCH: &str = "plugin:qordia|watch_events";
 const MODULE: &str = "plugin:qordia|current_module";
+const NOTIFY: &str = "plugin:qordia|create_notification";
+const LISTEN: &str = "plugin:qordia|listen_notifications";
 
 #[test]
 fn an_app_runs_the_commands_its_permissions_grant() {
@@ -194,7 +198,7 @@ fn an_app_runs_the_commands_its_permissions_grant() {
 }
 
 #[test]
-fn every_app_may_talk_to_the_desktop_agent_and_close_its_window() {
+fn every_app_may_talk_to_the_desktop_agent_notify_the_user_and_close_its_window() {
     let desk = desk();
     let news = label(&desk, "news");
     let posted = invoke(&desk, &news, NEWS, POST, json!({ "message": "{}" }));
@@ -204,6 +208,8 @@ fn every_app_may_talk_to_the_desktop_agent_and_close_its_window() {
     // With no options, the user has nothing to choose.
     let chosen = invoke(&desk, &news, NEWS, CHOOSE, json!({ "appIntents": [] }));
     assert_eq!(chosen, Ok(Value::Null));
+    let filled = json!({ "notification": { "title": "Filled" } });
+    assert_eq!(invoke(&desk, &news, NEWS, NOTIFY, filled), Ok(json!("1")));
     assert_eq!(
         invoke(&desk, &news, NEWS, CLOSE, json!({})),
         Ok(Value::Null)
@@ -225,6 +231,7 @@ fn every_other_call_is_denied() {
         ("an app without the permission", news.as_str(), NEWS, LIST),
         ("an app without the permission", &news, NEWS, LAUNCH),
         ("an app, for a module's command", &news, NEWS, MONITORS),
+        ("an app, for a module's command", &news, NEWS, LISTEN),
         ("Tauri's own commands", &chart, CHART, "plugin:window|close"),
         ("Tauri's own commands", &chart, CHART, "plugin:event|emit"),
         (
@@ -309,6 +316,10 @@ fn a_module_calls_from_its_own_page_and_hears_what_permission_it_lacks() {
         ),
         "{listed}"
     );
+    let listening = json!({ "listening": true });
+    let listened = invoke(&desk, &dock, module_page(), LISTEN, listening).unwrap_err();
+    let needs = "module `acme.dock` needs the `notifications.manage` permission";
+    assert!(listened.contains(needs), "{listened}");
 }
 
 #[test]

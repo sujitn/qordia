@@ -1,5 +1,7 @@
 import type { Context, Listener } from '@finos/fdc3-standard';
-import type { ChoiceRequested, Connection } from '@qordia/protocol';
+import type { ChoiceRequested, Connection, DeskEvent } from '@qordia/protocol';
+
+import { listening } from './listen';
 
 /**
  * A choice the user makes: which app or window should handle a raised intent. `requester` raised
@@ -24,8 +26,9 @@ export interface IntentChoices {
 
 /** The intent choices over `connection`. */
 export function createIntents(connection: Connection): IntentChoices {
+  const listen = listening(connection, 'listen_choices');
   return {
-    async onChoose(handler) {
+    onChoose(handler) {
       const waiting = new Map<number, AbortController>();
       const ask = async (id: number, request: ChoiceRequest): Promise<void> => {
         const cancelled = new AbortController();
@@ -39,7 +42,7 @@ export function createIntents(connection: Connection): IntentChoices {
           await connection.invoke('answer_choice', { id, index });
         }
       };
-      const watched = await connection.watch((event) => {
+      const hear = (event: DeskEvent): void => {
         if (event.type === 'choice.requested') {
           const { id, requester, choices, context } = event;
           const request: ChoiceRequest =
@@ -52,22 +55,12 @@ export function createIntents(connection: Connection): IntentChoices {
         } else if (event.type === 'choice.cancelled') {
           waiting.get(event.id)?.abort();
         }
-      });
-      await connection
-        .invoke('listen_choices', { listening: true })
-        .catch(async (error: unknown) => {
-          await watched.unsubscribe();
-          throw error;
-        });
-      return {
-        unsubscribe: async () => {
-          await connection.invoke('listen_choices', { listening: false });
-          await watched.unsubscribe();
-          for (const cancelled of waiting.values()) {
-            cancelled.abort();
-          }
-        },
       };
+      return listen(hear, () => {
+        for (const cancelled of waiting.values()) {
+          cancelled.abort();
+        }
+      });
     },
   };
 }

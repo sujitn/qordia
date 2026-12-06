@@ -42,11 +42,12 @@ pub fn plugin<R: Runtime>() -> TauriPlugin<R> {
             if let Some(instance) = instance_of(webview.label())
                 && page.event() == PageLoadEvent::Started
             {
-                // Before the next page can call. The runtime's own close path covers closes.
-                pages::gone(webview.app_handle(), &instance);
+                // Before the next page can call. The runtime's own close path covers closes. The
+                // runtime first, so it sends nothing more to the page once it is gone.
                 if let Some(desk) = desk(webview.app_handle()) {
                     desk.page_left(&instance);
                 }
+                pages::gone(webview.app_handle(), &instance);
             }
         })
         .on_event(|app, event| {

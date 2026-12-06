@@ -21,7 +21,7 @@ qordia-fdc3 = { workspace = true, features = ["fakes"] }
 qordia-manifest = { workspace = true }
 qordia-modules = { workspace = true, features = ["fakes"] }
 qordia-permissions = { workspace = true }
-qordia-runtime = { workspace = true }
+qordia-runtime = { workspace = true, features = ["fakes"] }
 qordia-types = { workspace = true }
 qordia-windows = { workspace = true, features = ["fakes"] }
 qordia-workspace = { workspace = true, features = ["fakes"] }

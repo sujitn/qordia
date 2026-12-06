@@ -16,7 +16,8 @@ use qordia_manifest::Manifest;
 use qordia_modules::Registry;
 use qordia_modules::fakes::listed;
 use qordia_permissions::Command;
-use qordia_runtime::{Answer, Caller, Event, EventSink, Ports, Runtime};
+use qordia_runtime::fakes::{RecordingEvents, RecordingNotifier};
+use qordia_runtime::{Answer, Caller, Ports, Runtime};
 use qordia_types::PlatformError;
 use qordia_windows::fakes::{FakeWindowHost, Request};
 use qordia_windows::{HostEvent, Kind, WindowSpec};
@@ -38,7 +39,8 @@ pub struct Desk {
     runtime: Runtime,
     host: Arc<FakeWindowHost>,
     sent: Arc<RecordingTransport>,
-    events: Arc<Events>,
+    events: Arc<RecordingEvents>,
+    notifier: Arc<RecordingNotifier>,
     clock: Arc<FakeClock>,
     provider: Provider,
     answers: Arc<Mutex<Vec<Answered>>>,
@@ -59,6 +61,8 @@ struct Done {
     /// The app and module instances to start.
     launches: Vec<Started>,
     answers: Vec<Answered>,
+    /// The title and body of each notification the operating system showed, in order.
+    notifications: Vec<(String, String)>,
 }
 
 #[derive(Serialize)]
@@ -79,19 +83,13 @@ struct Started {
 #[derive(Serialize)]
 struct Happened {
     to: Vec<String>,
-    event: Event,
+    event: Value,
 }
 
-/// Keeps the events of one call.
-#[derive(Default)]
-struct Events(Mutex<Vec<Happened>>);
-
-impl EventSink for Events {
-    fn publish(&self, event: &Event, audience: &[InstanceId]) {
-        lock(&self.0).push(Happened {
-            to: audience.iter().map(ToString::to_string).collect(),
-            event: event.clone(),
-        });
+impl From<(Value, Vec<InstanceId>)> for Happened {
+    fn from((event, audience): (Value, Vec<InstanceId>)) -> Self {
+        let to = audience.iter().map(ToString::to_string).collect();
+        Self { to, event }
     }
 }
 
@@ -115,7 +113,8 @@ impl Desk {
         let modules = registry(&manifest, modules, &location)?;
         let host = Arc::new(FakeWindowHost::new());
         let sent = Arc::new(RecordingTransport::new());
-        let events = Arc::new(Events::default());
+        let events = Arc::new(RecordingEvents::default());
+        let notifier = Arc::new(RecordingNotifier::default());
         let clock = Arc::new(FakeClock::new(Timestamp::from_millis(now)));
         let provider = Provider::default();
         let ports = Ports {
@@ -131,12 +130,14 @@ impl Desk {
             entropy: Arc::new(FakeEntropy::default()),
             state: Arc::new(MemoryStore::new()),
             sync: None,
+            notifier: notifier.clone(),
         };
         let desk = Self {
             runtime: Runtime::new(manifest, modules, ports),
             host,
             sent,
             events,
+            notifier,
             clock,
             provider,
             answers: Arc::default(),
@@ -251,9 +252,10 @@ impl Desk {
             messages: messages
                 .map(|(to, message)| Delivery { to, message })
                 .collect(),
-            events: std::mem::take(&mut *lock(&self.events.0)),
+            events: self.events.take().into_iter().map(Happened::from).collect(),
             launches,
             answers: std::mem::take(&mut *lock(&self.answers)),
+            notifications: self.notifier.take(),
         };
         serde_json::to_string(&done).map_err(|e| e.to_string())
     }
@@ -315,11 +317,15 @@ fn registry(manifest: &Manifest, modules: &str, location: &Url) -> Result<Regist
     }
     let apps: Vec<AppId> = manifest.apps().iter().map(|app| app.id.clone()).collect();
     let version = semver::Version::parse(env!("CARGO_PKG_VERSION")).map_err(|e| e.to_string())?;
-    let count = list.len();
     let (registry, problems) = Registry::build(list, &apps, &version);
-    if registry.modules().len() < count {
-        let problems: Vec<String> = problems.iter().map(ToString::to_string).collect();
-        return Err(problems.join("\n"));
+    let left_out: Vec<String> = problems
+        .iter()
+        .filter(|problem| problem.left_out)
+        .map(ToString::to_string)
+        .collect();
+    if left_out.is_empty() {
+        Ok(registry)
+    } else {
+        Err(left_out.join("\n"))
     }
-    Ok(registry)
 }

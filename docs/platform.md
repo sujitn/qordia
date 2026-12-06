@@ -1,7 +1,7 @@
 # The platform SDK
 
 `@qordia/platform` adds to FDC3 what it leaves out: the desk's windows, its user, state that apps keep,
-and workspaces. `@qordia/react` has hooks for FDC3 and windows. Every call is async, and needs only the
+workspaces and notifications. `@qordia/react` has hooks for FDC3 and windows. Every call is async, and needs only the
 runtime and npm. `pnpm reference` builds the full reference into `docs/api`.
 
 ```ts
@@ -93,6 +93,29 @@ await workspaces.restore('Morning');
 
 That closes every window, and opens those of the workspace where they were, with their channels, what
 those held, and their state. No other app opens until then: `windows.open` fails with `conflict`.
+
+## Notifications
+
+Any app may show the user a notification, of 64 KiB at most:
+
+```ts
+import { notifications } from '@qordia/platform';
+
+await notifications.create({
+  title: 'Order filled',
+  body: '100 AAPL at 189.20',
+  context: { type: 'fdc3.instrument', id: { ticker: 'AAPL' } },
+  actions: [{ title: 'Open ticket', intent: 'StartTrade' }],
+  metadata: { traceId: 'order-7' },
+});
+```
+
+Each of its buttons, four at most, raises its FDC3 intent with the notification's `context`,
+unless it has its own, and with `metadata` as the intent's `AppProvidableContextMetadata`. A
+`context` needs a `type`. The desk's modules may add buttons for the context's type. The desk's
+notification center shows it. On a desk without one, or if the center does not take it within ten
+seconds, the operating system shows it without buttons, titled with the app's name: five in ten
+seconds at most, and while the desk is locked only that the app sent one.
 
 ## Errors
 

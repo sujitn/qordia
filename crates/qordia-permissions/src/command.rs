@@ -36,6 +36,10 @@ pub enum Command {
     ShowWindow,
     /// List the monitors, for a module to place its window.
     ListMonitors,
+    /// Show the user a notification.
+    CreateNotification,
+    /// Start or stop hearing of the notifications to show, as the desk's notification center.
+    ListenNotifications,
     /// Describe the calling module, or answer `null` to an app.
     CurrentModule,
     /// Hear what happens to the windows the app may control.
@@ -76,7 +80,7 @@ pub enum Command {
 
 impl Command {
     /// Every command.
-    pub const ALL: [Self; 34] = [
+    pub const ALL: [Self; 36] = [
         Self::ListApps,
         Self::LaunchApp,
         Self::Fdc3Connect,
@@ -93,6 +97,8 @@ impl Command {
         Self::FocusWindow,
         Self::ShowWindow,
         Self::ListMonitors,
+        Self::CreateNotification,
+        Self::ListenNotifications,
         Self::CurrentModule,
         Self::WatchEvents,
         Self::GetState,
@@ -133,6 +139,8 @@ impl Command {
             Self::FocusWindow => "focus_window",
             Self::ShowWindow => "show_window",
             Self::ListMonitors => "list_monitors",
+            Self::CreateNotification => "create_notification",
+            Self::ListenNotifications => "listen_notifications",
             Self::CurrentModule => "current_module",
             Self::WatchEvents => "watch_events",
             Self::GetState => "get_state",

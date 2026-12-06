@@ -1,22 +1,19 @@
 //! Calls from pages: one decoder and one set of rules, whichever adapter carries the call.
 
-use qordia_auth::{AccessToken, AppScopes, check_scopes};
+use qordia_auth::{AppScopes, check_scopes};
 use qordia_core::{AppId, InstanceId};
 use qordia_manifest::App;
-use qordia_permissions::{Command, Principal, check_command, check_window};
-use qordia_types::WorkspaceInfo;
+use qordia_permissions::{Command, Principal, check_command, check_window, listed_permission};
 use qordia_types::fdc3::AppIntent;
-use qordia_types::monitor_v1::Monitor;
-use qordia_types::session_v1::SessionState;
 use qordia_types::windows_v1 as wire;
-use qordia_types::{ModuleInfo, PlatformError, User, manifest_v1};
+use qordia_types::{ModuleInfo, NotificationRequest};
 use qordia_windows::{Position, Size, Spot, WindowError};
 use qordia_workspace::Key;
-use serde::{Deserialize, Serialize, Serializer};
+use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use super::Runtime;
-use super::choosing::Chosen;
+use super::answers::{Answer, AppSummary, Reply};
 use super::windows::Start;
 use crate::error::{RuntimeError, to_platform_error};
 
@@ -30,56 +27,6 @@ pub enum Caller {
     /// The built-in launcher, until it becomes a module in M6.
     Launcher,
 }
-
-/// What a call answers with, as JSON.
-#[derive(Clone, Debug, Serialize)]
-#[serde(untagged)]
-pub enum Answer {
-    /// `null`: the runtime has passed it on. What comes of it arrives as a message or an event.
-    Passed,
-    /// `list_apps`.
-    Apps(Vec<AppSummary>),
-    /// `get_manifest`.
-    Manifest(Box<manifest_v1::App>),
-    /// `launch_app` and `current_window`.
-    Window(wire::WindowInfo),
-    /// `list_windows`.
-    Windows(Vec<wire::WindowInfo>),
-    /// `get_token`.
-    Token(#[serde(serialize_with = "expose")] AccessToken),
-    /// `get_user`.
-    User(User),
-    /// `get_session`.
-    Session(SessionState),
-    /// `get_state` and `get_saved_state`: `null` when there is none.
-    Value(Option<Value>),
-    /// `list_workspaces`.
-    Workspaces(Vec<WorkspaceInfo>),
-    /// `current_module`: `null` for an app.
-    Module(Option<ModuleInfo>),
-    /// `list_monitors`, the primary one first.
-    Monitors(Vec<Monitor>),
-    /// `fdc3_choose_intent`: `null` when the user cancelled.
-    Choice(Option<Chosen>),
-}
-
-/// Writes a token, for the app that asked for it.
-fn expose<S: Serializer>(token: &AccessToken, out: S) -> Result<S::Ok, S::Error> {
-    out.serialize_str(token.expose())
-}
-
-/// One of the desk's apps.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AppSummary {
-    /// Its id in the manifest.
-    pub app_id: String,
-    /// Its title.
-    pub title: String,
-}
-
-/// Takes the answer to a call.
-pub type Reply = Box<dyn FnOnce(Result<Answer, PlatformError>) + Send>;
 
 /// The arguments of every call, except what apps keep. Each command needs some of them.
 #[derive(Deserialize)]
@@ -97,6 +44,7 @@ struct Args {
     app_intents: Option<Vec<AppIntent>>,
     context: Option<Map<String, Value>>,
     listening: Option<bool>,
+    notification: Option<NotificationRequest>,
     id: Option<u64>,
     index: Option<usize>,
 }
@@ -157,6 +105,7 @@ impl Runtime {
         };
         if let Some((_, who)) = me {
             check_command(who, command)?;
+            self.check_role(who, command)?;
         }
         let all = args;
         let args: Args = read(all)?;
@@ -242,6 +191,9 @@ impl Runtime {
                 Command::Fdc3ChooseIntent | Command::ListenChoices | Command::AnswerChoice,
                 Some((me, who)),
             ) => self.run_choices(me, who, command, args),
+            (Command::CreateNotification | Command::ListenNotifications, Some((me, who))) => {
+                self.run_notifications(me, who, command, args)
+            }
             (_, Some((me, who))) => self.run_for(me, who, command, args, all).map(Next::Answer),
             (_, None) => Err(RuntimeError::NotAnApp(command)),
         }
@@ -262,15 +214,33 @@ impl Runtime {
                 let context = args.context.unwrap_or_default();
                 return Ok(Next::Choose(me.clone(), options, context));
             }
-            (Command::ListenChoices, Principal::Module(loaded)) => {
-                let resolver = self.modules.resolver();
-                if let Some(resolver) = resolver.filter(|id| **id != loaded.module.id) {
-                    return Err(RuntimeError::NotTheResolver(resolver.clone()));
-                }
+            (Command::ListenChoices, Principal::Module(_)) => {
                 self.listen_choices(me, need(args.listening, "listening")?);
             }
             (Command::AnswerChoice, Principal::Module(_)) => {
                 self.answer_choice(me, need(args.id, "id")?, args.index);
+            }
+            (other, _) => return Err(RuntimeError::NotAnApp(other)),
+        }
+        Ok(Next::Answer(Answer::Passed))
+    }
+
+    /// The calls about notifications: creating one, and hearing of them as the desk's
+    /// notification center.
+    fn run_notifications(
+        &self,
+        me: &InstanceId,
+        who: Principal<'_>,
+        command: Command,
+        args: Args,
+    ) -> Result<Next, RuntimeError> {
+        match (command, who) {
+            (Command::CreateNotification, _) => {
+                let id = self.notify(who, need(args.notification, "notification")?)?;
+                return Ok(Next::Answer(Answer::Notification(id)));
+            }
+            (Command::ListenNotifications, Principal::Module(_)) => {
+                self.listen_notifications(me, need(args.listening, "listening")?);
             }
             (other, _) => return Err(RuntimeError::NotAnApp(other)),
         }
@@ -350,6 +320,22 @@ impl Runtime {
             }
         }
         Ok(Answer::Passed)
+    }
+
+    /// Whether `who` may use the permission `command` needs, when only one module uses it: the
+    /// first module granted it.
+    fn check_role(&self, who: Principal<'_>, command: Command) -> Result<(), RuntimeError> {
+        let (Principal::Module(loaded), Some(permission)) = (who, listed_permission(command))
+        else {
+            return Ok(());
+        };
+        match self.modules.holder(permission) {
+            Some(holder) if *holder != loaded.module.id => Err(RuntimeError::NotTheHolder {
+                holder: holder.clone(),
+                permission,
+            }),
+            _ => Ok(()),
+        }
     }
 
     /// The app instance `id` names, whose window `who` must be allowed to control, or with no

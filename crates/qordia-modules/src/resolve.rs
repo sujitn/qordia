@@ -56,7 +56,7 @@ fn refusal(
             "it needs Qordia {}, and this runtime is {runtime}",
             module.engine
         );
-        return Some(Problem::new(
+        return Some(Problem::leaving_out(
             id,
             problem,
             "use a version of the module made for this runtime",
@@ -74,7 +74,7 @@ fn refusal(
         let problem = format!(
             "its id clashes with module `{other}`'s: they share a key, or one starts the other"
         );
-        return Some(Problem::new(
+        return Some(Problem::leaving_out(
             id,
             problem,
             "list only one of them, or rename one",
@@ -83,7 +83,7 @@ fn refusal(
     // FDC3 finds `chart@acme.example` as `chart` too, so a module named so would hide it.
     let named = |app: &&AppId| without_directory(app.as_str()) == id.as_str();
     if let Some(app) = apps.iter().find(named) {
-        return Some(Problem::new(
+        return Some(Problem::leaving_out(
             id,
             format!("the app `{app}` has the same id, or the same id before its `@`"),
             "rename the module or the app",

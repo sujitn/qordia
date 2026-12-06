@@ -8,6 +8,7 @@ use std::sync::MutexGuard;
 use qordia_core::{AppId, InstanceId, lock};
 use qordia_modules::Loaded;
 use qordia_permissions::Principal;
+use qordia_types::choice_requested_v1::ChoiceApp;
 use qordia_types::monitor_v1 as wire;
 use qordia_types::windows_v1::WindowEventType;
 use qordia_windows::{Change, Content, HostEvent, Kind, Size, Style, WindowRegistry, WindowSpec};
@@ -123,6 +124,14 @@ impl Runtime {
         })
     }
 
+    /// The page of `instance` has gone: it loads another page, or its window closed. What it
+    /// waits for or answers as a module stops; see [`Runtime::choices_left`] and
+    /// [`Runtime::listen_notifications`].
+    pub fn page_left(&self, instance: &InstanceId) {
+        self.listen_notifications(instance, false);
+        self.choices_left(instance);
+    }
+
     /// The module or app whose window `instance` is, opening or open.
     pub(super) fn owner_of(&self, instance: &InstanceId) -> Result<Principal<'_>, RuntimeError> {
         match self.module_of(instance) {
@@ -218,5 +227,19 @@ fn spec(loaded: &Loaded, instance: InstanceId) -> WindowSpec {
         size: window.map_or(Size::DEFAULT, |window| window.size),
         resizable: window.is_none_or(|window| window.resizable),
         style: window.map_or(Style::NORMAL, |window| window.style),
+    }
+}
+
+/// The app or module `who`, as people know it.
+pub(super) fn known_as(who: Principal<'_>) -> ChoiceApp {
+    match who {
+        Principal::App(app) => ChoiceApp {
+            app_id: app.id.to_string(),
+            title: app.title.clone(),
+        },
+        Principal::Module(loaded) => ChoiceApp {
+            app_id: loaded.module.id.to_string(),
+            title: loaded.module.title.clone(),
+        },
     }
 }

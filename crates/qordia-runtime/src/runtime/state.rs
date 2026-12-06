@@ -10,7 +10,8 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::Runtime;
-use super::calls::{Answer, read};
+use super::answers::Answer;
+use super::calls::read;
 use crate::error::RuntimeError;
 use crate::events::Event;
 

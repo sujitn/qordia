@@ -35,6 +35,7 @@ url = { workspace = true }
 qordia-auth = { workspace = true, features = ["fakes"] }
 qordia-core = { workspace = true, features = ["fakes"] }
 qordia-modules = { workspace = true, features = ["fakes"] }
+qordia-runtime = { workspace = true, features = ["fakes"] }
 qordia-windows = { workspace = true, features = ["fakes"] }
 qordia-workspace = { workspace = true, features = ["fakes"] }
 tauri = { workspace = true, features = ["test"] }

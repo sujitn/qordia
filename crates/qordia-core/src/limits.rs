@@ -113,11 +113,19 @@ pub enum Limit {
     UnsyncedDocuments,
     /// Most streams of changes that one user has open on a state service.
     LiveStreamsPerUser,
+    /// Largest notification an app or module creates, its context included, in bytes (64 KiB).
+    NotificationBytes,
+    /// Most buttons one notification asks for.
+    NotificationButtons,
+    /// Most notifications that wait for the notification center's page to listen.
+    PendingNotifications,
+    /// Most notifications the operating system shows in ten seconds.
+    SystemNotifications,
 }
 
 impl Limit {
     /// Every limit, so tests can hit each one.
-    pub const ALL: [Self; 50] = [
+    pub const ALL: [Self; 54] = [
         Self::ContextPayloadBytes,
         Self::ListenersPerChannel,
         Self::WindowsPerApp,
@@ -168,6 +176,10 @@ impl Limit {
         Self::DocumentsPerPage,
         Self::UnsyncedDocuments,
         Self::LiveStreamsPerUser,
+        Self::NotificationBytes,
+        Self::NotificationButtons,
+        Self::PendingNotifications,
+        Self::SystemNotifications,
     ];
 
     /// The largest allowed value.
@@ -180,7 +192,7 @@ impl Limit {
             | Self::IconBytes => 1024 * 1024,
             Self::BundleFileBytes => 32 * 1024 * 1024,
             Self::DocumentBytes => 4 * 1024 * 1024,
-            Self::StateBytes => 64 * 1024,
+            Self::StateBytes | Self::NotificationBytes => 64 * 1024,
             Self::MessageBytes => 1024 * 1024 + 64 * 1024,
             Self::ListenersPerChannel
             | Self::ListenersPerInstance
@@ -213,14 +225,16 @@ impl Limit {
             | Self::CallsPerOpeningWindow
             | Self::MessagesBehindBroadcast
             | Self::PendingSaves
-            | Self::LiveStreamsPerUser => 16,
+            | Self::LiveStreamsPerUser
+            | Self::PendingNotifications => 16,
             Self::QueueDepth
             | Self::BundlePathBytes
             | Self::ErrorMessageChars
             | Self::DocumentsPerPlace => 1024,
             Self::AppKeyLength => 59,
             Self::ManifestIssues => 20,
-            Self::Redirects => 5,
+            Self::Redirects | Self::SystemNotifications => 5,
+            Self::NotificationButtons => 4,
             Self::DeskIdLength | Self::StateDepth => 100,
             Self::DocumentDepth => 120,
         }
@@ -280,6 +294,10 @@ impl Limit {
             Self::DocumentsPerPage => "documents_per_page",
             Self::UnsyncedDocuments => "unsynced_documents",
             Self::LiveStreamsPerUser => "live_streams_per_user",
+            Self::NotificationBytes => "notification_bytes",
+            Self::NotificationButtons => "notification_buttons",
+            Self::PendingNotifications => "pending_notifications",
+            Self::SystemNotifications => "system_notifications",
         }
     }
 

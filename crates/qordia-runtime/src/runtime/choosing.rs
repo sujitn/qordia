@@ -6,9 +6,7 @@ use std::collections::BTreeMap;
 use std::sync::MutexGuard;
 
 use core::num::NonZeroU64;
-use core::time::Duration;
 use qordia_core::{InstanceId, Limit, Timestamp, lock};
-use qordia_permissions::Principal;
 use qordia_types::choice_cancelled_v1::{ChoiceCancelled, ChoiceCancelledType};
 use qordia_types::choice_requested_v1::{
     Choice, ChoiceApp, ChoiceRequested, ChoiceRequestedType, ChoiceWindow,
@@ -17,15 +15,12 @@ use qordia_types::fdc3::{AppIdentifier, AppIntent};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use super::Runtime;
-use super::calls::{Answer, Reply};
+use super::answers::{Answer, Reply};
 use super::choices::IntentChoice;
+use super::modules::known_as;
+use super::{LISTEN_WAIT, Runtime};
 use crate::error::{RuntimeError, to_platform_error};
 use crate::events::Event;
-
-/// How long a choice waits for the resolver's page to listen, as the desk starts or someone
-/// signs in, before it is cancelled.
-const LISTEN_WAIT: Duration = Duration::from_secs(10);
 
 /// The user's pick, as FDC3's `IntentResolutionChoice`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -174,9 +169,9 @@ impl Runtime {
         (pending.reply)(Ok(Answer::Choice(picked.map(Chosen::from))));
     }
 
-    /// The page of `instance` has gone: it loads another page, or its window closed. The choice
-    /// it waits for is cancelled, and if it asked the user, so is every choice it was asked.
-    pub fn page_left(&self, instance: &InstanceId) {
+    /// The page of `instance` has gone. The choice it waits for is cancelled, and if it asked the
+    /// user, so is every choice it was asked.
+    pub(super) fn choices_left(&self, instance: &InstanceId) {
         let mut choosing = self.choosing();
         let own = choosing.pending.remove(instance);
         let asked = choosing.asked_by(instance, true);
@@ -237,16 +232,7 @@ impl Runtime {
         choices: &[IntentChoice],
         context: Map<String, Value>,
     ) -> Result<ChoiceRequested, RuntimeError> {
-        let requester = match self.owner_of(me)? {
-            Principal::App(app) => ChoiceApp {
-                app_id: app.id.to_string(),
-                title: app.title.clone(),
-            },
-            Principal::Module(loaded) => ChoiceApp {
-                app_id: loaded.module.id.to_string(),
-                title: loaded.module.title.clone(),
-            },
-        };
+        let requester = known_as(self.owner_of(me)?);
         let windows = self.choice_windows(choices);
         let choices = choices.iter().zip(windows).map(|(choice, window)| Choice {
             intent: choice.intent.clone(),

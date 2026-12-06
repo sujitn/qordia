@@ -1,6 +1,7 @@
 //! One running desk and its use cases: what pages call, app and module windows, and the
 //! desktop agent.
 
+mod answers;
 mod calls;
 mod choices;
 mod choosing;
@@ -8,6 +9,7 @@ mod fdc3;
 mod layouts;
 mod modules;
 mod monitors;
+mod notifying;
 mod saving;
 mod session;
 mod state;
@@ -28,22 +30,28 @@ use qordia_permissions::{Access, Principal};
 use qordia_windows::{Kind, WindowError, WindowHost, WindowRegistry};
 use qordia_workspace::{Documents, StateStore};
 
-pub use calls::{Answer, AppSummary, Caller, Reply};
+pub use answers::{Answer, AppSummary, Reply};
+pub use calls::Caller;
 pub use choosing::Chosen;
 
 use crate::error::RuntimeError;
-use crate::events::EventSink;
+use crate::events::{EventSink, SystemNotifier};
 use crate::state::StateSync;
 use choosing::Choosing;
 use layouts::Layout;
 use modules::ModuleWindows;
 use monitors::Monitors;
+use notifying::Notifying;
 use session::Session;
 use windows::{Owned, Start, Waiting};
 
 /// How often the host lets time pass, with [`Runtime::tick`]. A wait times out at most this
 /// long after its deadline.
 pub const TICK: Duration = Duration::from_millis(500);
+
+/// How long a choice or a notification waits for the page of its module to listen, as the desk
+/// starts or someone signs in.
+const LISTEN_WAIT: Duration = Duration::from_secs(10);
 
 /// The adapters the runtime drives. Shared, so the composition root can keep a handle.
 pub struct Ports {
@@ -53,6 +61,8 @@ pub struct Ports {
     pub ids: Arc<dyn IdGen>,
     /// Where events go.
     pub events: Arc<dyn EventSink>,
+    /// The operating system's notifications.
+    pub notifier: Arc<dyn SystemNotifier>,
     /// Carries the desktop agent's messages to app instances.
     pub transport: Arc<dyn Transport>,
     /// The time.
@@ -83,6 +93,8 @@ pub struct Runtime {
     agent: Mutex<Agent>,
     /// The intent choices waiting for the user. Held only to read or write them.
     choosing: Mutex<Choosing>,
+    /// The notifications waiting for the notification center. Held only to read or write them.
+    notifying: Mutex<Notifying>,
     waiting: Mutex<Vec<Waiting>>,
     /// Drives the user's session, if the manifest has `auth`.
     broker: Option<Mutex<Broker<Reply>>>,
@@ -124,6 +136,7 @@ impl Runtime {
             module_windows: Mutex::default(),
             agent: Mutex::new(agent),
             choosing: Mutex::default(),
+            notifying: Mutex::default(),
             waiting: Mutex::new(Vec::new()),
             session: Mutex::new(Session::new(broker.as_ref())),
             broker: broker.map(Mutex::new),
@@ -177,6 +190,7 @@ impl Runtime {
         self.session_tick();
         self.fdc3_tick();
         self.choices_tick();
+        self.notifications_tick();
         self.expire_waiting();
     }
 

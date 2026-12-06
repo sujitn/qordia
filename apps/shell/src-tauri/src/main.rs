@@ -8,7 +8,7 @@
 mod logs;
 
 use std::error::Error;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::mpsc::sync_channel;
@@ -18,8 +18,9 @@ use qordia_adapter_http::{FETCH_TIMEOUT, HttpFetch, HttpIdp, HttpStateService, S
 use qordia_adapter_keyring::OsKeyring;
 use qordia_adapter_sqlite::SqliteStore;
 use qordia_adapter_tauri::{
-    OsPresence, OsRandom, SystemClock, TauriWindowHost, confirm_link, grant, keep_running_in_tray,
-    manage_pages, plugin, report_failure, serve_bundles, serve_modules, show_launcher, tray,
+    OsNotifier, OsPresence, OsRandom, SystemClock, TauriWindowHost, confirm_link, grant,
+    keep_running_in_tray, manage_pages, plugin, report_failure, serve_bundles, serve_modules,
+    show_launcher, tray,
 };
 use qordia_auth::{Report, desk_of};
 use qordia_core::Limit;
@@ -29,7 +30,6 @@ use qordia_runtime::{
     ManifestSource, Ports, Runtime, StateSync, load_bytes, load_manifest, load_modules,
     manifest_source, sign_in_link,
 };
-use semver::Version;
 use tauri::image::Image;
 use tauri::plugin::TauriPlugin;
 use tauri::{App, Manager};
@@ -82,10 +82,13 @@ fn start(args: &[String]) -> Result<(), String> {
     let version = context.package_info().version.clone();
     let own = own_modules(&context);
     // At once, so a slow server holds the desk up for one fetch timeout at most.
-    let (icon, modules) = tauri::async_runtime::block_on(futures_util::future::join(
+    let (icon, (modules, left_out)) = tauri::async_runtime::block_on(futures_util::future::join(
         desk_icon(&manifest, &fetch),
-        desk_modules(&manifest, &version, &fetch, own.as_deref()),
+        load_modules(&manifest, &version, &fetch, own.as_deref()),
     ));
+    for reason in &left_out {
+        tracing::warn!(%reason, "a module is left out");
+    }
     if let Some(icon) = &icon {
         context.set_default_window_icon(Some(icon.clone()));
     }
@@ -99,7 +102,7 @@ fn start(args: &[String]) -> Result<(), String> {
         .map_err(|e| e.to_string())?
         .setup(move |app| {
             // Tauri panics on a setup error, so failures are reported and end the run here.
-            if let Err(error) = setup(app, manifest, modules, icon) {
+            if let Err(error) = setup(app, manifest, modules, &left_out, icon) {
                 report_failure(&error.to_string());
                 app.handle().exit(1);
             }
@@ -122,21 +125,6 @@ fn own_modules<R: tauri::Runtime>(context: &tauri::Context<R>) -> Option<PathBuf
             None
         }
     }
-}
-
-/// The modules of the desk that the runtime at `version` can load, `own` holding its own. The
-/// desk starts without the rest.
-async fn desk_modules(
-    manifest: &Manifest,
-    version: &Version,
-    fetch: &HttpFetch,
-    own: Option<&Path>,
-) -> Registry {
-    let (modules, left_out) = load_modules(manifest, version, fetch, own).await;
-    for reason in &left_out {
-        tracing::warn!(%reason, "a module is left out");
-    }
-    modules
 }
 
 /// Shows the launcher when the desk is started again, unless that brings a sign-in back.
@@ -192,10 +180,12 @@ async fn desk_icon(manifest: &Manifest, fetch: &HttpFetch) -> Option<Image<'stat
     qordia_adapter_tauri::icon(&bytes.body)
 }
 
+/// Starts the desk of `manifest` with `modules`, telling the user of those `left_out`.
 fn setup(
     app: &mut App,
     manifest: Manifest,
     modules: Registry,
+    left_out: &[String],
     icon: Option<Image<'static>>,
 ) -> Result<(), Box<dyn Error>> {
     let pages = manage_pages(app);
@@ -215,6 +205,7 @@ fn setup(
         host: Arc::new(TauriWindowHost::new(app.handle().clone())),
         ids: random.clone(),
         events: pages.clone(),
+        notifier: Arc::new(OsNotifier::new(&app.config().identifier)),
         transport: pages,
         clock: Arc::new(SystemClock),
         idp: Arc::new(HttpIdp::new(tasks.clone(), reports.clone())?),
@@ -234,6 +225,7 @@ fn setup(
     tray(app, runtime.manifest(), icon)?;
     #[cfg(any(windows, target_os = "linux"))]
     register_link_scheme(app);
+    runtime.left_out(left_out);
     runtime.start();
     let syncing = Arc::clone(&runtime);
     let thread = thread::Builder::new().name("qordia-sync".to_owned());

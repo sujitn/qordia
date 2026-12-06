@@ -16,7 +16,13 @@ export {
   type Rect,
   type Size,
 } from '@qordia/protocol';
-export type { Placement } from '@qordia/platform';
+export type {
+  NewNotification,
+  NotificationAction,
+  Notifications,
+  Placement,
+} from '@qordia/platform';
 export type { ModuleContext, ThisWindow } from './context';
 export { type ModuleDefinition, defineModule, runModule } from './define';
 export type { ChoiceRequest, IntentChoices } from './intents';
+export type { ModuleNotifications, ShownNotification } from './notifications';

@@ -32,6 +32,17 @@ import init, { Desk, initSync } from '../wasm/agent.js';
 export interface TestDesk {
   /** Opens a window of `appId`, as the desk's user would. */
   connect(appId: string): Promise<TestApp>;
+  /**
+   * The notifications the operating system showed, oldest first, including those that waited
+   * for a notification center until now.
+   */
+  readonly systemNotifications: readonly SystemNotification[];
+}
+
+/** A notification as the operating system shows it: without buttons. */
+export interface SystemNotification {
+  title: string;
+  body: string;
 }
 
 /** An app in a window of its own, with what its page gets. */
@@ -81,6 +92,7 @@ interface Done {
   launches: Launch[];
   /** The calls it answered, by number. */
   answers: [number, Answer][];
+  notifications: [string, string][];
 }
 
 type Answer = { Ok: unknown } | { Err: PlatformError };
@@ -128,11 +140,17 @@ class WasmDesk implements TestDesk {
   /** Where each page that watches events gets them. */
   readonly #watchers = new Map<string, (event: unknown) => void>();
   readonly #answers = new Map<number, Answer>();
+  readonly #systemNotifications: SystemNotification[] = [];
   #calls = 0;
 
   constructor(desk: Desk, options: DeskOptions) {
     this.#desk = desk;
     this.#options = options;
+  }
+
+  get systemNotifications(): readonly SystemNotification[] {
+    this.#deliver(deskCall(() => this.#desk.tick(now())));
+    return this.#systemNotifications;
   }
 
   async connect(appId: string): Promise<TestApp> {
@@ -235,6 +253,9 @@ class WasmDesk implements TestDesk {
     }
     for (const [call, answer] of done.answers) {
       this.#answers.set(call, answer);
+    }
+    for (const [title, body] of done.notifications) {
+      this.#systemNotifications.push({ title, body });
     }
   }
 

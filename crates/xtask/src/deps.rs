@@ -41,7 +41,8 @@ impl<'m> Graph<'m> {
         self.deps.get(id).map_or(&[], Vec::as_slice)
     }
 
-    /// Every edge between workspace crates, dev and build included, must point inward.
+    /// Every edge between workspace crates, dev and build included, must point inward. A crate's
+    /// dev-dependency on itself, which turns on its own fakes for its tests, points nowhere.
     fn edge_violations(
         &self,
         id: &'m str,
@@ -50,6 +51,7 @@ impl<'m> Graph<'m> {
     ) -> Vec<String> {
         self.edges(id)
             .iter()
+            .filter(|&&(dep, _)| dep != id)
             .filter_map(|&(dep, _)| {
                 let inner = *layer_by_id.get(dep)?;
                 (!layer.may_depend_on(inner)).then(|| {
@@ -205,12 +207,16 @@ mod tests {
         let g = graph(&[
             ("qordia-fdc3", "qordia-core"),
             ("qordia-fdc3", "qordia-adapter-sqlite"),
+            ("qordia-runtime", "qordia-runtime"),
         ]);
         let layer_by_id = HashMap::from([
             ("qordia-fdc3", Layer::Domain),
             ("qordia-core", Layer::Core),
             ("qordia-adapter-sqlite", Layer::Adapter),
+            ("qordia-runtime", Layer::Runtime),
         ]);
+        let runtime = g.edge_violations("qordia-runtime", Layer::Runtime, &layer_by_id);
+        assert_eq!(runtime, Vec::<String>::new());
         assert_eq!(
             g.edge_violations("qordia-fdc3", Layer::Domain, &layer_by_id),
             vec![

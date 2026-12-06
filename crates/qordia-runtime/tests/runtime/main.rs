@@ -8,6 +8,7 @@ mod fdc3;
 mod launching;
 mod layouts;
 mod modules;
+mod notifications;
 mod session;
 mod state;
 mod support;

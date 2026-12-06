@@ -109,6 +109,22 @@ longer waits: the app that raised it closed, reloaded or raised another, the use
 module's window, or the module unsubscribed. A choice raised before any resolver listens waits up to ten seconds for one.
 Qordia's own resolver, `@qordia/intent-resolver`, is such a module.
 
+## Showing notifications
+
+`ctx.notifications.create` shows a notification, as in [`@qordia/platform`](platform.md#notifications).
+The module granted `notifications.manage` first is the desk's notification center: it is given each
+notification the desk's apps and modules create, to show the user.
+
+```ts
+await notifications.onCreated(({ app, title, body, context, actions, metadata }) => {
+  // Show it; a button raises its intent with its context, or the notification's, and metadata.
+});
+```
+
+`actions` are the buttons the notification asked for, then those that modules contribute in
+`notificationActions` for its context's type. Until the center listens, each notification waits
+up to ten seconds, and sixteen at most, before the operating system shows it.
+
 ## Its look
 
 `@qordia/ui-kit` gives Qordia's own modules their look and controls, and any module or app may use

@@ -10,6 +10,8 @@
 
 mod error;
 mod events;
+#[cfg(any(test, feature = "fakes"))]
+pub mod fakes;
 #[cfg(not(target_arch = "wasm32"))]
 mod load;
 mod runtime;
@@ -18,7 +20,7 @@ mod startup;
 mod state;
 
 pub use error::{RuntimeError, to_platform_error};
-pub use events::{Event, EventSink};
+pub use events::{Event, EventSink, SystemNotifier};
 #[cfg(not(target_arch = "wasm32"))]
 pub use load::{
     Fetch, FetchError, Fetched, LoadError, ReadError, load_bytes, load_manifest, load_modules,

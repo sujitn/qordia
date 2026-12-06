@@ -108,6 +108,14 @@ impl EventSink for Pages {
                 let choices = request.choices.len();
                 tracing::info!(id = request.id, choices, "intent choice asked");
             }
+            Event::NotificationCreated(created) => {
+                let notification = &created.notification;
+                tracing::info!(
+                    id = notification.id,
+                    app = notification.app.app_id,
+                    "notification"
+                );
+            }
             Event::State(_) | Event::Workspace(_) | Event::ChoiceCancelled(_) => {}
         }
         let Some(json) = json(event) else { return };
