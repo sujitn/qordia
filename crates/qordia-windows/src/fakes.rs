@@ -23,6 +23,8 @@ pub enum Request {
     Resize(InstanceId, Size),
     /// `WindowHost::focus`.
     Focus(InstanceId),
+    /// `WindowHost::show`.
+    Show(InstanceId, bool),
     /// `WindowHost::show_apps`.
     ShowApps(bool),
     /// `WindowHost::show_launcher`.
@@ -57,7 +59,7 @@ impl Request {
                 instance,
                 focused: true,
             },
-            Self::ShowApps(_) | Self::ShowLauncher(_) | Self::Quit => return None,
+            Self::Show(..) | Self::ShowApps(_) | Self::ShowLauncher(_) | Self::Quit => return None,
         })
     }
 }
@@ -168,6 +170,10 @@ impl WindowHost for FakeWindowHost {
         self.record(Request::Focus(instance.clone()))
     }
 
+    fn show(&self, instance: &InstanceId, shown: bool) -> Result<(), HostError> {
+        self.record(Request::Show(instance.clone(), shown))
+    }
+
     fn show_apps(&self, shown: bool) {
         lock(&self.requests).push(Request::ShowApps(shown));
     }
@@ -184,7 +190,7 @@ impl WindowHost for FakeWindowHost {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Content;
+    use crate::{Content, Kind, Style};
     use qordia_core::fakes::SequentialIdGen;
     use qordia_core::{AppId, AppKey};
 
@@ -194,6 +200,7 @@ mod tests {
         let instance = InstanceId::generate(&SequentialIdGen::new());
         let app = AppId::parse("blotter").unwrap();
         let spec = WindowSpec {
+            kind: Kind::App,
             key: AppKey::of(&app).unwrap(),
             app,
             instance: instance.clone(),
@@ -204,6 +211,7 @@ mod tests {
             spot: None,
             size: Size::DEFAULT,
             resizable: true,
+            style: Style::NORMAL,
         };
         host.open(spec.clone()).unwrap();
         host.close(&instance).unwrap();

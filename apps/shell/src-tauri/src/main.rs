@@ -24,6 +24,7 @@ use qordia_adapter_tauri::{
 use qordia_auth::{Report, desk_of};
 use qordia_core::Limit;
 use qordia_manifest::{LocalMode, Manifest};
+use qordia_modules::Registry;
 use qordia_runtime::{
     ManifestSource, Ports, Runtime, StateSync, load_bytes, load_manifest, manifest_source,
     sign_in_link,
@@ -201,7 +202,7 @@ fn setup(
             due,
         }),
     };
-    let runtime = Arc::new(Runtime::new(manifest, ports));
+    let runtime = Arc::new(Runtime::new(manifest, Registry::default(), ports));
     grant(app, &runtime.access())?;
     app.manage(Arc::clone(&runtime));
     tray(app, runtime.manifest(), icon)?;

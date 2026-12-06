@@ -8,6 +8,7 @@ use std::thread;
 
 use qordia_auth::{AccessToken, IdpError, Report};
 use qordia_core::{InstanceId, lock};
+use qordia_modules::Registry;
 use qordia_permissions::Command;
 use qordia_runtime::{Caller, StateService};
 use qordia_types::ErrorCode;
@@ -134,7 +135,13 @@ fn synced(owner: Owner) -> Place {
 /// The desk on a computer that is new to alice, who has just signed in.
 fn computer(service: &Service) -> Desk {
     let service = Arc::new(service.clone());
-    let desk = desk_with(manifest_with_sign_in(), Arc::default(), Some(service));
+    let modules = Registry::default();
+    let desk = desk_with(
+        manifest_with_sign_in(),
+        modules,
+        Arc::default(),
+        Some(service),
+    );
     desk.runtime.start();
     sign_in(&desk);
     desk

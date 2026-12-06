@@ -115,6 +115,7 @@ impl Runtime {
             && !self.is_saving()
         {
             self.close_apps();
+            self.close_modules();
         }
     }
 
@@ -162,9 +163,7 @@ impl Runtime {
                 type_: SessionEventType::SessionChanged,
                 state,
             });
-            self.ports
-                .events
-                .publish(&event, &self.instances_of(|_| true));
+            self.ports.events.publish(&event, &self.audience(|_| true));
             if state == SessionState::SignedOut {
                 let user = lock(&self.session).user.clone();
                 self.save(user, None);
@@ -236,17 +235,21 @@ impl Runtime {
     }
 
     /// Shows what the session lets the user see: the desk, or the launcher, which is where they
-    /// sign in. A `new` session opens a layout of its own, and nothing of the one before stays.
+    /// sign in. A `new` session opens the modules and a layout of its own, and nothing of the
+    /// one before stays.
     fn arrange(&self, new: bool) {
         let host = &self.ports.host;
         let Ok(user) = self.user() else {
             host.show_apps(false);
+            self.show_modules(false);
             return host.show_launcher(true);
         };
         if new {
+            self.open_modules();
             self.open_layout(user, None);
         }
         host.show_apps(true);
+        self.show_modules(true);
         if !new {
             let empty = self.registry().is_empty();
             host.show_launcher(empty);
@@ -268,8 +271,13 @@ impl Runtime {
     pub(super) fn close_apps(&self) {
         self.end_saves();
         let closing = self.registry().close_all();
-        for instance in &closing {
-            // One that is still opening has no window yet, and closes once it has.
+        self.close_windows(&closing);
+    }
+
+    /// Asks the host to close the windows of `instances`. One that is still opening has no
+    /// window yet, and closes once it has.
+    pub(super) fn close_windows(&self, instances: &[InstanceId]) {
+        for instance in instances {
             let _closing = self.ports.host.close(instance);
         }
     }
@@ -278,7 +286,7 @@ impl Runtime {
     pub(super) fn close_if_over(&self, instance: &InstanceId) {
         let over = self.registry().closes(instance);
         if over {
-            let _closing = self.ports.host.close(instance);
+            self.close_windows(core::slice::from_ref(instance));
         }
     }
 

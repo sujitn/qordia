@@ -9,6 +9,7 @@ use qordia_adapter_tauri::{LAUNCHER, SystemClock, grant, manage_pages, plugin, w
 use qordia_auth::fakes::{FakeBrowser, FakeEntropy, FakeIdp, FakePresence, MemorySecrets};
 use qordia_core::fakes::SequentialIdGen;
 use qordia_core::{AppId, AppKey};
+use qordia_modules::Registry;
 use qordia_runtime::{ManifestSource, Ports, Runtime, manifest_source};
 use qordia_windows::fakes::FakeWindowHost;
 use qordia_workspace::fakes::MemoryStore;
@@ -76,7 +77,7 @@ fn desk() -> App<MockRuntime> {
         presence: Arc::new(FakePresence::default()),
         entropy: Arc::new(FakeEntropy::default()),
     };
-    let runtime = Arc::new(Runtime::new(manifest(), ports));
+    let runtime = Arc::new(Runtime::new(manifest(), Registry::default(), ports));
     grant(&app, &runtime.access()).unwrap();
     app.manage(runtime);
     app

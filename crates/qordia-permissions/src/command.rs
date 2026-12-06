@@ -30,6 +30,8 @@ pub enum Command {
     ResizeWindow,
     /// Bring a window to the front.
     FocusWindow,
+    /// Show or hide the calling module's window.
+    ShowWindow,
     /// Hear what happens to the windows the app may control.
     WatchEvents,
     /// Read the value of a state key.
@@ -68,7 +70,7 @@ pub enum Command {
 
 impl Command {
     /// Every command.
-    pub const ALL: [Self; 30] = [
+    pub const ALL: [Self; 31] = [
         Self::ListApps,
         Self::LaunchApp,
         Self::Fdc3Connect,
@@ -82,6 +84,7 @@ impl Command {
         Self::MoveWindow,
         Self::ResizeWindow,
         Self::FocusWindow,
+        Self::ShowWindow,
         Self::WatchEvents,
         Self::GetState,
         Self::SetState,
@@ -118,6 +121,7 @@ impl Command {
             Self::MoveWindow => "move_window",
             Self::ResizeWindow => "resize_window",
             Self::FocusWindow => "focus_window",
+            Self::ShowWindow => "show_window",
             Self::WatchEvents => "watch_events",
             Self::GetState => "get_state",
             Self::SetState => "set_state",

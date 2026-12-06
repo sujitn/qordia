@@ -12,6 +12,7 @@ use qordia_auth::fakes::{FakeEntropy, FakePresence, MemorySecrets};
 use qordia_core::fakes::{FakeClock, SequentialIdGen};
 use qordia_core::{AppId, Clock, InstanceId, Timestamp, lock};
 use qordia_fdc3::fakes::RecordingTransport;
+use qordia_modules::Registry;
 use qordia_permissions::Command;
 use qordia_runtime::{Answer, Caller, Event, EventSink, Ports, Runtime};
 use qordia_types::PlatformError;
@@ -123,7 +124,7 @@ impl Desk {
             sync: None,
         };
         let desk = Self {
-            runtime: Runtime::new(manifest, ports),
+            runtime: Runtime::new(manifest, Registry::default(), ports),
             host,
             sent,
             events,

@@ -54,6 +54,13 @@ pub trait WindowHost: Send + Sync {
     /// As [`Self::close`].
     fn focus(&self, instance: &InstanceId) -> Result<(), HostError>;
 
+    /// Requests that the window of `instance` show or hide. Hiding does not close it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::close`].
+    fn show(&self, instance: &InstanceId, shown: bool) -> Result<(), HostError>;
+
     /// The monitors, with the primary one first. Empty when they are not known.
     fn monitors(&self) -> Vec<Monitor>;
 
@@ -144,14 +151,16 @@ pub struct WindowState {
     pub focused: bool,
 }
 
-/// Everything the host needs to open one app window.
+/// Everything the host needs to open one window of an app or a module.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WindowSpec {
-    /// The app, as the manifest names it.
+    /// Whose window it is.
+    pub kind: Kind,
+    /// The app, as the manifest names it, or the module, by the id FDC3 knows it by.
     pub app: AppId,
-    /// The new instance. The host derives the window's label from it and `key`.
+    /// The new instance. The host derives the window's label from it, `kind` and `key`.
     pub instance: InstanceId,
-    /// The app's key, which ties the window to the app's capability and bundle origin.
+    /// The key of the app or module, which ties the window to its capability and origin.
     pub key: AppKey,
     /// Window title.
     pub title: String,
@@ -163,6 +172,17 @@ pub struct WindowSpec {
     pub size: Size,
     /// Whether the user can resize the window.
     pub resizable: bool,
+    /// How it looks.
+    pub style: Style,
+}
+
+/// Whose a window is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// An app's. It shows as it opens, unless the desk's apps are hidden.
+    App,
+    /// A module's. It starts hidden, and shows when its module asks.
+    Module,
 }
 
 /// How a window looks, beyond its size.

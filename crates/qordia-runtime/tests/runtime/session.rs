@@ -81,9 +81,7 @@ fn a_locked_desk_shows_only_the_launcher() {
     let chart = desk.open("chart");
     desk.host.take();
     desk.events.take();
-    desk.clock.advance(Duration::from_mins(15));
-    desk.presence.set(Duration::from_mins(15));
-    desk.runtime.tick();
+    desk.idle();
     let hidden = [Request::ShowApps(false), Request::ShowLauncher(true)];
     assert_eq!(desk.host.take(), hidden);
     assert_eq!(desk.event_types(), ["workspace.saving", "session.changed"]);
@@ -95,9 +93,7 @@ fn a_locked_desk_shows_only_the_launcher() {
         let refused = desk.call(&chart, command, &id).error();
         assert_eq!(refused.0, ErrorCode::Unauthenticated, "{command:?}");
     }
-    desk.presence.set(Duration::ZERO);
-    desk.runtime.tick();
-    sign_in(&desk);
+    desk.come_back();
     let back = [Request::ShowApps(true), Request::ShowLauncher(false)];
     assert_eq!(desk.host.take(), back);
 }

@@ -1,9 +1,11 @@
-//! One running desk and its use cases: what pages call, app windows, and the desktop agent.
+//! One running desk and its use cases: what pages call, app and module windows, and the
+//! desktop agent.
 
 mod calls;
 mod choices;
 mod fdc3;
 mod layouts;
+mod modules;
 mod monitors;
 mod saving;
 mod session;
@@ -20,7 +22,8 @@ use qordia_auth::{Broker, Browser, Entropy, IdpClient, Presence, SecretStore};
 use qordia_core::{AppId, Clock, IdGen, InstanceId, lock};
 use qordia_fdc3::{Agent, Directory, Transport};
 use qordia_manifest::{App, Manifest};
-use qordia_permissions::Access;
+use qordia_modules::Registry;
+use qordia_permissions::{Access, Principal};
 use qordia_windows::{WindowError, WindowHost, WindowRegistry};
 use qordia_workspace::{Documents, StateStore};
 
@@ -31,6 +34,7 @@ use crate::error::RuntimeError;
 use crate::events::EventSink;
 use crate::state::StateSync;
 use layouts::Layout;
+use modules::ModuleWindows;
 use monitors::Monitors;
 use session::Session;
 use windows::{Owned, Start, Waiting};
@@ -67,11 +71,13 @@ pub struct Ports {
     pub sync: Option<StateSync>,
 }
 
-/// One running desk: its manifest, its windows, its FDC3 desktop agent and the ports it works
-/// through.
+/// One running desk: its manifest and modules, its windows, its FDC3 desktop agent and the ports
+/// it works through.
 pub struct Runtime {
     manifest: Manifest,
+    modules: Registry,
     registry: Mutex<WindowRegistry>,
+    module_windows: Mutex<ModuleWindows>,
     agent: Mutex<Agent>,
     waiting: Mutex<Vec<Waiting>>,
     /// Drives the user's session, if the manifest has `auth`.
@@ -94,10 +100,11 @@ pub struct Runtime {
 }
 
 impl Runtime {
-    /// A runtime for `manifest` with no windows open.
+    /// A runtime for `manifest` and its `modules`, with no windows open.
     #[must_use]
-    pub fn new(manifest: Manifest, ports: Ports) -> Self {
-        let agent = Agent::new(Directory::new(&manifest, []));
+    pub fn new(manifest: Manifest, modules: Registry, ports: Ports) -> Self {
+        let listed = modules.modules().iter().map(|loaded| &loaded.module);
+        let agent = Agent::new(Directory::new(&manifest, listed));
         let broker = manifest
             .auth()
             .map(|auth| Broker::new(manifest.desk_id(), auth));
@@ -108,7 +115,9 @@ impl Runtime {
         };
         Self {
             manifest,
+            modules,
             registry: Mutex::new(WindowRegistry::new()),
+            module_windows: Mutex::default(),
             agent: Mutex::new(agent),
             waiting: Mutex::new(Vec::new()),
             session: Mutex::new(Session::new(broker.as_ref())),
@@ -132,11 +141,17 @@ impl Runtime {
     /// What each app may do over IPC, for the host to enforce before any window opens.
     #[must_use]
     pub fn access(&self) -> Vec<Access> {
-        self.manifest
-            .apps()
-            .iter()
-            .map(qordia_permissions::decide)
+        let apps = self.manifest.apps().iter();
+        apps.map(|app| qordia_permissions::decide(app.into()))
             .collect()
+    }
+
+    /// What each module may do over IPC, likewise.
+    #[must_use]
+    pub fn module_access(&self) -> Vec<Access> {
+        let modules = self.modules.modules().iter();
+        let modules = modules.map(|loaded| qordia_permissions::decide(Principal::Module(loaded)));
+        modules.collect()
     }
 
     /// Opens a window of `app`. The window counts as launched once the host reports it opened.

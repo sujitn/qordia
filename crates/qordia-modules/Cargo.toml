@@ -8,6 +8,10 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# Module listings for tests.
+fakes = []
+
 [dependencies]
 qordia-core = { workspace = true }
 qordia-manifest = { workspace = true }
@@ -19,6 +23,7 @@ url = { workspace = true }
 
 [dev-dependencies]
 proptest = { workspace = true }
+qordia-modules = { workspace = true, features = ["fakes"] }
 
 [lints]
 workspace = true

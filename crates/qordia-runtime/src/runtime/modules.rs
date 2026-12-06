@@ -1,0 +1,190 @@
+//! Module windows: one for each of the desk's modules while someone is signed in. Each starts
+//! hidden and shows when its module asks, hides while the desk is locked, and closes once the
+//! user has signed out. They have a registry of their own, so apps never see them.
+
+use std::collections::BTreeSet;
+use std::sync::MutexGuard;
+
+use qordia_core::{AppId, InstanceId, lock};
+use qordia_modules::Loaded;
+use qordia_types::windows_v1::WindowEventType;
+use qordia_windows::{Change, Content, HostEvent, Kind, Size, Style, WindowRegistry, WindowSpec};
+
+use super::Runtime;
+use crate::error::RuntimeError;
+
+/// The module windows, opening, open or closing, and those their modules want shown.
+#[derive(Default)]
+pub(super) struct ModuleWindows {
+    registry: WindowRegistry,
+    shown: BTreeSet<InstanceId>,
+}
+
+impl Runtime {
+    /// Opens a window for each module, for a new session. Nothing of the session before stays:
+    /// the module windows still open close.
+    pub(super) fn open_modules(&self) {
+        self.close_modules();
+        for loaded in self.modules.modules() {
+            if let Err(error) = self.open_module(loaded) {
+                let module = &loaded.module.id;
+                tracing::warn!(%module, %error, "cannot open a module's window");
+            }
+        }
+    }
+
+    fn open_module(&self, loaded: &Loaded) -> Result<(), RuntimeError> {
+        let app = loaded.module.id.app_id();
+        let instance = self
+            .module_windows()
+            .registry
+            .reserve(app, &*self.ports.ids)?;
+        let asked = self.ports.host.open(spec(loaded, instance.clone()));
+        if asked.is_err() {
+            // A refused request gets no report from the host, so free the slot here.
+            self.module_windows().registry.release(&instance)?;
+        }
+        Ok(asked?)
+    }
+
+    /// Shows the module windows their modules want shown, or hides them while nobody may use
+    /// the desk.
+    pub(super) fn show_modules(&self, usable: bool) {
+        let shown: Vec<InstanceId> = self.module_windows().shown.iter().cloned().collect();
+        for instance in &shown {
+            if let Err(error) = self.ports.host.show(instance, usable) {
+                tracing::warn!(%instance, %error, "cannot show or hide a module's window");
+            }
+        }
+    }
+
+    /// Closes every module's window.
+    pub(super) fn close_modules(&self) {
+        let mut windows = self.module_windows();
+        windows.shown.clear();
+        let closing = windows.registry.close_all();
+        drop(windows);
+        self.close_windows(&closing);
+    }
+
+    /// `show_window`: the module whose window `me` is shows or hides it. While nobody may use
+    /// the desk, it only notes whether to show it, for when someone may, and not the focus.
+    pub(super) fn show_window(
+        &self,
+        me: &InstanceId,
+        shown: bool,
+        focus: bool,
+    ) -> Result<(), RuntimeError> {
+        let mut windows = self.module_windows();
+        if windows.registry.closes(me) {
+            return Ok(());
+        }
+        if shown {
+            windows.shown.insert(me.clone());
+        } else {
+            windows.shown.remove(me);
+        }
+        drop(windows);
+        if self.user().is_err() {
+            return Ok(());
+        }
+        self.ports.host.show(me, shown)?;
+        if shown && focus {
+            self.ports.host.focus(me)?;
+        }
+        Ok(())
+    }
+
+    /// The module whose window `instance` is, if it is a module's.
+    pub(super) fn module_of(&self, instance: &InstanceId) -> Option<&Loaded> {
+        let windows = self.module_windows();
+        let app = windows.registry.app_of(instance)?;
+        self.module_by(app)
+    }
+
+    /// The windows of the modules that `picks` accepts, except those closing.
+    pub(super) fn module_instances(&self, picks: impl Fn(&Loaded) -> bool) -> Vec<InstanceId> {
+        let windows = self.module_windows();
+        let registry = &windows.registry;
+        let open = registry
+            .instances()
+            .filter(|(instance, _)| !registry.closes(instance));
+        let picked = open.filter(|(_, app)| self.module_by(app).is_some_and(&picks));
+        picked.map(|(instance, _)| instance.clone()).collect()
+    }
+
+    /// The app id FDC3 knows the window of `instance` by: its module's id, or its app's.
+    pub(super) fn fdc3_app_of(&self, instance: &InstanceId) -> Result<AppId, RuntimeError> {
+        match self.module_of(instance) {
+            Some(loaded) => Ok(loaded.module.id.app_id().clone()),
+            None => Ok(self.app_of(instance)?.id.clone()),
+        }
+    }
+
+    /// Applies a host report about a module's window. False when it is about another window.
+    /// A module whose window has closed or never opened stays down until the next sign-in.
+    ///
+    /// # Errors
+    ///
+    /// [`RuntimeError::Window`] for a report that cannot be, which changes nothing.
+    pub(super) fn on_module_event(&self, event: &HostEvent) -> Result<bool, RuntimeError> {
+        let instance = event.instance();
+        let mut windows = self.module_windows();
+        if windows.registry.app_of(instance).is_none() {
+            return Ok(false);
+        }
+        let over = windows.registry.closes(instance);
+        let change = windows.registry.apply(event)?;
+        let gone = matches!(
+            change,
+            Change::Failed(_) | Change::Event(WindowEventType::AppClosed, _)
+        );
+        if gone {
+            windows.shown.remove(instance);
+        }
+        drop(windows);
+        if let HostEvent::OpenFailed { reason, .. } = event {
+            tracing::warn!(%instance, %reason, "a module's window did not open");
+        }
+        match change {
+            Change::Event(WindowEventType::AppLaunched, _) if over => {
+                self.close_windows(core::slice::from_ref(instance));
+            }
+            _ if gone => self.fdc3_gone(instance),
+            _ => {}
+        }
+        Ok(true)
+    }
+
+    fn module_by(&self, app: &AppId) -> Option<&Loaded> {
+        let mut modules = self.modules.modules().iter();
+        modules.find(|loaded| loaded.module.id.app_id() == app)
+    }
+
+    /// The module windows, held only to read or write them, never with the app windows' registry
+    /// nor across a call to a port.
+    fn module_windows(&self) -> MutexGuard<'_, ModuleWindows> {
+        lock(&self.module_windows)
+    }
+}
+
+/// The window of `loaded`, as `instance`. The host makes its page, which runs the module's
+/// script.
+fn spec(loaded: &Loaded, instance: InstanceId) -> WindowSpec {
+    let module = &loaded.module;
+    let window = module.window;
+    WindowSpec {
+        kind: Kind::Module,
+        app: module.id.app_id().clone(),
+        instance,
+        key: module.id.key().clone(),
+        title: module.title.clone(),
+        content: Content::Bundle {
+            path: "/".to_owned(),
+        },
+        spot: None,
+        size: window.map_or(Size::DEFAULT, |window| window.size),
+        resizable: window.is_none_or(|window| window.resizable),
+        style: window.map_or(Style::NORMAL, |window| window.style),
+    }
+}

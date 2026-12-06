@@ -7,9 +7,11 @@ use std::sync::MutexGuard;
 
 use qordia_core::{AppId, InstanceId, Limit, Timestamp, lock};
 use qordia_manifest::{App, AppSource};
-use qordia_permissions::check_window;
+use qordia_permissions::{Principal, check_window};
 use qordia_types::windows_v1::{WindowEvent, WindowEventType, WindowInfo};
-use qordia_windows::{Change, Content, HostEvent, Size, Spot, Window, WindowError, WindowSpec};
+use qordia_windows::{
+    Change, Content, HostEvent, Kind, Size, Spot, Style, Window, WindowError, WindowSpec,
+};
 use qordia_workspace::UserKey;
 use serde_json::Value;
 
@@ -63,6 +65,7 @@ impl Runtime {
         start: Start,
     ) -> Result<(), RuntimeError> {
         let spec = WindowSpec {
+            kind: Kind::App,
             app: app.id.clone(),
             instance: instance.clone(),
             key: app.key.clone(),
@@ -71,6 +74,7 @@ impl Runtime {
             spot: start.spot,
             size: start.size.unwrap_or(app.size),
             resizable: app.resizable,
+            style: Style::NORMAL,
         };
         let asked = self.user().and_then(|user| {
             if self.is_layout_due() {
@@ -88,12 +92,10 @@ impl Runtime {
         asked
     }
 
-    /// The open windows `app` may control.
-    pub(super) fn windows_for(&self, app: &App) -> Result<Vec<WindowInfo>, RuntimeError> {
+    /// The open app windows `who` may control.
+    pub(super) fn windows_for(&self, who: Principal<'_>) -> Result<Vec<WindowInfo>, RuntimeError> {
         let windows: Vec<Window> = self.registry().open_windows().collect();
-        let mine = windows
-            .iter()
-            .filter(|w| check_window(app.into(), &w.app).is_ok());
+        let mine = windows.iter().filter(|w| check_window(who, &w.app).is_ok());
         mine.map(|window| self.info(window)).collect()
     }
 
@@ -164,6 +166,9 @@ impl Runtime {
     ///
     /// [`RuntimeError::Window`] for a report that contradicts the registry.
     pub fn on_host_event(&self, event: &HostEvent) -> Result<(), RuntimeError> {
+        if self.on_module_event(event)? {
+            return Ok(());
+        }
         let change = self.registry().apply(event)?;
         match change {
             Change::Event(what, window) => {
@@ -197,15 +202,22 @@ impl Runtime {
         self.fdc3_gone(instance);
     }
 
-    /// Tells every instance whose app may control `window` what happened to it.
+    /// Tells every instance whose app or module may control `window` what happened to it.
     fn publish(&self, what: WindowEventType, window: &Window) -> Result<(), RuntimeError> {
         let event = Event::Window(WindowEvent {
             type_: what,
             window: self.info(window)?,
         });
-        let audience = self.instances_of(|app| check_window(app.into(), &window.app).is_ok());
+        let audience = self.audience(|who| check_window(who, &window.app).is_ok());
         self.ports.events.publish(&event, &audience);
         Ok(())
+    }
+
+    /// Every window of the apps and modules that `picks` accepts, except module windows closing.
+    pub(super) fn audience(&self, picks: impl Fn(Principal<'_>) -> bool) -> Vec<InstanceId> {
+        let mut audience = self.instances_of(|app| picks(app.into()));
+        audience.extend(self.module_instances(|loaded| picks(Principal::Module(loaded))));
+        audience
     }
 
     /// Every instance of the apps that `picks` accepts.

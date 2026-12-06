@@ -13,8 +13,8 @@ use crate::error::RuntimeError;
 
 impl Runtime {
     /// `fdc3_connect`: the page in the window of `instance` joins the desktop agent, or joins
-    /// it again after a reload, as the app the window registry says the window is. It may
-    /// connect before the host reports the window open.
+    /// it again after a reload, as the module or app whose window it is. It may connect before
+    /// the host reports the window open.
     ///
     /// `attach` runs once the agent has taken the page, before anything is sent to it: there
     /// the host routes the instance's messages to the new page. It runs with the agent held,
@@ -31,7 +31,7 @@ impl Runtime {
         attach: impl FnOnce(),
     ) -> Result<(), RuntimeError> {
         let mut agent = self.agent();
-        let app = self.app_of(instance)?.id.clone();
+        let app = self.fdc3_app_of(instance)?;
         let instance = instance.clone();
         let outbox = self.feed(&mut agent, Input::Connected { instance, app }, attach)?;
         drop(agent);

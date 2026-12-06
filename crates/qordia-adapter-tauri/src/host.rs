@@ -102,6 +102,15 @@ impl<R: Runtime> WindowHost for TauriWindowHost<R> {
         })
     }
 
+    fn show(&self, instance: &InstanceId, shown: bool) -> Result<(), HostError> {
+        self.ask(
+            instance,
+            |window| {
+                if shown { window.show() } else { window.hide() }
+            },
+        )
+    }
+
     fn show_apps(&self, shown: bool) {
         let hidden = self.app.state::<Hidden>();
         let mut hidden = lock(&hidden.0);
@@ -250,10 +259,12 @@ mod tests {
     use super::*;
     use qordia_core::fakes::SequentialIdGen;
     use qordia_core::{AppId, AppKey};
+    use qordia_windows::{Kind, Style};
 
     fn spec(content: Content) -> WindowSpec {
         let app = AppId::parse("Blotter").unwrap();
         WindowSpec {
+            kind: Kind::App,
             key: AppKey::of(&app).unwrap(),
             app,
             instance: InstanceId::generate(&SequentialIdGen::new()),
@@ -262,6 +273,7 @@ mod tests {
             spot: None,
             size: Size::DEFAULT,
             resizable: true,
+            style: Style::NORMAL,
         }
     }
 

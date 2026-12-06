@@ -67,6 +67,9 @@ pub enum Denied {
     /// Only apps may call the command.
     #[error("`{}` is for apps, not modules", .0.name())]
     AppsOnly(Command),
+    /// Only modules may call the command.
+    #[error("`{}` is for modules, not apps", .0.name())]
+    ModulesOnly(Command),
     /// Only the runtime's own windows may call the command.
     #[error("`{}` is for the runtime's own pages", .0.name())]
     Reserved(Command),
@@ -81,11 +84,14 @@ impl Classify for Denied {
 /// Who may call a command.
 enum Grant {
     /// Every app and module: the FDC3 API, the standard contract between a desktop agent and
-    /// its apps, the caller's own state, and the windows [`check_window`] allows.
+    /// its apps, and the windows [`check_window`] allows.
     Everyone,
-    /// Every app, but no module: what concerns an app's own window and manifest entry, and
-    /// access tokens, which modules do not get.
+    /// Every app, but no module: what concerns an app's own window and manifest entry, the
+    /// app's state, the user and access tokens. Modules keep no state yet, and learn nothing
+    /// of the user.
     Apps,
+    /// Every module, but no app: what concerns a module's own window.
+    Modules,
     /// Apps and modules granted this permission.
     Listed(Permission),
     /// The runtime's own pages.
@@ -105,22 +111,23 @@ const fn grant(command: Command) -> Grant {
             Grant::BuiltIn
         }
         Command::CurrentWindow
+        | Command::DeleteState
         | Command::GetManifest
         | Command::GetSavedState
+        | Command::GetState
         | Command::GetToken
-        | Command::SaveAppState => Grant::Apps,
+        | Command::GetUser
+        | Command::SaveAppState
+        | Command::SetState => Grant::Apps,
+        Command::ShowWindow => Grant::Modules,
         Command::Fdc3Connect
         | Command::Fdc3Post
         | Command::Fdc3ChooseIntent
         | Command::CloseWindow
-        | Command::DeleteState
         | Command::FocusWindow
-        | Command::GetState
-        | Command::GetUser
         | Command::ListWindows
         | Command::MoveWindow
         | Command::ResizeWindow
-        | Command::SetState
         | Command::WatchEvents => Grant::Everyone,
     }
 }
@@ -133,8 +140,11 @@ const fn grant(command: Command) -> Grant {
 /// [`Denied`] when it may not.
 pub fn check_command(who: Principal<'_>, command: Command) -> Result<(), Denied> {
     match (grant(command), who) {
-        (Grant::Everyone, _) | (Grant::Apps, Principal::App(_)) => Ok(()),
+        (Grant::Everyone, _)
+        | (Grant::Apps, Principal::App(_))
+        | (Grant::Modules, Principal::Module(_)) => Ok(()),
         (Grant::Apps, Principal::Module(_)) => Err(Denied::AppsOnly(command)),
+        (Grant::Modules, Principal::App(_)) => Err(Denied::ModulesOnly(command)),
         (Grant::Listed(permission), who) => listed(who, permission),
         (Grant::BuiltIn, _) => Err(Denied::Reserved(command)),
     }
@@ -229,17 +239,21 @@ pub struct Access {
     pub commands: BTreeSet<Command>,
 }
 
-/// The access an app gets: the commands [`check_command`] allows it, from its own origin only.
+/// The access an app or a module gets: the commands [`check_command`] allows it, from its own
+/// origin only. A module's page is the runtime's, so local, even for a module from a URL.
 #[must_use]
-pub fn decide(app: &App) -> Access {
-    let origin = match &app.source {
-        AppSource::Bundle { .. } => Origin::Local,
-        AppSource::Remote(url) => Origin::Remote(url.origin()),
+pub fn decide(who: Principal<'_>) -> Access {
+    let (key, origin) = match who {
+        Principal::App(app) => match &app.source {
+            AppSource::Bundle { .. } => (&app.key, Origin::Local),
+            AppSource::Remote(url) => (&app.key, Origin::Remote(url.origin())),
+        },
+        Principal::Module(loaded) => (loaded.module.id.key(), Origin::Local),
     };
     let commands = Command::ALL.into_iter();
-    let commands = commands.filter(|command| check_command(app.into(), *command).is_ok());
+    let commands = commands.filter(|command| check_command(who, *command).is_ok());
     Access {
-        key: app.key.clone(),
+        key: key.clone(),
         origin,
         commands: commands.collect(),
     }
@@ -262,7 +276,7 @@ mod tests {
 
     #[test]
     fn an_app_without_permissions_gets_fdc3_and_its_own_windows() {
-        let access = decide(&app("chart/index.html", ""));
+        let access = decide((&app("chart/index.html", "")).into());
         assert_eq!(access.key.as_str(), "chart-app");
         assert_eq!(access.origin, Origin::Local);
         for (command, allowed) in [
@@ -272,6 +286,7 @@ mod tests {
             (Command::LaunchApp, false),
             (Command::SignOut, false),
             (Command::SignIn, false),
+            (Command::ShowWindow, false),
         ] {
             assert_eq!(access.commands.contains(&command), allowed, "{command:?}");
         }
@@ -280,13 +295,13 @@ mod tests {
     #[test]
     fn a_remote_app_is_bound_to_its_own_origin() {
         let url = "https://charts.acme.example:8443/app/?x=1";
-        let access = decide(&app(url, r#""apps.launch""#));
+        let access = decide((&app(url, r#""apps.launch""#)).into());
         let origin = Url::parse("https://charts.acme.example:8443")
             .unwrap()
             .origin();
         assert_eq!(access.origin, Origin::Remote(origin));
         assert!(access.commands.contains(&Command::LaunchApp));
-        let default_port = decide(&app("https://charts.acme.example/", ""));
+        let default_port = decide((&app("https://charts.acme.example/", "")).into());
         let origin = Url::parse("https://charts.acme.example").unwrap().origin();
         assert_eq!(default_port.origin, Origin::Remote(origin));
     }

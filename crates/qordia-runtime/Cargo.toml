@@ -13,6 +13,7 @@ qordia-auth = { workspace = true }
 qordia-core = { workspace = true }
 qordia-fdc3 = { workspace = true }
 qordia-manifest = { workspace = true }
+qordia-modules = { workspace = true }
 qordia-permissions = { workspace = true }
 qordia-types = { workspace = true }
 qordia-windows = { workspace = true }
@@ -28,8 +29,10 @@ proptest = { workspace = true }
 qordia-auth = { workspace = true, features = ["fakes"] }
 qordia-core = { workspace = true, features = ["fakes"] }
 qordia-fdc3 = { workspace = true, features = ["fakes"] }
+qordia-modules = { workspace = true, features = ["fakes"] }
 qordia-windows = { workspace = true, features = ["fakes"] }
 qordia-workspace = { workspace = true, features = ["fakes"] }
+semver = { workspace = true }
 
 [lints]
 workspace = true

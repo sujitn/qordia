@@ -8,6 +8,8 @@
 
 mod chain;
 mod contributions;
+#[cfg(any(test, feature = "fakes"))]
+pub mod fakes;
 mod id;
 mod module;
 mod registry;

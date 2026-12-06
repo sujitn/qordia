@@ -2,13 +2,11 @@
 //! refusal names the file to change.
 #![cfg(test)]
 
-use std::collections::BTreeMap;
-
 use qordia_core::{AppId, Classify, ErrorCode};
-use qordia_manifest::{ModuleEntry, ModuleSource, Permission};
-use qordia_modules::{Listed, Loaded, Registry, parse};
-use qordia_permissions::{Command, Principal, check_command, check_state, check_window};
-use qordia_types::state_event_v1::StateScope;
+use qordia_manifest::Permission;
+use qordia_modules::fakes::listed;
+use qordia_modules::{Loaded, Registry, parse};
+use qordia_permissions::{Command, Origin, Principal, check_command, check_window, decide};
 use semver::Version;
 use serde_json::json;
 use url::Url;
@@ -18,15 +16,9 @@ fn loaded(asks: &[&str], ceiling: Option<&[Permission]>) -> Loaded {
     let manifest = json!({"id": "acme.dock", "version": "1.0.0", "engine": "*", "title": "Dock",
         "main": "index.js", "permissions": asks});
     let at = Url::parse("file:///C:/desk/modules/dock/qordia-module.json").unwrap();
-    let module = parse(manifest.to_string().as_bytes(), &at).unwrap();
-    let entry = ModuleEntry {
-        source: ModuleSource::Package("@acme/dock".to_owned()),
-        permissions: ceiling.map(|ceiling| ceiling.iter().copied().collect()),
-        settings: serde_json::Map::new(),
-        hotkeys: BTreeMap::new(),
-    };
-    let listed = vec![Listed { entry, module }];
-    let (registry, problems) = Registry::build(listed, &[], &Version::new(0, 1, 0));
+    let mut listed = listed(parse(manifest.to_string().as_bytes(), &at).unwrap());
+    listed.entry.permissions = ceiling.map(|ceiling| ceiling.iter().copied().collect());
+    let (registry, problems) = Registry::build(vec![listed], &[], &Version::new(0, 1, 0));
     assert!(problems.is_empty(), "{problems:?}");
     registry.modules()[0].clone()
 }
@@ -68,20 +60,38 @@ fn the_desk_ceiling_leaves_out_what_it_does_not_list() {
 }
 
 #[test]
-fn a_module_has_its_own_state_and_no_app_only_commands() {
+fn a_module_has_fdc3_and_no_app_only_commands() {
     let dock = loaded(&[], None);
     let dock = Principal::Module(&dock);
-    for command in [Command::Fdc3Post, Command::GetState, Command::GetUser] {
-        assert_eq!(check_command(dock, command), Ok(()), "{command:?}");
+    assert_eq!(check_command(dock, Command::Fdc3Post), Ok(()));
+    for command in [Command::GetToken, Command::GetState, Command::GetUser] {
+        let refused = check_command(dock, command).unwrap_err().to_string();
+        assert_eq!(
+            refused,
+            format!("`{}` is for apps, not modules", command.name())
+        );
     }
-    assert_eq!(check_state(dock, StateScope::App), Ok(()));
-    let shared = check_state(dock, StateScope::User).unwrap_err();
-    assert!(shared.to_string().contains("`state.shared`"), "{shared}");
-    let token = check_command(dock, Command::GetToken).unwrap_err();
-    assert_eq!(token.to_string(), "`get_token` is for apps, not modules");
     let reserved = check_command(dock, Command::AnswerChoice).unwrap_err();
     assert_eq!(
         reserved.to_string(),
         "`answer_choice` is for the runtime's own pages"
     );
+}
+
+#[test]
+fn a_module_is_granted_its_commands_on_its_own_local_page() {
+    let dock = loaded(&["apps.launch"], Some(&[Permission::AppsLaunch]));
+    let access = decide(Principal::Module(&dock));
+    assert_eq!(access.key.as_str(), "acme-dock");
+    assert_eq!(access.origin, Origin::Local);
+    for (command, allowed) in [
+        (Command::ShowWindow, true),
+        (Command::LaunchApp, true),
+        (Command::Fdc3Post, true),
+        (Command::GetToken, false),
+        (Command::SignOut, false),
+        (Command::SignIn, false),
+    ] {
+        assert_eq!(access.commands.contains(&command), allowed, "{command:?}");
+    }
 }

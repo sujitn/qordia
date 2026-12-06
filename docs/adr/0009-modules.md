@@ -31,8 +31,12 @@ permissions it asks for, an optional window, and what it contributes.
   an app by either.
 - Each instance runs in its own window, labelled `module:<key>:<instance>`, on its own origin: the
   scheme `module-<key>` (`http://module-<key>.localhost` on Windows). Its capability is bound to
-  `module:<key>:*`. Windows of modules are not in the window registry, so they are not in
-  `windows.list`, window events, workspaces or the launcher's list.
+  `module:<key>:*`. Windows of modules have a registry of their own, apart from the apps', so
+  they are not in `windows.list`, window events, workspaces or the launcher's list.
+- A module's window opens hidden when someone signs in, or as a desk without sign-in starts. It
+  shows when its module calls `show_window`, hides while the desk is locked, and closes once the
+  user has signed out. `window.close()` hides it. A module whose window closes or fails to open
+  stays down until the next sign-in, and each session gets new module windows.
 - The runtime makes each module's page. It loads `main` as `<script type="module">`, from the
   module's own files or, for a module from a URL, from that URL (which must allow CORS). So the code
   of a module from a URL runs under the module's local capability, unlike a remote app, whose
@@ -53,8 +57,8 @@ that entry lists any (`modules[].permissions`, its ceiling). `[]` grants nothing
 URL other than localhost must have a ceiling, because its manifest can change after the desk lists
 it; `qordia.json` without one is rejected. A refusal names the file to change: the module's
 manifest when it did not ask, `qordia.json` when the ceiling left the permission out. A module
-gets no access tokens in M6, and none of the commands about an app's own window or its entry in
-`qordia.json`.
+gets no access tokens in M6, no state and nothing of the user, and none of the commands about an
+app's own window or its entry in `qordia.json`. `show_window` is for modules only.
 
 Five permissions are new. `channels.manage` (put any app's window on a user channel) is for apps
 and modules. `intents.resolve`, `notifications.manage`, `broadcasts.intercept` and `desk.inspect`

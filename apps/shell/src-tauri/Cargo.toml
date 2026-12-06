@@ -19,6 +19,7 @@ qordia-adapter-sqlite = { workspace = true }
 qordia-auth = { workspace = true }
 qordia-core = { workspace = true }
 qordia-manifest = { workspace = true }
+qordia-modules = { workspace = true }
 qordia-runtime = { workspace = true }
 serde_json = { workspace = true }
 tauri = { workspace = true }

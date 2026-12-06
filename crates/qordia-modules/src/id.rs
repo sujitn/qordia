@@ -2,12 +2,15 @@
 
 use core::fmt;
 
-use qordia_core::{AppId, Limit};
+use qordia_core::{AppId, AppKey, Limit};
 
 /// A module's id, such as `acme.audit-log`: lowercase ASCII letters and digits, with `.` and `-`
 /// inside, at most [`Limit::ModuleIdLength`] bytes. It is also the module's FDC3 app id.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ModuleId(AppId);
+pub struct ModuleId {
+    id: AppId,
+    key: AppKey,
+}
 
 impl ModuleId {
     /// Checks a raw id.
@@ -26,29 +29,31 @@ impl ModuleId {
             let max = Limit::ModuleIdLength.max();
             return Err(format!("`{raw}` is longer than {max} characters"));
         }
-        // Lowercase ASCII and shorter than an app id may be, so always an app id too.
-        AppId::parse(raw)
-            .map(Self)
-            .map_err(|error| error.to_string())
+        // Lowercase ASCII, shorter than an app id or key may be, and a letter or digit at each
+        // end, so always both.
+        let id = AppId::parse(raw).map_err(|error| error.to_string())?;
+        let key = AppKey::of(&id).map_err(|error| error.to_string())?;
+        Ok(Self { id, key })
     }
 
     /// The id as a string slice.
     #[must_use]
     pub fn as_str(&self) -> &str {
-        self.0.as_str()
+        self.id.as_str()
     }
 
     /// The id as the module's FDC3 app id.
     #[must_use]
     pub const fn app_id(&self) -> &AppId {
-        &self.0
+        &self.id
     }
 
-    /// The id with each `.` as `-`: a DNS label once prefixed with `module-`. Two ids can share
-    /// a key, such as `a.b` and `a-b`, so a desk loads only the first of them.
+    /// The id with each `.` as `-`, which names the module's windows and origin: a DNS label
+    /// once prefixed with `module-`. Two ids can share a key, such as `a.b` and `a-b`, so a desk
+    /// loads only the first of them.
     #[must_use]
-    pub fn key(&self) -> String {
-        self.as_str().replace('.', "-")
+    pub const fn key(&self) -> &AppKey {
+        &self.key
     }
 
     /// Whether `id` is the id of a contribution of this module: the module's id, a `.`, then
@@ -99,7 +104,7 @@ mod tests {
     #[test]
     fn keys_replace_dots() {
         assert_eq!(
-            ModuleId::parse("acme.audit-log").unwrap().key(),
+            ModuleId::parse("acme.audit-log").unwrap().key().as_str(),
             "acme-audit-log"
         );
     }

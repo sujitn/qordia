@@ -18,6 +18,7 @@ qordia-auth = { workspace = true, features = ["fakes"] }
 qordia-core = { workspace = true, features = ["fakes"] }
 qordia-fdc3 = { workspace = true, features = ["fakes"] }
 qordia-manifest = { workspace = true }
+qordia-modules = { workspace = true }
 qordia-permissions = { workspace = true }
 qordia-runtime = { workspace = true }
 qordia-types = { workspace = true }

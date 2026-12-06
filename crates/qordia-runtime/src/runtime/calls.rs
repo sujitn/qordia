@@ -3,12 +3,12 @@
 use qordia_auth::{AccessToken, AppScopes, check_scopes};
 use qordia_core::{AppId, InstanceId};
 use qordia_manifest::App;
-use qordia_permissions::{Command, check_command, check_window};
+use qordia_permissions::{Command, Principal, check_command, check_window};
 use qordia_types::WorkspaceInfo;
 use qordia_types::session_v1::SessionState;
 use qordia_types::windows_v1 as wire;
 use qordia_types::{PlatformError, User, manifest_v1};
-use qordia_windows::{Position, Size, Spot};
+use qordia_windows::{Position, Size, Spot, WindowError};
 use qordia_workspace::Key;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
@@ -22,6 +22,8 @@ use crate::error::{RuntimeError, to_platform_error};
 pub enum Caller {
     /// The page of an app instance.
     App(InstanceId),
+    /// The page of a module.
+    Module(InstanceId),
     /// The built-in launcher, until it becomes a module in M6.
     Launcher,
 }
@@ -81,6 +83,8 @@ struct Args {
     message: Option<String>,
     scopes: Option<Vec<String>>,
     name: Option<Key>,
+    shown: Option<bool>,
+    focus: Option<bool>,
 }
 
 /// The argument of `save_app_state`.
@@ -125,11 +129,16 @@ impl Runtime {
 
     fn run(&self, caller: &Caller, command: Command, args: &Value) -> Result<Next, RuntimeError> {
         let me = match caller {
-            Caller::App(me) => Some((me, self.app_of(me)?)),
+            Caller::App(me) => Some((me, self.app_of(me)?.into())),
+            Caller::Module(me) => {
+                let loaded = self.module_of(me);
+                let loaded = loaded.ok_or_else(|| WindowError::UnknownInstance(me.clone()))?;
+                Some((me, Principal::Module(loaded)))
+            }
             Caller::Launcher => None,
         };
-        if let Some((_, app)) = me {
-            check_command(app.into(), command)?;
+        if let Some((_, who)) = me {
+            check_command(who, command)?;
         }
         let all = args;
         let args: Args = read(all)?;
@@ -161,49 +170,84 @@ impl Runtime {
                 self.sign_out();
                 Ok(Next::Answer(Answer::Passed))
             }
-            (Command::GetToken, Some((_, app))) => {
+            (command, me) => self.run_as(me, command, args, all),
+        }
+    }
+
+    /// The calls that only the page of an app or a module makes.
+    fn run_as(
+        &self,
+        me: Option<(&InstanceId, Principal<'_>)>,
+        command: Command,
+        args: Args,
+        all: &Value,
+    ) -> Result<Next, RuntimeError> {
+        match (command, me) {
+            (Command::GetToken, Some((_, Principal::App(app)))) => {
                 let scopes = need(args.scopes, "scopes")?;
                 Ok(Next::Token(check_scopes(app, &scopes)?))
             }
-            (Command::GetUser, Some((_, app))) => {
+            (Command::GetUser, Some((_, Principal::App(app)))) => {
                 Ok(Next::Answer(Answer::User(self.broker()?.user(app)?)))
             }
+            (Command::GetManifest, Some((_, Principal::App(app)))) => {
+                Ok(Next::Answer(Answer::Manifest(Box::new(app.record.clone()))))
+            }
             (Command::SaveWorkspace, Some(_)) => Ok(Next::Save(need(args.name, "name")?)),
-            (Command::CurrentWindow, Some((me, _))) => Ok(Next::Describe(me.clone())),
-            (_, Some((me, app))) => self.run_for(me, app, command, args, all).map(Next::Answer),
+            (Command::CurrentWindow, Some((me, Principal::App(_)))) => {
+                Ok(Next::Describe(me.clone()))
+            }
+            // A module's window hides rather than closes, so its module goes on.
+            (Command::CloseWindow, Some((me, Principal::Module(_))))
+                if args.instance_id.is_none() =>
+            {
+                self.show_window(me, false, false)?;
+                Ok(Next::Answer(Answer::Passed))
+            }
+            (Command::ShowWindow, Some((me, Principal::Module(_)))) => {
+                let (shown, focus) = (need(args.shown, "shown")?, args.focus.unwrap_or(false));
+                self.show_window(me, shown, focus)?;
+                Ok(Next::Answer(Answer::Passed))
+            }
+            (_, Some((me, who))) => self.run_for(me, who, command, args, all).map(Next::Answer),
             (_, None) => Err(RuntimeError::NotAnApp(command)),
         }
     }
 
-    /// The calls only the page of an app makes: `me`, an instance of `app`.
+    /// The calls of `me`, a window of `who`, about app windows, FDC3, workspaces and what apps
+    /// keep.
     fn run_for(
         &self,
         me: &InstanceId,
-        app: &App,
+        who: Principal<'_>,
         command: Command,
         args: Args,
         all: &Value,
     ) -> Result<Answer, RuntimeError> {
         let host = &self.ports.host;
         match command {
-            Command::GetManifest => return Ok(Answer::Manifest(Box::new(app.record.clone()))),
-            Command::ListWindows => return Ok(Answer::Windows(self.windows_for(app)?)),
+            Command::ListWindows => return Ok(Answer::Windows(self.windows_for(who)?)),
             Command::Fdc3Post => self.fdc3_post(me, &need(args.message, "message")?)?,
             Command::CloseWindow if args.instance_id.is_none() => host.close(me)?,
-            Command::CloseWindow => host.close(&self.target(app, args.instance_id)?)?,
-            Command::FocusWindow => host.focus(&self.target(app, args.instance_id)?)?,
+            Command::CloseWindow => host.close(&self.target(who, args.instance_id)?)?,
+            Command::FocusWindow => host.focus(&self.target(who, args.instance_id)?)?,
             Command::MoveWindow => {
                 let position = need(args.position, "position")?.try_into()?;
                 host.move_to(
-                    &self.target(app, args.instance_id)?,
+                    &self.target(who, args.instance_id)?,
                     Spot::Position(position),
                 )?;
             }
             Command::ResizeWindow => {
                 let size = need(args.size, "size")?.try_into()?;
-                host.resize(&self.target(app, args.instance_id)?, size)?;
+                host.resize(&self.target(who, args.instance_id)?, size)?;
             }
-            other => return self.run_kept(me, app, other, args.name, all),
+            other => {
+                return match who {
+                    Principal::App(app) => self.run_kept(me, app, other, args.name, all),
+                    Principal::Module(_) => self.run_workspaces(other, args.name),
+                };
+            }
         }
         Ok(Answer::Passed)
     }
@@ -244,14 +288,14 @@ impl Runtime {
         Ok(Answer::Passed)
     }
 
-    /// The instance `id` names, whose window `app` must be allowed to control. Nobody controls the
-    /// windows of a locked desk, so no app can bring one back. No page learns an
+    /// The app instance `id` names, whose window `who` must be allowed to control. Nobody
+    /// controls the windows of a locked desk, so no app can bring one back. No page learns an
     /// id before the native window exists, so the host has it even if it is yet to say so.
-    fn target(&self, app: &App, id: Option<String>) -> Result<InstanceId, RuntimeError> {
+    fn target(&self, who: Principal<'_>, id: Option<String>) -> Result<InstanceId, RuntimeError> {
         self.user()?;
         let id = need(id, "instanceId")?;
         let target = InstanceId::parse(&id)?;
-        check_window(app.into(), &self.app_of(&target)?.id)?;
+        check_window(who, &self.app_of(&target)?.id)?;
         Ok(target)
     }
 }

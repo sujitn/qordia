@@ -6,8 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use proptest::prelude::*;
 use qordia_core::{AppId, Limit};
-use qordia_manifest::{Hotkey, ModuleEntry, ModuleSource, Permission};
-use qordia_modules::{InterceptionPoint, Listed, ModuleId, Problem, Registry, parse};
+use qordia_manifest::{Hotkey, Permission};
+use qordia_modules::{InterceptionPoint, Listed, ModuleId, Problem, Registry, fakes, parse};
 use semver::Version;
 use serde_json::{Value, json};
 use url::Url;
@@ -23,15 +23,7 @@ fn listed(id: &str, extra: &Value) -> Listed {
     let fields = manifest.as_object_mut().unwrap();
     fields.extend(extra.as_object().unwrap().clone());
     let at = Url::parse(&format!("file:///C:/desk/modules/{id}/qordia-module.json")).unwrap();
-    let module = parse(manifest.to_string().as_bytes(), &at).unwrap();
-    let source = ModuleSource::Package(id.to_owned());
-    let entry = ModuleEntry {
-        source,
-        permissions: None,
-        settings: serde_json::Map::new(),
-        hotkeys: BTreeMap::new(),
-    };
-    Listed { entry, module }
+    fakes::listed(parse(manifest.to_string().as_bytes(), &at).unwrap())
 }
 
 fn build(listed: Vec<Listed>) -> (Registry, Vec<String>) {

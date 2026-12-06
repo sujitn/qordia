@@ -16,7 +16,9 @@ pub mod fakes;
 use qordia_core::{Classify, CoreError, ErrorCode, InstanceId};
 
 pub use geometry::{Corner, Position, Size};
-pub use host::{Content, HostError, HostEvent, Spot, Style, WindowHost, WindowSpec, WindowState};
+pub use host::{
+    Content, HostError, HostEvent, Kind, Spot, Style, WindowHost, WindowSpec, WindowState,
+};
 pub use monitor::{Area, Monitor, bring_back, locate, restore};
 pub use registry::{Change, Window, WindowRegistry};
 

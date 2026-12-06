@@ -15,6 +15,8 @@ use qordia_core::fakes::{FakeClock, SequentialIdGen};
 use qordia_core::{AppId, InstanceId, Timestamp, lock};
 use qordia_fdc3::fakes::RecordingTransport;
 use qordia_manifest::Manifest;
+use qordia_modules::Registry;
+use qordia_modules::fakes::listed;
 use qordia_permissions::Command;
 use qordia_runtime::{
     Caller, Event, EventSink, Fetch, FetchError, Fetched, ManifestSource, Ports, Runtime,
@@ -22,8 +24,9 @@ use qordia_runtime::{
 };
 use qordia_types::{ErrorCode, PlatformError};
 use qordia_windows::fakes::{FakeWindowHost, Request};
-use qordia_windows::{Corner, HostEvent, Size, WindowState};
+use qordia_windows::{Corner, HostEvent, Size, WindowSpec, WindowState};
 use qordia_workspace::fakes::MemoryStore;
+use semver::Version;
 use serde_json::{Value, json};
 use url::Url;
 
@@ -161,6 +164,19 @@ impl Desk {
         self.runtime.tick();
     }
 
+    /// Leaves the desk idle until it locks.
+    pub(crate) fn idle(&self) {
+        self.presence.set(Duration::from_mins(15));
+        self.wait(Duration::from_mins(15));
+    }
+
+    /// Comes back to the locked desk and signs in again.
+    pub(crate) fn come_back(&self) {
+        self.presence.set(Duration::ZERO);
+        self.runtime.tick();
+        sign_in(self);
+    }
+
     /// Reports the window of `instance` open, as the host would.
     pub(crate) fn opened(&self, instance: &InstanceId) {
         let instance = instance.clone();
@@ -262,11 +278,26 @@ pub(crate) fn manifest_with_sign_in() -> Manifest {
 }
 
 pub(crate) fn desk_for(manifest: Manifest, store: Arc<MemoryStore>) -> Desk {
-    desk_with(manifest, store, None)
+    desk_with(manifest, Registry::default(), store, None)
+}
+
+/// The desk of `manifest`, with a module for each manifest in `modules`.
+pub(crate) fn desk_with_modules(manifest: Manifest, modules: &[Value]) -> Desk {
+    let listed = modules.iter().map(|module| {
+        let id = module["id"].as_str().unwrap();
+        let at = format!("file:///desk/modules/{id}/qordia-module.json");
+        let at = Url::parse(&at).unwrap();
+        listed(qordia_modules::parse(module.to_string().as_bytes(), &at).unwrap())
+    });
+    let apps: Vec<AppId> = manifest.apps().iter().map(|app| app.id.clone()).collect();
+    let (modules, problems) = Registry::build(listed.collect(), &apps, &Version::new(0, 1, 0));
+    assert!(problems.is_empty(), "{problems:?}");
+    desk_with(manifest, modules, Arc::default(), None)
 }
 
 pub(crate) fn desk_with(
     manifest: Manifest,
+    modules: Registry,
     store: Arc<MemoryStore>,
     service: Option<Arc<dyn StateService>>,
 ) -> Desk {
@@ -301,7 +332,7 @@ pub(crate) fn desk_with(
         sync: service.map(|service| StateSync { service, due }),
     };
     Desk {
-        runtime: Runtime::new(manifest, ports),
+        runtime: Runtime::new(manifest, modules, ports),
         host,
         events,
         sent,
@@ -345,15 +376,23 @@ pub(crate) fn sign_in(desk: &Desk) -> Answered {
 /// A desk where alice has signed in, with her start workspace open.
 pub(crate) fn signed_in() -> Desk {
     let desk = desk_with_sign_in();
+    signed_in_on(&desk);
+    desk
+}
+
+/// Starts `desk` and signs alice in, then opens every window it asks for. Returns those.
+pub(crate) fn signed_in_on(desk: &Desk) -> Vec<WindowSpec> {
     desk.runtime.start();
-    sign_in(&desk);
+    sign_in(desk);
+    let mut opened = Vec::new();
     for request in desk.host.take() {
         if let Request::Open(spec) = request {
             desk.opened(&spec.instance);
+            opened.push(spec);
         }
     }
     desk.events.take();
-    desk
+    opened
 }
 
 pub(crate) fn app(id: &str) -> AppId {

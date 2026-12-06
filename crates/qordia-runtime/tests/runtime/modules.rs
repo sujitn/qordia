@@ -1,0 +1,223 @@
+//! Modules: a window each while someone is signed in, which apps never see, calls with the
+//! module's own permissions, and FDC3 as the module itself.
+
+use core::time::Duration;
+
+use qordia_core::InstanceId;
+use qordia_permissions::Command;
+use qordia_runtime::{Caller, load_manifest};
+use qordia_types::ErrorCode;
+use qordia_windows::fakes::Request;
+use qordia_windows::{Content, HostError, HostEvent, Kind, WindowSpec};
+use serde_json::{Value, json};
+
+use crate::support::{
+    Desk, desk_with_modules, fixture, launcher, manifest_with_sign_in, no_fetch, now, sign_in,
+    signed_in_on,
+};
+
+fn audit() -> Value {
+    json!({"id": "acme.audit", "version": "1.2.0", "engine": "*", "title": "Audit log",
+        "main": "index.js", "permissions": ["apps.launch", "windows.manage"],
+        "window": {"width": 480, "height": 360, "alwaysOnTop": true}})
+}
+
+/// The module window that `requests` open.
+fn module_open(requests: &[Request]) -> Option<&WindowSpec> {
+    requests.iter().find_map(|request| match request {
+        Request::Open(spec) if spec.kind == Kind::Module => Some(spec),
+        _ => None,
+    })
+}
+
+/// The window the desk asked for the module, since the last look.
+fn module_window(desk: &Desk) -> WindowSpec {
+    module_open(&desk.host.take()).unwrap().clone()
+}
+
+/// A desk where alice has signed in, with the module `acme.audit`. Every window has opened.
+fn signed_in() -> (Desk, InstanceId) {
+    let desk = desk_with_modules(manifest_with_sign_in(), &[audit()]);
+    let mut opened = signed_in_on(&desk).into_iter();
+    let audit = opened.find(|spec| spec.kind == Kind::Module).unwrap();
+    (desk, audit.instance)
+}
+
+#[test]
+fn a_module_window_opens_hidden_once_someone_signs_in() {
+    let desk = desk_with_modules(manifest_with_sign_in(), &[audit()]);
+    desk.runtime.start();
+    let opened = desk.host.take();
+    assert!(
+        !opened.iter().any(|r| matches!(r, Request::Open(_))),
+        "{opened:?}"
+    );
+    sign_in(&desk);
+    let spec = module_window(&desk);
+    let named = (spec.app.as_str(), spec.key.as_str(), spec.title.as_str());
+    assert_eq!(named, ("acme.audit", "acme-audit", "Audit log"));
+    let path = "/".to_owned();
+    assert_eq!(spec.content, Content::Bundle { path });
+    assert_eq!((spec.size.width(), spec.size.height()), (480, 360));
+    assert!(spec.style.always_on_top);
+}
+
+#[test]
+fn a_desk_without_sign_in_opens_its_modules_as_it_starts() {
+    let manifest = now(load_manifest(&fixture("qordia.json"), &no_fetch())).unwrap();
+    let desk = desk_with_modules(manifest, &[audit()]);
+    desk.runtime.start();
+    assert_eq!(module_window(&desk).app.as_str(), "acme.audit");
+}
+
+#[test]
+fn a_module_joins_fdc3_as_itself_and_apps_never_see_its_window() {
+    let (desk, audit) = signed_in();
+    desk.runtime.fdc3_connect(&audit, || {}).unwrap();
+    desk.post(&audit, "getInfoRequest", &json!({}));
+    let (_, info) = desk.one_sent();
+    let caller = &info["payload"]["implementationMetadata"]["appMetadata"];
+    assert_eq!(caller["appId"], "acme.audit");
+    let dock = desk.open("dock");
+    let windows = desk.call(&dock, Command::ListWindows, &json!({})).ok();
+    let windows = windows.as_array().unwrap().iter();
+    let ids: Vec<&Value> = windows.map(|window| &window["instanceId"]).collect();
+    assert!(!ids.contains(&&json!(audit.to_string())), "{ids:?}");
+}
+
+#[test]
+fn a_module_calls_with_its_own_permissions() {
+    let (desk, audit) = signed_in();
+    let module = Caller::Module(audit);
+    let apps = desk.call_as(&module, Command::ListApps, &json!({})).ok();
+    assert_eq!(apps[0]["appId"], "blotter");
+    let refused = |command, args| desk.call_as(&module, command, &args).error();
+    let needs = "module `acme.audit` needs the `auth.signOut` permission in its qordia-module.json";
+    assert_eq!(
+        refused(Command::SignOut, json!({})),
+        (ErrorCode::PermissionDenied, needs.to_owned())
+    );
+    let token = refused(Command::GetToken, json!({ "scopes": [] })).1;
+    assert_eq!(token, "`get_token` is for apps, not modules");
+    let state = refused(Command::GetState, json!({ "key": "seen" })).1;
+    assert_eq!(state, "`get_state` is for apps, not modules");
+    let user = refused(Command::GetUser, json!({})).1;
+    assert_eq!(user, "`get_user` is for apps, not modules");
+    let dock = desk.open("dock");
+    let app = desk.call(&dock, Command::ShowWindow, &json!({ "shown": true }));
+    assert_eq!(app.error().1, "`show_window` is for modules, not apps");
+}
+
+#[test]
+fn a_module_hears_of_the_windows_it_may_control_and_of_the_session() {
+    let (desk, audit) = signed_in();
+    desk.open("blotter");
+    let heard = |events: Vec<(Value, Vec<InstanceId>)>| {
+        let heard = events
+            .into_iter()
+            .filter(|(_, audience)| audience.contains(&audit));
+        heard
+            .map(|(event, _)| event["type"].clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(heard(desk.events.take()), ["app.launched"]);
+    launcher(&desk, Command::SignOut);
+    assert_eq!(heard(desk.events.take()), ["session.changed"]);
+}
+
+#[test]
+fn a_module_that_closes_its_window_hides_it() {
+    let (desk, audit) = signed_in();
+    desk.host.take();
+    let module = Caller::Module(audit.clone());
+    desk.call_as(&module, Command::CloseWindow, &json!({})).ok();
+    assert_eq!(desk.host.take(), [Request::Show(audit, false)]);
+}
+
+#[test]
+fn a_new_session_gets_module_windows_of_its_own() {
+    let (desk, audit) = signed_in();
+    launcher(&desk, Command::SignOut);
+    desk.host.take();
+    sign_in(&desk);
+    let requests = desk.host.take();
+    assert!(
+        requests.contains(&Request::Close(audit.clone())),
+        "{requests:?}"
+    );
+    assert_ne!(module_open(&requests).unwrap().instance, audit);
+}
+
+/// A desk where alice has signed in, with the module `acme.audit`. Every window has opened but
+/// the module's.
+fn module_opening() -> (Desk, InstanceId) {
+    let desk = desk_with_modules(manifest_with_sign_in(), &[audit()]);
+    desk.runtime.start();
+    sign_in(&desk);
+    let requests = desk.host.take();
+    let audit = module_open(&requests).unwrap().instance.clone();
+    for request in requests {
+        match request {
+            Request::Open(spec) if spec.instance != audit => desk.opened(&spec.instance),
+            _ => {}
+        }
+    }
+    (desk, audit)
+}
+
+#[test]
+fn a_module_whose_window_fails_to_open_stays_down() {
+    let (desk, audit) = module_opening();
+    let failed = HostEvent::OpenFailed {
+        instance: audit.clone(),
+        reason: HostError::Failed("the GPU went away".to_owned()),
+    };
+    desk.runtime.on_host_event(&failed).unwrap();
+    let module = Caller::Module(audit);
+    let gone = desk.call_as(&module, Command::ShowWindow, &json!({ "shown": true }));
+    assert_eq!(gone.error().0, ErrorCode::NotFound);
+}
+
+#[test]
+fn a_module_window_that_opens_after_sign_out_closes() {
+    let (desk, audit) = module_opening();
+    launcher(&desk, Command::SignOut);
+    desk.wait(Duration::from_secs(1));
+    assert!(desk.host.take().contains(&Request::Close(audit.clone())));
+    desk.opened(&audit);
+    assert_eq!(desk.host.take(), [Request::Close(audit)]);
+}
+
+#[test]
+fn a_module_window_shows_when_asked_hides_while_locked_and_closes_after_sign_out() {
+    let (desk, audit) = signed_in();
+    desk.host.take();
+    let module = Caller::Module(audit.clone());
+    let show = json!({ "shown": true, "focus": true });
+    desk.call_as(&module, Command::ShowWindow, &show).ok();
+    let shown = [
+        Request::Show(audit.clone(), true),
+        Request::Focus(audit.clone()),
+    ];
+    assert_eq!(desk.host.take(), shown);
+
+    desk.idle();
+    let hidden = [
+        Request::ShowApps(false),
+        Request::Show(audit.clone(), false),
+        Request::ShowLauncher(true),
+    ];
+    assert_eq!(desk.host.take(), hidden);
+    desk.come_back();
+    let back = [
+        Request::ShowApps(true),
+        Request::Show(audit.clone(), true),
+        Request::ShowLauncher(false),
+    ];
+    assert_eq!(desk.host.take(), back);
+
+    launcher(&desk, Command::SignOut);
+    desk.host.take();
+    desk.wait(Duration::from_secs(1));
+    assert!(desk.serve().contains(&Request::Close(audit)));
+}
