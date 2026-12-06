@@ -13,7 +13,8 @@ use qordia_types::fdc3::{
     ResolveError,
 };
 
-use crate::agent::{Agent, Close};
+use crate::agent::Agent;
+use crate::outbox::Close;
 use crate::turn::Turn;
 use crate::waiting::{Asker, Awaits};
 
@@ -92,8 +93,9 @@ impl Agent {
         Ok(connection.metadata.clone())
     }
 
-    /// `open`: launches a new instance of the app. It is answered once the instance connects
-    /// and, when there is a context, once the instance listens for it.
+    /// `open`: launches a new instance of the app, which may not be a module. It is answered
+    /// once the instance connects and, when there is a context, once the instance listens for
+    /// it.
     fn open(
         &mut self,
         turn: &mut Turn<'_>,
@@ -102,6 +104,7 @@ impl Agent {
         payload: OpenRequestPayload,
     ) -> Result<(), OpenError> {
         let found = self.directory.find(&payload.app.app_id);
+        let found = found.filter(|listing| listing.launchable);
         let app = found.ok_or(OpenError::AppNotFound)?.id.clone();
         let said = payload.metadata;
         let context = payload.context;

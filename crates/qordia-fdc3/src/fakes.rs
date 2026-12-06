@@ -7,8 +7,8 @@ use std::sync::Mutex;
 use qordia_core::{InstanceId, lock};
 use serde_json::Value;
 
-use crate::agent::Transport;
 use crate::codec::AgentMessage;
+use crate::outbox::Transport;
 
 /// Records every message sent: the instance it went to, and the message as JSON.
 #[derive(Debug, Default)]

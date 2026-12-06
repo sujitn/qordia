@@ -4,10 +4,12 @@
 mod apps;
 mod channels;
 mod connections;
+mod holding;
 mod intents;
 mod listeners;
 mod members;
 mod metadata;
+mod modules;
 mod new_instance;
 mod private;
 mod raise;

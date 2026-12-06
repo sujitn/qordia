@@ -91,7 +91,9 @@ impl Runtime {
     /// The open windows `app` may control.
     pub(super) fn windows_for(&self, app: &App) -> Result<Vec<WindowInfo>, RuntimeError> {
         let windows: Vec<Window> = self.registry().open_windows().collect();
-        let mine = windows.iter().filter(|w| check_window(app, &w.app).is_ok());
+        let mine = windows
+            .iter()
+            .filter(|w| check_window(app.into(), &w.app).is_ok());
         mine.map(|window| self.info(window)).collect()
     }
 
@@ -201,7 +203,7 @@ impl Runtime {
             type_: what,
             window: self.info(window)?,
         });
-        let audience = self.instances_of(|app| check_window(app, &window.app).is_ok());
+        let audience = self.instances_of(|app| check_window(app.into(), &window.app).is_ok());
         self.ports.events.publish(&event, &audience);
         Ok(())
     }

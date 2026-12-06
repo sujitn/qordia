@@ -1,7 +1,7 @@
 //! How [`crate::Registry::build`] merges what the desk's modules contribute: which modules it
 //! runs, which key runs each command, and the order of dock items and interceptors.
 
-use qordia_core::{AppId, Limit};
+use qordia_core::{AppId, Limit, without_directory};
 use qordia_manifest::{ModuleEntry, Permission};
 use qordia_types::module_manifest_v1::InterceptionPoint;
 use semver::Version;
@@ -80,10 +80,12 @@ fn refusal(
             "list only one of them, or rename one",
         ));
     }
-    if apps.iter().any(|app| app.as_str() == id.as_str()) {
+    // FDC3 finds `chart@acme.example` as `chart` too, so a module named so would hide it.
+    let named = |app: &&AppId| without_directory(app.as_str()) == id.as_str();
+    if let Some(app) = apps.iter().find(named) {
         return Some(Problem::new(
             id,
-            "an app of the desk has the same id",
+            format!("the app `{app}` has the same id, or the same id before its `@`"),
             "rename the module or the app",
         ));
     }

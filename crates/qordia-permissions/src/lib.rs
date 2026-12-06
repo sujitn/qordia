@@ -1,6 +1,6 @@
-//! Turns manifest permissions into decisions: which IPC commands an app may call, whose windows
-//! it may see and control, whose state it may use, and which files of a static bundle a request may
-//! read.
+//! Turns manifest permissions into decisions: which IPC commands an app or a module may call,
+//! whose windows it may see and control, whose state it may use, and which files of a static
+//! bundle a request may read.
 //!
 //! Domain crate: pure Rust with no Tauri, no I/O and no async runtime. The runtime applies these
 //! decisions to every call, and the Tauri adapter translates them into capabilities and file
@@ -14,15 +14,31 @@ use std::collections::BTreeSet;
 
 use qordia_core::{AppId, AppKey, Classify, ErrorCode};
 use qordia_manifest::{App, AppSource, Permission};
+use qordia_modules::{Loaded, ModuleId};
 use qordia_types::state_event_v1::StateScope;
 
 pub use bundle::{PathRejection, bundle_file};
 pub use command::Command;
 
-/// Why an app may not do what it asked.
+/// Who calls: one of the desk's apps, or one of its modules.
+#[derive(Clone, Copy, Debug)]
+pub enum Principal<'a> {
+    /// An app, with the permissions its entry in the desk's manifest lists.
+    App(&'a App),
+    /// A module, with the permissions it asks for within the desk's ceiling.
+    Module(&'a Loaded),
+}
+
+impl<'a> From<&'a App> for Principal<'a> {
+    fn from(app: &'a App) -> Self {
+        Self::App(app)
+    }
+}
+
+/// Why an app or a module may not do what it asked. Each names the file to change.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Denied {
-    /// Its manifest entry lacks a permission.
+    /// An app's entry in the desk's manifest lacks a permission.
     #[error("app `{app}` needs the `{needs}` permission in the desk's manifest")]
     Permission {
         /// The app.
@@ -30,8 +46,29 @@ pub enum Denied {
         /// The permission that would allow it.
         needs: Permission,
     },
+    /// A module's manifest does not ask for a permission.
+    #[error("module `{module}` needs the `{needs}` permission in its qordia-module.json")]
+    NotAsked {
+        /// The module.
+        module: ModuleId,
+        /// The permission that would allow it.
+        needs: Permission,
+    },
+    /// A module asks for a permission that the desk's entry for it leaves out.
+    #[error(
+        "module `{module}` needs the `{needs}` permission in its entry's `permissions` in the desk's manifest"
+    )]
+    Ceiling {
+        /// The module.
+        module: ModuleId,
+        /// The permission that would allow it.
+        needs: Permission,
+    },
+    /// Only apps may call the command.
+    #[error("`{}` is for apps, not modules", .0.name())]
+    AppsOnly(Command),
     /// Only the runtime's own windows may call the command.
-    #[error("`{}` is not for apps", .0.name())]
+    #[error("`{}` is for the runtime's own pages", .0.name())]
     Reserved(Command),
 }
 
@@ -43,10 +80,13 @@ impl Classify for Denied {
 
 /// Who may call a command.
 enum Grant {
-    /// Every app: the FDC3 API, the standard contract between a desktop agent and its apps,
-    /// and what an app may do with its own windows.
+    /// Every app and module: the FDC3 API, the standard contract between a desktop agent and
+    /// its apps, the caller's own state, and the windows [`check_window`] allows.
     Everyone,
-    /// Apps that list this permission.
+    /// Every app, but no module: what concerns an app's own window and manifest entry, and
+    /// access tokens, which modules do not get.
+    Apps,
+    /// Apps and modules granted this permission.
     Listed(Permission),
     /// The runtime's own pages.
     BuiltIn,
@@ -64,77 +104,87 @@ const fn grant(command: Command) -> Grant {
         Command::AnswerChoice | Command::GetSession | Command::SignIn | Command::CancelSignIn => {
             Grant::BuiltIn
         }
+        Command::CurrentWindow
+        | Command::GetManifest
+        | Command::GetSavedState
+        | Command::GetToken
+        | Command::SaveAppState => Grant::Apps,
         Command::Fdc3Connect
         | Command::Fdc3Post
         | Command::Fdc3ChooseIntent
         | Command::CloseWindow
-        | Command::CurrentWindow
         | Command::DeleteState
         | Command::FocusWindow
-        | Command::GetManifest
-        | Command::GetSavedState
         | Command::GetState
-        | Command::GetToken
         | Command::GetUser
         | Command::ListWindows
         | Command::MoveWindow
         | Command::ResizeWindow
-        | Command::SaveAppState
         | Command::SetState
         | Command::WatchEvents => Grant::Everyone,
     }
 }
 
-/// Whether `app` may call `command` at all. [`check_window`] decides for which windows, and
+/// Whether `who` may call `command` at all. [`check_window`] decides for which windows, and
 /// [`check_state`] for which state.
 ///
 /// # Errors
 ///
 /// [`Denied`] when it may not.
-pub fn check_command(app: &App, command: Command) -> Result<(), Denied> {
-    match grant(command) {
-        Grant::Everyone => Ok(()),
-        Grant::Listed(permission) => listed(app, permission),
-        Grant::BuiltIn => Err(Denied::Reserved(command)),
+pub fn check_command(who: Principal<'_>, command: Command) -> Result<(), Denied> {
+    match (grant(command), who) {
+        (Grant::Everyone, _) | (Grant::Apps, Principal::App(_)) => Ok(()),
+        (Grant::Apps, Principal::Module(_)) => Err(Denied::AppsOnly(command)),
+        (Grant::Listed(permission), who) => listed(who, permission),
+        (Grant::BuiltIn, _) => Err(Denied::Reserved(command)),
     }
 }
 
-/// Whether `app` may see, control and hear from the windows of the app `owner`: its own
-/// always, and any other's with `windows.manage`.
+/// Whether `who` may see, control and hear from the windows of the app `owner`: an app its own
+/// always, and any app's with `windows.manage`.
 ///
 /// # Errors
 ///
 /// [`Denied`] when it may not.
-pub fn check_window(app: &App, owner: &AppId) -> Result<(), Denied> {
-    if app.id == *owner {
-        return Ok(());
+pub fn check_window(who: Principal<'_>, owner: &AppId) -> Result<(), Denied> {
+    match who {
+        Principal::App(app) if app.id == *owner => Ok(()),
+        who => listed(who, Permission::WindowsManage),
     }
-    listed(app, Permission::WindowsManage)
 }
 
-/// Whether `app` may use the state in `scope`: its own always, and what apps share with
+/// Whether `who` may use the state in `scope`: its own always, and what apps share with
 /// `state.shared`.
 ///
 /// # Errors
 ///
 /// [`Denied`] when it may not.
-pub fn check_state(app: &App, scope: StateScope) -> Result<(), Denied> {
+pub fn check_state(who: Principal<'_>, scope: StateScope) -> Result<(), Denied> {
     match scope {
         StateScope::App => Ok(()),
         StateScope::User | StateScope::Team | StateScope::Machine => {
-            listed(app, Permission::StateShared)
+            listed(who, Permission::StateShared)
         }
     }
 }
 
-fn listed(app: &App, permission: Permission) -> Result<(), Denied> {
-    if app.permissions.contains(&permission) {
-        return Ok(());
+fn listed(who: Principal<'_>, needs: Permission) -> Result<(), Denied> {
+    match who {
+        Principal::App(app) if app.permissions.contains(&needs) => Ok(()),
+        Principal::Module(loaded) if loaded.granted.contains(&needs) => Ok(()),
+        Principal::App(app) => Err(Denied::Permission {
+            app: app.id.clone(),
+            needs,
+        }),
+        Principal::Module(loaded) => {
+            let module = loaded.module.id.clone();
+            if loaded.module.permissions.contains(&needs) {
+                Err(Denied::Ceiling { module, needs })
+            } else {
+                Err(Denied::NotAsked { module, needs })
+            }
+        }
     }
-    Err(Denied::Permission {
-        app: app.id.clone(),
-        needs: permission,
-    })
 }
 
 /// The commands the built-in launcher page gets: it signs the user in, lists the desk's apps and
@@ -187,7 +237,7 @@ pub fn decide(app: &App) -> Access {
         AppSource::Remote(url) => Origin::Remote(url.origin()),
     };
     let commands = Command::ALL.into_iter();
-    let commands = commands.filter(|command| check_command(app, *command).is_ok());
+    let commands = commands.filter(|command| check_command(app.into(), *command).is_ok());
     Access {
         key: app.key.clone(),
         origin,
@@ -244,14 +294,17 @@ mod tests {
     #[test]
     fn a_denied_command_names_the_permission_it_needs() {
         let chart = app("chart/index.html", "");
-        let denied = check_command(&chart, Command::LaunchApp).unwrap_err();
+        let denied = check_command((&chart).into(), Command::LaunchApp).unwrap_err();
         assert_eq!(
             denied.to_string(),
             "app `Chart.App` needs the `apps.launch` permission in the desk's manifest"
         );
         assert_eq!(denied.code(), ErrorCode::PermissionDenied);
-        let reserved = check_command(&chart, Command::AnswerChoice).unwrap_err();
-        assert_eq!(reserved.to_string(), "`answer_choice` is not for apps");
+        let reserved = check_command((&chart).into(), Command::AnswerChoice).unwrap_err();
+        assert_eq!(
+            reserved.to_string(),
+            "`answer_choice` is for the runtime's own pages"
+        );
     }
 
     #[test]
@@ -261,14 +314,15 @@ mod tests {
             AppId::parse("news").unwrap(),
         );
         let chart = app("chart/index.html", r#""apps.launch""#);
-        assert_eq!(check_window(&chart, &own), Ok(()));
+        let chart = Principal::App(&chart);
+        assert_eq!(check_window(chart, &own), Ok(()));
         let needs = Permission::WindowsManage;
         let denied = Denied::Permission {
             app: own.clone(),
             needs,
         };
-        assert_eq!(check_window(&chart, &other), Err(denied));
+        assert_eq!(check_window(chart, &other), Err(denied));
         let dock = app("chart/index.html", r#""windows.manage""#);
-        assert_eq!(check_window(&dock, &other), Ok(()));
+        assert_eq!(check_window((&dock).into(), &other), Ok(()));
     }
 }

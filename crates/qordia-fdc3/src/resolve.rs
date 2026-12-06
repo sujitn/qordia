@@ -25,15 +25,16 @@ pub(crate) enum Resolution {
 
 impl Agent {
     /// Where an intent raised with a context of `context_type` goes. `intents` are the ones it
-    /// may be, in order: one for `raiseIntent`; for `raiseIntentForContext`, those the
-    /// manifest's apps declare for the context type. `new_instance` is what the app said about
-    /// launching one; a target without an instance gets a new one unless it said otherwise.
+    /// may be, in order: one for `raiseIntent`; for `raiseIntentForContext`, those the desk's
+    /// apps and modules declare for the context type. `new_instance` is what the app said about
+    /// launching one; a target app without an instance gets a new one unless it said otherwise.
+    /// A target module gets its running instance, since only the runtime starts one.
     ///
     /// # Errors
     ///
-    /// `TargetAppUnavailable` for a target app the desk does not have,
-    /// `TargetInstanceUnavailable` when the instance it must go to does not run, and
-    /// `NoAppsFound` when nothing handles the intent.
+    /// `TargetAppUnavailable` for a target app the desk does not have, or a target module that
+    /// does not run or must be new, `TargetInstanceUnavailable` when the instance it must go to
+    /// does not run, and `NoAppsFound` when nothing handles the intent.
     pub(crate) fn resolve(
         &self,
         intents: &[&str],
@@ -48,7 +49,19 @@ impl Agent {
         let listing = self.directory.find(&target.app_id);
         let listing = listing.ok_or(ResolveError::TargetAppUnavailable)?;
         if let Some(instance) = &target.instance_id {
-            return self.resolve_instance(intents, context_type, listing, instance);
+            let (instance, connection) = self.instance_of(instance, listing)?;
+            return self.resolve_instance(intents, context_type, listing, instance, connection);
+        }
+        if !listing.launchable {
+            if new_instance == Some(true) {
+                return Err(ResolveError::TargetAppUnavailable);
+            }
+            let of_module =
+                |(_, c): &(&InstanceId, &Connection)| c.metadata.app_id == listing.id.as_str();
+            let running = self.connections.iter().find(of_module);
+            let (instance, connection) = running.ok_or(ResolveError::TargetAppUnavailable)?;
+            let instance = instance.clone();
+            return self.resolve_instance(intents, context_type, listing, instance, connection);
         }
         if new_instance != Some(false) {
             let intent = declared(listing, intents, context_type);
@@ -71,9 +84,9 @@ impl Agent {
         intents: &[&str],
         context_type: &str,
         listing: &Listing,
-        instance: &str,
+        instance: InstanceId,
+        connection: &Connection,
     ) -> Result<Resolution, ResolveError> {
-        let (instance, connection) = self.instance_of(instance, listing)?;
         let wanted = |intent| Wanted::for_context(intent, context_type, None);
         let mut listens = intents.iter().filter(|i| self.takes(connection, wanted(i)));
         let intent = listens.next().copied();

@@ -21,6 +21,7 @@ qordia-auth = { path = "crates/qordia-auth" }
 qordia-core = { path = "crates/qordia-core" }
 qordia-fdc3 = { path = "crates/qordia-fdc3" }
 qordia-manifest = { path = "crates/qordia-manifest" }
+qordia-modules = { path = "crates/qordia-modules" }
 qordia-permissions = { path = "crates/qordia-permissions" }
 qordia-runtime = { path = "crates/qordia-runtime" }
 qordia-types = { path = "crates/qordia-types" }

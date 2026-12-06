@@ -79,6 +79,9 @@ pub enum Limit {
     PendingResults,
     /// Most calls that wait at once for the same window to open.
     CallsPerOpeningWindow,
+    /// Most messages from one app instance that wait behind its broadcast while the desk's
+    /// interceptors look at it.
+    MessagesBehindBroadcast,
     /// Most workspaces being saved at once.
     PendingSaves,
     /// Most scopes one app, or the desk, lists.
@@ -114,7 +117,7 @@ pub enum Limit {
 
 impl Limit {
     /// Every limit, so tests can hit each one.
-    pub const ALL: [Self; 49] = [
+    pub const ALL: [Self; 50] = [
         Self::ContextPayloadBytes,
         Self::ListenersPerChannel,
         Self::WindowsPerApp,
@@ -149,6 +152,7 @@ impl Limit {
         Self::PendingDeliveries,
         Self::PendingResults,
         Self::CallsPerOpeningWindow,
+        Self::MessagesBehindBroadcast,
         Self::PendingSaves,
         Self::Scopes,
         Self::ProviderBytes,
@@ -207,6 +211,7 @@ impl Limit {
             Self::ImagesPerApp
             | Self::Modules
             | Self::CallsPerOpeningWindow
+            | Self::MessagesBehindBroadcast
             | Self::PendingSaves
             | Self::LiveStreamsPerUser => 16,
             Self::QueueDepth
@@ -259,6 +264,7 @@ impl Limit {
             Self::PendingDeliveries => "pending_deliveries",
             Self::PendingResults => "pending_results",
             Self::CallsPerOpeningWindow => "calls_per_opening_window",
+            Self::MessagesBehindBroadcast => "messages_behind_broadcast",
             Self::PendingSaves => "pending_saves",
             Self::Scopes => "scopes",
             Self::ProviderBytes => "provider_bytes",

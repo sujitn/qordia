@@ -35,7 +35,7 @@ fn listed(id: &str, extra: &Value) -> Listed {
 }
 
 fn build(listed: Vec<Listed>) -> (Registry, Vec<String>) {
-    let apps = [AppId::parse("blotter").unwrap()];
+    let apps = ["blotter", "chart@acme.example"].map(|app| AppId::parse(app).unwrap());
     let (registry, problems) = Registry::build(listed, &apps, &runtime());
     (registry, problems.iter().map(Problem::to_string).collect())
 }
@@ -79,6 +79,7 @@ fn modules_the_desk_cannot_run_are_refused() {
         listed("acme", &json!({})),
         listed("acme.audit.extra", &json!({})),
         listed("blotter", &json!({})),
+        listed("chart", &json!({})),
     ]);
     assert_eq!(ids(&registry), ["acme.audit"]);
     let clash = |id: &str| {
@@ -94,7 +95,8 @@ fn modules_the_desk_cannot_run_are_refused() {
             clash("acme-audit"),
             clash("acme"),
             clash("acme.audit.extra"),
-            "module `blotter`: an app of the desk has the same id\n  fix: rename the module or the app".to_owned(),
+            "module `blotter`: the app `blotter` has the same id, or the same id before its `@`\n  fix: rename the module or the app".to_owned(),
+            "module `chart`: the app `chart@acme.example` has the same id, or the same id before its `@`\n  fix: rename the module or the app".to_owned(),
         ]
     );
 }

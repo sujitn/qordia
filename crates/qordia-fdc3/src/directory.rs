@@ -1,14 +1,16 @@
-//! The apps the agent knows: the platform manifest's, as FDC3 metadata, with the intents each
-//! handles.
+//! The apps the agent knows: the platform manifest's and the desk's modules, as FDC3 metadata,
+//! with the intents each handles.
 
 use std::collections::BTreeMap;
 
-use qordia_core::{AppId, InstanceId};
+use qordia_core::{AppId, InstanceId, without_directory};
 use qordia_manifest::{App, Manifest};
+use qordia_modules::Module;
 use qordia_types::fdc3::{AppIdentifier, AppMetadata, Icon, Image};
 use qordia_types::manifest_v1::IntentHandler;
 
-/// The manifest's apps, in its order, as the agent describes them to other apps.
+/// The manifest's apps, in its order, then the desk's modules, as the agent describes them to
+/// other apps.
 #[derive(Debug)]
 pub struct Directory {
     apps: Vec<Listing>,
@@ -22,40 +24,52 @@ pub(crate) struct Listing {
     pub(crate) metadata: AppMetadata,
     /// The intents it handles, by name.
     pub(crate) intents: BTreeMap<String, IntentHandler>,
+    /// Whether the agent may start an instance, as `open` and raising an intent do. Only the
+    /// runtime starts a module, so only a running one handles intents.
+    pub(crate) launchable: bool,
 }
 
 impl Directory {
-    /// The directory of `manifest`'s apps.
+    /// The directory of `manifest`'s apps and the desk's `modules`.
     #[must_use]
-    pub fn new(manifest: &Manifest) -> Self {
+    pub fn new<'a>(manifest: &Manifest, modules: impl IntoIterator<Item = &'a Module>) -> Self {
         let apps = manifest.apps().iter().map(|app| Listing {
             id: app.id.clone(),
-            metadata: metadata(app),
+            metadata: app_metadata(app),
             intents: app.intents.clone(),
+            launchable: true,
+        });
+        let modules = modules.into_iter().map(|module| Listing {
+            id: module.id.app_id().clone(),
+            metadata: module_metadata(module),
+            intents: module.contributes.intents.clone(),
+            launchable: false,
         });
         Self {
-            apps: apps.collect(),
+            apps: apps.chain(modules).collect(),
         }
     }
 
-    /// Every app, in the manifest's order.
+    /// Every app and module, in the manifest's order.
     pub(crate) fn apps(&self) -> &[Listing] {
         &self.apps
     }
 
-    /// The app `app_id`, or `None` when the manifest has no such app. An id with its directory,
+    /// The app or module `app_id`, or `None` when the desk has none. An id with its directory,
     /// as in `chart@apps.acme.example`, and one without name the same app, unless another app has
-    /// exactly the id asked for.
+    /// exactly the id asked for. No module has an app's id with or without its directory.
     pub(crate) fn find(&self, app_id: &str) -> Option<&Listing> {
         let find = |same: fn(&str, &str) -> bool| {
             let mut apps = self.apps.iter();
             apps.find(|app| same(app.id.as_str(), app_id))
         };
-        find(|id, wanted| id == wanted)
-            .or_else(|| find(|id, wanted| name(id) == wanted || id == name(wanted)))
+        find(|id, wanted| id == wanted).or_else(|| {
+            find(|id, wanted| without_directory(id) == wanted || id == without_directory(wanted))
+        })
     }
 
-    /// The metadata of one instance of `app`, or `None` when the manifest has no such app.
+    /// The metadata of one instance of `app`, or `None` when the desk has no such app or
+    /// module.
     pub(crate) fn instance_metadata(
         &self,
         app: &AppId,
@@ -119,11 +133,6 @@ impl Listing {
     }
 }
 
-/// An app id without its directory.
-fn name(app_id: &str) -> &str {
-    app_id.split_once('@').map_or(app_id, |(name, _)| name)
-}
-
 /// Whether a handler whose result is `real` gives what `wanted` asks for: that type, or any
 /// channel when `wanted` is `channel`.
 fn gives(real: Option<&str>, wanted: &str) -> bool {
@@ -139,7 +148,25 @@ pub(crate) fn identifier(metadata: &AppMetadata) -> AppIdentifier {
     }
 }
 
-fn metadata(app: &App) -> AppMetadata {
+/// The metadata of `id`, titled `title`, and nothing more.
+fn metadata(id: &AppId, title: &str) -> AppMetadata {
+    AppMetadata {
+        app_id: id.to_string(),
+        description: None,
+        desktop_agent: None,
+        icons: Vec::new(),
+        instance_id: None,
+        instance_metadata: serde_json::Map::new(),
+        name: None,
+        result_type: None,
+        screenshots: Vec::new(),
+        title: Some(title.to_owned()),
+        tooltip: None,
+        version: None,
+    }
+}
+
+fn app_metadata(app: &App) -> AppMetadata {
     let listing = &app.listing;
     let icons = listing.icons.iter().map(|icon| Icon {
         src: icon.src.clone(),
@@ -153,18 +180,20 @@ fn metadata(app: &App) -> AppMetadata {
         label: shot.label.clone(),
     });
     AppMetadata {
-        app_id: app.id.to_string(),
         description: listing.description.clone(),
-        desktop_agent: None,
         icons: icons.collect(),
-        instance_id: None,
-        instance_metadata: serde_json::Map::new(),
-        name: None,
-        result_type: None,
         screenshots: screenshots.collect(),
-        title: Some(app.title.clone()),
         tooltip: listing.tooltip.clone(),
         version: listing.version.clone(),
+        ..metadata(&app.id, &app.title)
+    }
+}
+
+fn module_metadata(module: &Module) -> AppMetadata {
+    AppMetadata {
+        description: module.description.clone(),
+        version: Some(module.version.to_string()),
+        ..metadata(module.id.app_id(), &module.title)
     }
 }
 
@@ -192,7 +221,7 @@ mod tests {
         let location = Url::parse("file:///desk/qordia.json").unwrap();
         let text = manifest.to_string();
         let manifest = qordia_manifest::parse(text.as_bytes(), &location).unwrap();
-        let directory = Directory::new(&manifest);
+        let directory = Directory::new(&manifest, []);
         for (wanted, found) in [
             ("chart", Some("chart")),
             ("chart@acme.example", Some("chart@acme.example")),

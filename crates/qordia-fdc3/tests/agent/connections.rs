@@ -121,7 +121,10 @@ fn only_apps_in_the_manifest_connect() {
         app: AppId::parse("news").unwrap(),
     };
     let rejection = desk.handle(news).unwrap_err();
-    assert_eq!(rejection.to_string(), "the manifest has no app `news`");
+    assert_eq!(
+        rejection.to_string(),
+        "the desk has no app or module `news`"
+    );
     assert_eq!(rejection.code(), ErrorCode::NotFound);
 }
 

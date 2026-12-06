@@ -27,7 +27,8 @@ permissions it asks for, an optional window, and what it contributes.
 - Its id is lowercase letters and digits with `.` and `-` inside, at most 56 characters, so that
   its key (the id with `-` for `.`) fits a DNS label after `module-`. No two modules of a desk share
   an id or a key, no module's id followed by `.` starts another's, since contribution ids start
-  that way, and no module shares an app's id.
+  that way, and no module shares an app's id, or the part of one before its `@`, since FDC3 finds
+  an app by either.
 - Each instance runs in its own window, labelled `module:<key>:<instance>`, on its own origin: the
   scheme `module-<key>` (`http://module-<key>.localhost` on Windows). Its capability is bound to
   `module:<key>:*`. Windows of modules are not in the window registry, so they are not in
@@ -51,7 +52,9 @@ A module gets the permissions its manifest asks for that the desk's entry for it
 that entry lists any (`modules[].permissions`, its ceiling). `[]` grants nothing. A module from a
 URL other than localhost must have a ceiling, because its manifest can change after the desk lists
 it; `qordia.json` without one is rejected. A refusal names the file to change: the module's
-manifest when it did not ask, `qordia.json` when the ceiling left the permission out.
+manifest when it did not ask, `qordia.json` when the ceiling left the permission out. A module
+gets no access tokens in M6, and none of the commands about an app's own window or its entry in
+`qordia.json`.
 
 Five permissions are new. `channels.manage` (put any app's window on a user channel) is for apps
 and modules. `intents.resolve`, `notifications.manage`, `broadcasts.intercept` and `desk.inspect`
@@ -111,6 +114,14 @@ enforcement that must not. After 3 timeouts in a row, an interceptor is no longe
 module reloads. A timeout cut short by the 3 seconds does not count against it. With no
 interceptors, broadcasts are not held at all.
 
+The agent holds a broadcast while the interceptors look at it. Its metadata is made when it is
+held, so the apps that get it see what the interceptors saw. Should the runtime never release
+it, the agent delivers it after 5 seconds. What the same app instance sends meanwhile, and the
+user's pick of channel for it, wait behind it, so each instance is answered in the order it
+asked. At most 16 messages wait; more are refused, and those calls time out. So no broadcast
+skips the interceptors, at the price of timeouts for an app that sends many messages while an
+interceptor is slow.
+
 ### The resolver's waiting moves to the runtime
 
 The resolver module answers choices through its module API, so the waiting for a choice moves from
@@ -125,4 +136,5 @@ newer one cancels the older, and closing or reloading the window that asked canc
   integrity pins and allowed registries.
 - Interceptors fail open. A company that must stop some broadcasts whatever happens needs a
   different mechanism.
-- Limits: 16 modules per desk, 32 entries in each contribution list, 8 interceptors per point.
+- Limits: 16 modules per desk, 32 entries in each contribution list, 8 interceptors per point, 16
+  messages waiting behind a held broadcast.

@@ -3861,6 +3861,7 @@ dependencies = [
  "qordia-core",
  "qordia-fdc3",
  "qordia-manifest",
+ "qordia-modules",
  "qordia-types",
  "serde",
  "serde_json",
@@ -3906,7 +3907,10 @@ dependencies = [
  "proptest",
  "qordia-core",
  "qordia-manifest",
+ "qordia-modules",
  "qordia-types",
+ "semver",
+ "serde_json",
  "thiserror 2.0.21",
  "url",
 ]

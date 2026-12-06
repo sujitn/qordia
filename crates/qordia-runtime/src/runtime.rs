@@ -97,7 +97,7 @@ impl Runtime {
     /// A runtime for `manifest` with no windows open.
     #[must_use]
     pub fn new(manifest: Manifest, ports: Ports) -> Self {
-        let agent = Agent::new(Directory::new(&manifest));
+        let agent = Agent::new(Directory::new(&manifest, []));
         let broker = manifest
             .auth()
             .map(|auth| Broker::new(manifest.desk_id(), auth));

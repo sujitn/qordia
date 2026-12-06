@@ -2,12 +2,12 @@
 
 use core::fmt;
 
-use qordia_core::Limit;
+use qordia_core::{AppId, Limit};
 
 /// A module's id, such as `acme.audit-log`: lowercase ASCII letters and digits, with `.` and `-`
-/// inside, at most [`Limit::ModuleIdLength`] bytes.
+/// inside, at most [`Limit::ModuleIdLength`] bytes. It is also the module's FDC3 app id.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ModuleId(Box<str>);
+pub struct ModuleId(AppId);
 
 impl ModuleId {
     /// Checks a raw id.
@@ -26,12 +26,21 @@ impl ModuleId {
             let max = Limit::ModuleIdLength.max();
             return Err(format!("`{raw}` is longer than {max} characters"));
         }
-        Ok(Self(raw.into()))
+        // Lowercase ASCII and shorter than an app id may be, so always an app id too.
+        AppId::parse(raw)
+            .map(Self)
+            .map_err(|error| error.to_string())
     }
 
     /// The id as a string slice.
     #[must_use]
     pub fn as_str(&self) -> &str {
+        self.0.as_str()
+    }
+
+    /// The id as the module's FDC3 app id.
+    #[must_use]
+    pub const fn app_id(&self) -> &AppId {
         &self.0
     }
 
@@ -39,7 +48,7 @@ impl ModuleId {
     /// a key, such as `a.b` and `a-b`, so a desk loads only the first of them.
     #[must_use]
     pub fn key(&self) -> String {
-        self.0.replace('.', "-")
+        self.as_str().replace('.', "-")
     }
 
     /// Whether `id` is the id of a contribution of this module: the module's id, a `.`, then
@@ -55,7 +64,7 @@ impl ModuleId {
 
 impl fmt::Display for ModuleId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(self.as_str())
     }
 }
 
@@ -71,10 +80,8 @@ mod tests {
     #[test]
     fn ids_are_lowercase_with_dots_and_hyphens_inside() {
         for good in ["a", "acme.audit-log", "qordia.dock", "x1.2-y"] {
-            assert_eq!(
-                ModuleId::parse(good).map(|id| id.to_string()),
-                Ok(good.to_owned())
-            );
+            let id = ModuleId::parse(good).unwrap();
+            assert_eq!((id.as_str(), id.app_id().as_str()), (good, good));
         }
         for bad in ["", "Acme", ".a", "a.", "-a", "a-", "a b", "a_b", "a/b", "é"] {
             assert!(ModuleId::parse(bad).is_err(), "{bad}");

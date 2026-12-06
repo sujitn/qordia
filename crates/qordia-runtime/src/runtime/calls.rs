@@ -129,7 +129,7 @@ impl Runtime {
             Caller::Launcher => None,
         };
         if let Some((_, app)) = me {
-            check_command(app, command)?;
+            check_command(app.into(), command)?;
         }
         let all = args;
         let args: Args = read(all)?;
@@ -251,7 +251,7 @@ impl Runtime {
         self.user()?;
         let id = need(id, "instanceId")?;
         let target = InstanceId::parse(&id)?;
-        check_window(app, &self.app_of(&target)?.id)?;
+        check_window(app.into(), &self.app_of(&target)?.id)?;
         Ok(target)
     }
 }
