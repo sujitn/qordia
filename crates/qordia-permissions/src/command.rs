@@ -50,6 +50,10 @@ pub enum Command {
     RunCommand,
     /// List the dock items the desk's modules contribute.
     ListDockItems,
+    /// Read one of the calling module's settings.
+    GetSetting,
+    /// Give one of the calling module's settings the user's value, or take it back.
+    SetSetting,
     /// Hear what happens to the windows the app may control.
     WatchEvents,
     /// Read the value of a state key.
@@ -88,7 +92,7 @@ pub enum Command {
 
 impl Command {
     /// Every command.
-    pub const ALL: [Self; 40] = [
+    pub const ALL: [Self; 42] = [
         Self::ListApps,
         Self::LaunchApp,
         Self::Fdc3Connect,
@@ -112,6 +116,8 @@ impl Command {
         Self::ListenCommand,
         Self::RunCommand,
         Self::ListDockItems,
+        Self::GetSetting,
+        Self::SetSetting,
         Self::WatchEvents,
         Self::GetState,
         Self::SetState,
@@ -158,6 +164,8 @@ impl Command {
             Self::ListenCommand => "listen_command",
             Self::RunCommand => "run_command",
             Self::ListDockItems => "list_dock_items",
+            Self::GetSetting => "get_setting",
+            Self::SetSetting => "set_setting",
             Self::WatchEvents => "watch_events",
             Self::GetState => "get_state",
             Self::SetState => "set_state",

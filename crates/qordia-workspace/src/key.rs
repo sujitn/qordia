@@ -49,6 +49,20 @@ impl Key {
         Self::within("shared/", name)
     }
 
+    /// The key of the setting `name` of the module whose key is `module`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::parse`].
+    pub fn of_module_setting(module: &AppKey, name: &str) -> Result<Self, CoreError> {
+        Self::within(&format!("module/{module}/"), name)
+    }
+
+    /// The key of the module and the name of the setting with this key, if it is a module's.
+    pub(crate) fn module_setting(&self) -> Option<(&str, &str)> {
+        self.0.strip_prefix("module/")?.split_once('/')
+    }
+
     /// What apps call the state with this key, and the app whose own it is, if they do not share it.
     pub(crate) fn state(&self) -> Option<(&str, Option<&str>)> {
         if let Some(name) = self.0.strip_prefix("shared/") {

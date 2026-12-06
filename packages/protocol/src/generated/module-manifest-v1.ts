@@ -190,9 +190,7 @@ export interface Setting {
   /**
    * The value when neither the desk nor the user sets one. It must be of the setting's type.
    */
-  default: {
-    [k: string]: unknown;
-  };
+  default: string | number | boolean;
   /**
    * The setting's name for people.
    */
@@ -204,7 +202,7 @@ export interface Setting {
   /**
    * The only values allowed.
    */
-  enum?: unknown[];
+  enum?: (string | number | boolean)[];
   /**
    * For a number or integer setting, the smallest value allowed.
    */

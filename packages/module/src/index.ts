@@ -29,3 +29,4 @@ export type { ModuleContext, ThisWindow } from './context';
 export { type ModuleDefinition, defineModule, runModule } from './define';
 export type { ChoiceRequest, IntentChoices } from './intents';
 export type { ModuleNotifications, ShownNotification } from './notifications';
+export type { SettingValue, Settings } from './settings';

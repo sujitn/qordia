@@ -3,6 +3,7 @@ import type {
   ChoiceCancelled,
   ChoiceRequested,
   CommandRun,
+  SettingChanged,
   NotificationCreated,
   SessionEvent,
   StateEvent,
@@ -19,7 +20,8 @@ export type DeskEvent =
   | ChoiceRequested
   | ChoiceCancelled
   | NotificationCreated
-  | CommandRun;
+  | CommandRun
+  | SettingChanged;
 
 /** The IPC that carries a page's calls, such as Tauri's. Calls reject with a `QordiaError`. */
 export interface Ipc {

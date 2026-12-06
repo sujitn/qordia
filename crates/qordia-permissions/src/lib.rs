@@ -87,11 +87,11 @@ enum Grant {
     /// its apps, and the windows [`check_window`] allows.
     Everyone,
     /// Every app, but no module: what concerns an app's own window and manifest entry, the
-    /// app's state, the user and access tokens. Modules keep no state yet, and learn nothing
-    /// of the user.
+    /// app's state, the user and access tokens. Modules keep only their settings, and learn
+    /// nothing of the user.
     Apps,
-    /// Every module, but no app: what concerns a module's own window, and the commands and dock
-    /// items the desk's modules contribute.
+    /// Every module, but no app: what concerns a module's own window and settings, and the
+    /// commands and dock items the desk's modules contribute.
     Modules,
     /// Apps and modules granted this permission.
     Listed(Permission),
@@ -125,7 +125,9 @@ const fn grant(command: Command) -> Grant {
         | Command::ListCommands
         | Command::ListenCommand
         | Command::RunCommand
-        | Command::ListDockItems => Grant::Modules,
+        | Command::ListDockItems
+        | Command::GetSetting
+        | Command::SetSetting => Grant::Modules,
         Command::CreateNotification
         | Command::CurrentModule
         | Command::Fdc3Connect

@@ -18,6 +18,7 @@ import {
 import { type Commands, type Dock, createCommands, createDock } from './commands';
 import { type IntentChoices, createIntents } from './intents';
 import { type ModuleNotifications, createModuleNotifications } from './notifications';
+import { type Settings, createSettings } from './settings';
 
 /**
  * What a module's code gets. Every call rejects with a `QordiaError`. One that needs a permission
@@ -50,6 +51,8 @@ export interface ModuleContext {
   readonly commands: Commands;
   /** The buttons the desk's modules contribute for a dock. */
   readonly dock: Dock;
+  /** The settings the module declares, for the signed-in user. */
+  readonly settings: Settings;
 }
 
 /** The module's own window. */
@@ -95,5 +98,6 @@ export function createContext(
     notifications: createModuleNotifications(connection, notifications),
     commands: createCommands(connection),
     dock: createDock(connection),
+    settings: createSettings(connection),
   };
 }

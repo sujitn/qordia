@@ -13,6 +13,7 @@ mod monitors;
 mod notifying;
 mod saving;
 mod session;
+mod settings;
 mod state;
 mod sync;
 mod windows;

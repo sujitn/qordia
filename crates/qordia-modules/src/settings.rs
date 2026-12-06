@@ -7,9 +7,9 @@ use qordia_manifest::{Issue, Issues, within};
 use qordia_types::module_manifest_v1::{Setting, SettingType};
 use serde_json::Value;
 
-const NAME_FIX: &str = "use letters, digits, `.`, `-` and `_`, such as `durationSeconds`";
+const NAME_FIX: &str = "start with a letter or digit, and use only letters, digits, `.`, `-` and `_`, such as `durationSeconds`";
 
-/// The settings a module declares, by name, each checked: a name with no spaces, a default the
+/// The settings a module declares, by name, each checked: a short name with no spaces, a default the
 /// setting allows, allowed values of its type, and bounds only on numbers.
 pub(crate) fn declared(
     settings: &BTreeMap<String, Setting>,
@@ -131,7 +131,11 @@ fn bound(value: i64) -> Option<f64> {
 
 fn is_name(name: &str) -> bool {
     let allowed = |b: u8| b.is_ascii_alphanumeric() || b"._-".contains(&b);
-    !name.is_empty() && Limit::IdLength.check(name.len()).is_ok() && name.bytes().all(allowed)
+    let first = name
+        .bytes()
+        .next()
+        .is_some_and(|b| b.is_ascii_alphanumeric());
+    first && Limit::SettingNameLength.check(name.len()).is_ok() && name.bytes().all(allowed)
 }
 
 #[cfg(test)]
@@ -214,13 +218,13 @@ mod tests {
     fn names_and_counts_are_checked() {
         let mut issues = Issues::default();
         let one = setting(json!({"type": "boolean", "default": true}));
-        let settings = BTreeMap::from([("has space".to_owned(), one.clone())]);
-        declared(&settings, "p", &mut issues);
+        let long = "s".repeat(Limit::SettingNameLength.max() + 1);
+        let names = ["has space", "..", ".hidden", "", &long];
+        let settings = names.map(|name| (name.to_owned(), one.clone()));
+        declared(&BTreeMap::from(settings), "p", &mut issues);
         let error = issues.finish(Some(())).unwrap_err();
-        assert_eq!(
-            error.issues()[0].problem,
-            "`has space` is not a setting name"
-        );
+        assert_eq!(error.issues().len(), names.len());
+        assert_eq!(error.issues()[0].problem, "`` is not a setting name");
 
         let max = Limit::ContributionsPerModule.max();
         let many: BTreeMap<String, Setting> =

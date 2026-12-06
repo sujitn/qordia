@@ -201,7 +201,8 @@
           "$ref": "#/definitions/SettingType"
         },
         "default": {
-          "description": "The value when neither the desk nor the user sets one. It must be of the setting's type."
+          "description": "The value when neither the desk nor the user sets one. It must be of the setting's type.",
+          "tsType": "string | number | boolean"
         },
         "title": {
           "description": "The setting's name for people.",
@@ -213,7 +214,8 @@
         },
         "enum": {
           "description": "The only values allowed.",
-          "type": "array"
+          "type": "array",
+          "tsType": "(string | number | boolean)[]"
         },
         "minimum": {
           "description": "For a number or integer setting, the smallest value allowed.",

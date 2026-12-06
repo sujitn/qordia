@@ -66,6 +66,14 @@ pub enum RuntimeError {
         /// The module that contributes it.
         owner: ModuleId,
     },
+    /// The module declares no setting with this name.
+    #[error("module `{module}` declares no setting `{setting}`")]
+    NoSetting {
+        /// The module.
+        module: ModuleId,
+        /// The setting.
+        setting: String,
+    },
     /// The command's module does not handle it now: its page has not loaded, or it never asked.
     #[error("module `{module}` does not handle `{command}` now")]
     NotHandled {
@@ -97,9 +105,11 @@ pub enum RuntimeError {
 impl Classify for RuntimeError {
     fn code(&self) -> ErrorCode {
         match self {
-            Self::UnknownApp(_) | Self::NoSignIn | Self::NoWorkspace(_) | Self::NoCommand(_) => {
-                ErrorCode::NotFound
-            }
+            Self::UnknownApp(_)
+            | Self::NoSignIn
+            | Self::NoWorkspace(_)
+            | Self::NoCommand(_)
+            | Self::NoSetting { .. } => ErrorCode::NotFound,
             Self::Unsettled => ErrorCode::Conflict,
             Self::Auth(error) => error.code(),
             Self::Core(error) => error.code(),

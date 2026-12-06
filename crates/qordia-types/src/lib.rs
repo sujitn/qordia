@@ -18,6 +18,7 @@ pub use generated::ipc_qordia_monitor_v1 as monitor_v1;
 pub use generated::ipc_qordia_notification_created_v1 as notification_created_v1;
 pub use generated::ipc_qordia_notification_request_v1::NotificationRequest;
 pub use generated::ipc_qordia_session_v1 as session_v1;
+pub use generated::ipc_qordia_setting_changed_v1 as setting_changed_v1;
 pub use generated::ipc_qordia_state_event_v1 as state_event_v1;
 pub use generated::ipc_qordia_user_v1::User;
 pub use generated::ipc_qordia_windows_v1 as windows_v1;

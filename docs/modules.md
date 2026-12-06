@@ -51,8 +51,9 @@ export default defineModule({
   `alwaysOnTop`, `taskbar`, and `focusable`, which a window for toasts turns off so a click on it
   leaves the keyboard with the app the user works in.
 - `contributes`: what the module adds to the desk, such as `commands` and `dockItems` (see
-  [below](#commands-and-dock-items)) and `notificationActions` (see
-  [below](#showing-notifications)). Each id starts with the module's id and a `.`.
+  [below](#commands-and-dock-items)), `settings` (see [below](#settings)) and
+  `notificationActions` (see [below](#showing-notifications)). Each id starts with the module's
+  id and a `.`.
 
 ## Its window
 
@@ -96,8 +97,10 @@ window, such as in a test, it only returns `definition`. The context has:
   intent resolver: see [below](#resolving-intents).
 - `notifications`: see [below](#showing-notifications).
 - `commands` and `dock`: see [below](#commands-and-dock-items).
+- `settings`: see [below](#settings).
 
-A module gets no access tokens, no state of its own, and nothing of the user. Every call rejects
+A module gets no access tokens and nothing of the user, and keeps nothing but the user's values of
+its settings. Every call rejects
 with a `QordiaError`. One the module lacks a permission for rejects with `permission_denied`, whose
 message names the permission and the file to add it to: the module's `qordia-module.json`, or the
 desk's `qordia.json` when the desk's entry for the module leaves it out.
@@ -163,6 +166,35 @@ not handle the command now, as before its page has loaded. Nothing runs while th
 first, for a dock to show. An item's `icon` is an SVG, PNG, WebP or ICO file of at most 64 KiB,
 which the desk reads as it loads the module and gives as a `data:` URL; an icon it cannot read is
 left out and logged. The test desk reads no icons.
+
+## Settings
+
+A module declares its settings, each a `string`, `number`, `integer` or `boolean` with a
+`default`, and for people a `title` and `description`. `enum`, `minimum` and `maximum` limit the
+values it takes. A name starts with a letter or digit and has at most 64 letters, digits, `.`, `-`
+and `_`:
+
+```json
+"contributes": {
+  "settings": {
+    "seconds": { "type": "integer", "default": 8, "minimum": 1, "title": "Seconds shown" }
+  }
+}
+```
+
+The desk may set its own value in its entry for the module (see
+[the manifest](manifest.md#modules)), and each user may set theirs:
+
+```ts
+const seconds = await settings.get<number>('seconds'); // The user's, the desk's or the default.
+await settings.set('seconds', 12); // Rejects with `invalid_input` for a value it does not allow.
+await settings.set('seconds', null); // The desk's value again.
+await settings.onChange('seconds', (value) => restart(value));
+```
+
+A user's values are theirs alone, and follow them to other computers through the desk's state
+service. `onChange` hears of each new value, also one set on another computer. A module reads
+and sets only its own settings, and only while someone may use the desk.
 
 ## Its look
 

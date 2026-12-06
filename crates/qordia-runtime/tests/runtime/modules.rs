@@ -15,9 +15,10 @@ use semver::Version;
 use serde_json::{Value, json};
 use url::Url;
 
+use crate::choosing::desk_with_modules;
 use crate::support::{
-    CannedFetch, Desk, desk_with_modules, fixture, launcher, manifest_with_sign_in, no_fetch, now,
-    sign_in, signed_in_on,
+    CannedFetch, Desk, fixture, launcher, manifest_with_sign_in, no_fetch, now, sign_in,
+    signed_in_on,
 };
 
 fn audit() -> Value {
@@ -35,7 +36,7 @@ fn module_open(requests: &[Request]) -> Option<&WindowSpec> {
 }
 
 /// The window the desk asked for the module, since the last look.
-fn module_window(desk: &Desk) -> WindowSpec {
+pub(crate) fn module_window(desk: &Desk) -> WindowSpec {
     module_open(&desk.host.take()).unwrap().clone()
 }
 

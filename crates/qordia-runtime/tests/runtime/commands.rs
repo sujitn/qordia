@@ -6,16 +6,14 @@ use std::path::Path;
 
 use qordia_core::InstanceId;
 use qordia_permissions::Command;
-use qordia_runtime::{Caller, load_modules};
+use qordia_runtime::load_modules;
 use qordia_types::ErrorCode;
 use semver::Version;
 use serde_json::{Value, json};
 use url::Url;
 
-use crate::choosing::{heard_by, started, window};
-use crate::support::{
-    Answered, Desk, desk_with_modules, manifest_with_sign_in, no_fetch, now, signed_in_on,
-};
+use crate::choosing::{heard_by, signed_in_with, started, window};
+use crate::support::{Answered, Desk, no_fetch, now};
 
 /// A module with a command that the user may run from a dock.
 fn audit() -> Value {
@@ -32,22 +30,13 @@ fn dock() -> Value {
         "main": "index.js"})
 }
 
-fn call(desk: &Desk, from: &InstanceId, command: Command, args: &Value) -> Answered {
-    desk.call_as(&Caller::Module(from.clone()), command, args)
-}
-
 fn handle(desk: &Desk, from: &InstanceId, command: &str, listening: bool) -> Answered {
     let args = json!({ "command": command, "listening": listening });
-    call(desk, from, Command::ListenCommand, &args)
+    desk.call_module(from, Command::ListenCommand, &args)
 }
 
 fn run(desk: &Desk, from: &InstanceId, command: &str) -> Answered {
-    call(
-        desk,
-        from,
-        Command::RunCommand,
-        &json!({ "command": command }),
-    )
+    desk.call_module(from, Command::RunCommand, &json!({ "command": command }))
 }
 
 /// A started desk with both modules: the audit log's window and the dock's.
@@ -60,12 +49,16 @@ fn modules() -> (Desk, InstanceId, InstanceId) {
 #[test]
 fn any_module_lists_the_commands_and_dock_items() {
     let (desk, _, dock) = modules();
-    let commands = call(&desk, &dock, Command::ListCommands, &json!({})).ok();
+    let commands = desk
+        .call_module(&dock, Command::ListCommands, &json!({}))
+        .ok();
     let show = json!({ "id": "acme.audit.show", "title": "Show audit log",
         "hotkey": "Ctrl+Shift+A", "module": "acme.audit" });
     assert_eq!(commands, json!([show]));
     // The test desk reads no icon, and a `file:` URL never reaches a page.
-    let items = call(&desk, &dock, Command::ListDockItems, &json!({})).ok();
+    let items = desk
+        .call_module(&dock, Command::ListDockItems, &json!({}))
+        .ok();
     let item = json!({ "id": "acme.audit.dock", "title": "Audit", "command": "acme.audit.show",
         "module": "acme.audit" });
     assert_eq!(items, json!([item]));
@@ -128,11 +121,7 @@ fn only_its_module_handles_a_command_and_unknown_ones_fail() {
 
 #[test]
 fn nothing_runs_while_the_desk_is_locked() {
-    let desk = desk_with_modules(manifest_with_sign_in(), &[audit(), dock()]);
-    let opened = signed_in_on(&desk).into_iter();
-    let opened: Vec<_> = opened
-        .map(|spec| (spec.app.to_string(), spec.instance))
-        .collect();
+    let (desk, opened) = signed_in_with(&[audit(), dock()]);
     let (audit, dock) = (window(&opened, "acme.audit"), window(&opened, "acme.dock"));
     handle(&desk, &audit, "acme.audit.show", true).ok();
     desk.idle();

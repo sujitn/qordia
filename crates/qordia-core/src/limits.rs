@@ -21,6 +21,8 @@ pub enum Limit {
     ModuleIdLength,
     /// Most entries in each list one module contributes, such as its commands or its settings.
     ContributionsPerModule,
+    /// Longest name of a module's setting, in bytes: short enough to name the user's value.
+    SettingNameLength,
     /// Most interceptors that see one message, across the desk's modules.
     InterceptorsPerChain,
     /// Largest capacity of any bounded queue.
@@ -127,13 +129,14 @@ pub enum Limit {
 
 impl Limit {
     /// Every limit, so tests can hit each one.
-    pub const ALL: [Self; 55] = [
+    pub const ALL: [Self; 56] = [
         Self::ContextPayloadBytes,
         Self::ListenersPerChannel,
         Self::WindowsPerApp,
         Self::Modules,
         Self::ModuleIdLength,
         Self::ContributionsPerModule,
+        Self::SettingNameLength,
         Self::InterceptorsPerChain,
         Self::QueueDepth,
         Self::IdLength,
@@ -215,7 +218,8 @@ impl Limit {
             | Self::Scopes
             | Self::KeysPerApp
             | Self::CachedTokens
-            | Self::PendingTokens => 64,
+            | Self::PendingTokens
+            | Self::SettingNameLength => 64,
             Self::ProviderBytes => 256 * 1024,
             Self::WindowsPerApp
             | Self::ContextTypesPerIntent
@@ -253,6 +257,7 @@ impl Limit {
             Self::Modules => "modules",
             Self::ModuleIdLength => "module_id_length",
             Self::ContributionsPerModule => "contributions_per_module",
+            Self::SettingNameLength => "setting_name_length",
             Self::InterceptorsPerChain => "interceptors_per_chain",
             Self::QueueDepth => "queue_depth",
             Self::IdLength => "id_length",

@@ -201,9 +201,11 @@ impl Runtime {
                 | Command::RunCommand
                 | Command::ListDockItems,
                 Some((me, who)),
-            ) => {
-                let answer = self.run_commands(me, who, command, args.command, args.listening);
-                answer.map(Next::Answer)
+            ) => self
+                .run_commands(me, who, command, args.command, args.listening)
+                .map(Next::Answer),
+            (Command::GetSetting | Command::SetSetting, Some((_, Principal::Module(loaded)))) => {
+                self.run_settings(loaded, command, all).map(Next::Answer)
             }
             (_, Some((me, who))) => self.run_for(me, who, command, args, all).map(Next::Answer),
             (_, None) => Err(RuntimeError::NotAnApp(command)),

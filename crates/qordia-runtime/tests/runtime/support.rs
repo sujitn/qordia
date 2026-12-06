@@ -16,7 +16,6 @@ use qordia_core::{AppId, InstanceId, Timestamp};
 use qordia_fdc3::fakes::RecordingTransport;
 use qordia_manifest::Manifest;
 use qordia_modules::Registry;
-use qordia_modules::fakes::listed;
 use qordia_permissions::Command;
 use qordia_runtime::fakes::{RecordingEvents, RecordingNotifier};
 use qordia_runtime::{
@@ -27,7 +26,6 @@ use qordia_types::{ErrorCode, PlatformError};
 use qordia_windows::fakes::{FakeWindowHost, Request};
 use qordia_windows::{Corner, HostEvent, Size, WindowSpec, WindowState};
 use qordia_workspace::fakes::MemoryStore;
-use semver::Version;
 use serde_json::{Value, json};
 use url::Url;
 
@@ -189,6 +187,15 @@ impl Desk {
         self.call_as(&Caller::App(from.clone()), command, args)
     }
 
+    pub(crate) fn call_module(
+        &self,
+        from: &InstanceId,
+        command: Command,
+        args: &Value,
+    ) -> Answered {
+        self.call_as(&Caller::Module(from.clone()), command, args)
+    }
+
     pub(crate) fn call_as(&self, caller: &Caller, command: Command, args: &Value) -> Answered {
         let answered = Answered::default();
         let slot = answered.clone();
@@ -263,23 +270,6 @@ pub(crate) fn manifest_with_sign_in() -> Manifest {
 
 pub(crate) fn desk_for(manifest: Manifest, store: Arc<MemoryStore>) -> Desk {
     desk_with(manifest, Registry::default(), store, None)
-}
-
-/// The desk of `manifest`, with a module for each manifest in `modules`, none of them left out.
-pub(crate) fn desk_with_modules(manifest: Manifest, modules: &[Value]) -> Desk {
-    let listed = modules.iter().map(|module| {
-        let id = module["id"].as_str().unwrap();
-        let at = format!("file:///desk/modules/{id}/qordia-module.json");
-        let at = Url::parse(&at).unwrap();
-        listed(qordia_modules::parse(module.to_string().as_bytes(), &at).unwrap())
-    });
-    let apps: Vec<AppId> = manifest.apps().iter().map(|app| app.id.clone()).collect();
-    let (registry, problems) = Registry::build(listed.collect(), &apps, &Version::new(0, 1, 0));
-    assert!(
-        problems.iter().all(|problem| !problem.left_out),
-        "{problems:?}"
-    );
-    desk_with(manifest, registry, Arc::default(), None)
 }
 
 pub(crate) fn desk_with(

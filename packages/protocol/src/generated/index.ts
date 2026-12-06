@@ -11,6 +11,7 @@ export type * from './ipc-qordia-monitor-v1';
 export type * from './ipc-qordia-notification-created-v1';
 export type * from './ipc-qordia-notification-request-v1';
 export type * from './ipc-qordia-session-v1';
+export type * from './ipc-qordia-setting-changed-v1';
 export type * from './ipc-qordia-state-event-v1';
 export type * from './ipc-qordia-user-v1';
 export type * from './ipc-qordia-windows-v1';

@@ -11,6 +11,7 @@ mod layouts;
 mod modules;
 mod notifications;
 mod session;
+mod settings;
 mod state;
 mod support;
 mod sync;

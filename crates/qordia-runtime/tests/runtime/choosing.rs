@@ -2,22 +2,63 @@
 //! listens, and each raising window waits for at most one choice.
 
 use core::time::Duration;
+use std::sync::Arc;
 
-use qordia_core::InstanceId;
+use qordia_core::{AppId, InstanceId};
+use qordia_manifest::Manifest;
+use qordia_modules::Registry;
+use qordia_modules::fakes::listed;
 use qordia_permissions::Command;
 use qordia_runtime::{Caller, load_manifest};
 use qordia_types::ErrorCode;
 use qordia_windows::HostEvent;
 use qordia_windows::fakes::Request;
+use semver::Version;
 use serde_json::{Value, json};
+use url::Url;
 
 pub(crate) use crate::support::Answered;
-use crate::support::{Desk, desk_with_modules, fixture, no_fetch, now};
+use crate::support::{
+    Desk, desk_with, fixture, manifest_with_sign_in, no_fetch, now, signed_in_on,
+};
 
 /// A module that answers the desk's intent choices.
 pub(crate) fn resolver(id: &str) -> Value {
     json!({"id": id, "version": "1.0.0", "engine": "*", "title": "Resolver", "main": "index.js",
         "permissions": ["intents.resolve"]})
+}
+
+/// The desk of `manifest`, with a module for each manifest in `modules`, none of them left out.
+pub(crate) fn desk_with_modules(manifest: Manifest, modules: &[Value]) -> Desk {
+    let registry = registry_of(&manifest, modules);
+    desk_with(manifest, registry, Arc::default(), None)
+}
+
+/// The registry of a module for each manifest in `modules`, none of them left out, on the desk
+/// of `manifest`.
+pub(crate) fn registry_of(manifest: &Manifest, modules: &[Value]) -> Registry {
+    let listed = modules.iter().map(|module| {
+        let id = module["id"].as_str().unwrap();
+        let at = format!("file:///desk/modules/{id}/qordia-module.json");
+        let at = Url::parse(&at).unwrap();
+        listed(qordia_modules::parse(module.to_string().as_bytes(), &at).unwrap())
+    });
+    let apps: Vec<AppId> = manifest.apps().iter().map(|app| app.id.clone()).collect();
+    let (registry, problems) = Registry::build(listed.collect(), &apps, &Version::new(0, 1, 0));
+    assert!(
+        problems.iter().all(|problem| !problem.left_out),
+        "{problems:?}"
+    );
+    registry
+}
+
+/// A desk with `modules`, where alice has signed in: the instances of its windows, by app or
+/// module id.
+pub(crate) fn signed_in_with(modules: &[Value]) -> (Desk, Vec<(String, InstanceId)>) {
+    let desk = desk_with_modules(manifest_with_sign_in(), modules);
+    let opened = signed_in_on(&desk).into_iter();
+    let opened = opened.map(|spec| (spec.app.to_string(), spec.instance));
+    (desk, opened.collect())
 }
 
 /// A started desk with `modules`: the instances of its windows, by app or module id.

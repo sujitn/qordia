@@ -7,7 +7,7 @@ use std::thread;
 use qordia_auth::{AccessToken, state_scopes};
 use qordia_core::backoff;
 use qordia_manifest::RemoteState;
-use qordia_workspace::{Place, StateKey, StateStore, StoreError, UserKey, sync};
+use qordia_workspace::{Place, SettingKey, StateKey, StateStore, StoreError, UserKey, sync};
 
 use super::Runtime;
 use super::answers::Answer;
@@ -113,8 +113,12 @@ impl Runtime {
     ) -> Result<(), StoreError> {
         let report = sync(place, &*self.documents.store, there, service);
         let changed = report.changed.into_iter();
-        for at in changed.filter_map(|key| StateKey::at(place.clone(), key)) {
-            self.state_changed(&at);
+        for key in changed {
+            if let Some(at) = SettingKey::at(place.clone(), key.clone()) {
+                self.setting_changed(&at);
+            } else if let Some(at) = StateKey::at(place.clone(), key) {
+                self.state_changed(&at);
+            }
         }
         if let Some((key, error)) = report.refused.first() {
             tracing::warn!(%key, %error, "a document does not sync");
