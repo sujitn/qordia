@@ -9,6 +9,7 @@ mod commanding;
 mod fdc3;
 mod hotkeys;
 mod inspecting;
+mod intercepting;
 mod layouts;
 mod modules;
 mod monitors;
@@ -44,6 +45,7 @@ use crate::events::{EventSink, Hotkeys, SystemNotifier};
 use crate::reloading::Reloading;
 use crate::state::StateSync;
 use choosing::Choosing;
+use intercepting::Intercepting;
 use layouts::Layout;
 use modules::ModuleWindows;
 use monitors::Monitors;
@@ -105,6 +107,8 @@ pub struct Runtime {
     notifying: Mutex<Notifying>,
     /// The page that handles each module's command. Held only to read or write it.
     handling: Mutex<commanding::Handling>,
+    /// The interceptors that listen, and the broadcasts held for them. Taken last.
+    intercepting: Mutex<Intercepting>,
     waiting: Mutex<Vec<Waiting>>,
     /// Drives the user's session, if the manifest has `auth`.
     broker: Option<Mutex<Broker<Reply>>>,
@@ -159,6 +163,7 @@ impl Runtime {
             choosing: Mutex::default(),
             notifying: Mutex::default(),
             handling: Mutex::default(),
+            intercepting: Mutex::default(),
             waiting: Mutex::new(Vec::new()),
             session: Mutex::new(Session::new(broker.as_ref())),
             broker: broker.map(Mutex::new),
@@ -214,6 +219,7 @@ impl Runtime {
         self.layout_tick();
         self.check_monitors();
         self.session_tick();
+        self.interceptors_tick();
         self.fdc3_tick();
         self.choices_tick();
         self.notifications_tick();

@@ -201,9 +201,22 @@ fn the_users_pick_of_channel_comes_after_what_the_instance_asked_before() {
 
 #[test]
 fn a_broadcast_whose_release_never_comes_is_delivered_in_time() {
-    let (mut desk, blotter, _) = desk();
+    let (mut desk, blotter, chart) = desk();
     let held = broadcast(&mut desk, &blotter, "AAPL");
     assert_eq!(desk.tick(Duration::from_millis(4_999)), []);
+    let payload = json!({ "channelId": CHANNEL, "contextType": null });
+    let json = request("getCurrentContextRequest", &payload).to_string();
+    let read = Input::Message {
+        from: &chart,
+        json: &json,
+    };
+    let read = desk.handle_at(Duration::from_secs(5), read).unwrap();
+    let expected = [("c1", "getCurrentContextResponse")];
+    assert_eq!(
+        kinds(&sent(&read)),
+        expected,
+        "only time passing delivers it"
+    );
     let delivered = desk.tick(Duration::from_secs(5));
     let expected = [("c1", "broadcastEvent"), ("b1", "broadcastResponse")];
     assert_eq!(kinds(&delivered), expected);

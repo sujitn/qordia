@@ -5,6 +5,7 @@ use qordia_manifest::Hotkey;
 use qordia_types::choice_cancelled_v1::ChoiceCancelled;
 use qordia_types::choice_requested_v1::ChoiceRequested;
 use qordia_types::command_run_v1::CommandRun;
+use qordia_types::interception_requested_v1::InterceptionRequested;
 use qordia_types::notification_created_v1::NotificationCreated;
 use qordia_types::session_v1::SessionEvent;
 use qordia_types::setting_changed_v1::SettingChanged;
@@ -35,6 +36,8 @@ pub enum Event {
     CommandRun(CommandRun),
     /// One of a module's settings has a new value for the user.
     SettingChanged(SettingChanged),
+    /// A module's interceptor is asked whether to deliver a broadcast.
+    InterceptionRequested(InterceptionRequested),
 }
 
 impl Event {
@@ -51,6 +54,7 @@ impl Event {
             Self::NotificationCreated(event) => event.type_.to_string(),
             Self::CommandRun(event) => event.type_.to_string(),
             Self::SettingChanged(event) => event.type_.to_string(),
+            Self::InterceptionRequested(event) => event.type_.to_string(),
         }
     }
 }

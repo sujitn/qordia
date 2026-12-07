@@ -22,6 +22,10 @@ pub enum Command {
     AnswerChoice,
     /// Start or stop asking the user the desk's intent choices, as its resolver module.
     ListenChoices,
+    /// Start or stop being asked about broadcasts, as one of the calling module's interceptors.
+    ListenInterceptor,
+    /// Say whether to deliver a broadcast the calling module's interceptor was asked about.
+    AnswerInterceptor,
     /// Read the calling app's entry in the desk's manifest.
     GetManifest,
     /// Describe the calling window.
@@ -100,7 +104,7 @@ pub enum Command {
 
 impl Command {
     /// Every command.
-    pub const ALL: [Self; 45] = [
+    pub const ALL: [Self; 47] = [
         Self::ListApps,
         Self::LaunchApp,
         Self::Fdc3Connect,
@@ -109,6 +113,8 @@ impl Command {
         Self::CloseWindow,
         Self::AnswerChoice,
         Self::ListenChoices,
+        Self::ListenInterceptor,
+        Self::AnswerInterceptor,
         Self::GetManifest,
         Self::CurrentWindow,
         Self::ListWindows,
@@ -160,6 +166,8 @@ impl Command {
             Self::CloseWindow => "close_window",
             Self::AnswerChoice => "answer_choice",
             Self::ListenChoices => "listen_choices",
+            Self::ListenInterceptor => "listen_interceptor",
+            Self::AnswerInterceptor => "answer_interceptor",
             Self::GetManifest => "get_manifest",
             Self::CurrentWindow => "current_window",
             Self::ListWindows => "list_windows",
@@ -238,6 +246,9 @@ impl Command {
             | Self::DeleteWorkspace
             | Self::SetDefaultWorkspace => Grant::Listed(Permission::WorkspacesManage),
             Self::AnswerChoice | Self::ListenChoices => Grant::Listed(Permission::IntentsResolve),
+            Self::ListenInterceptor | Self::AnswerInterceptor => {
+                Grant::Listed(Permission::BroadcastsIntercept)
+            }
             Self::ListenNotifications | Self::ShowOnSystem => {
                 Grant::Listed(Permission::NotificationsManage)
             }

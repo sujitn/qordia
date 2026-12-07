@@ -19,6 +19,7 @@ import {
 
 import { type Commands, type Dock, createCommands, createDock } from './commands';
 import { type IntentChoices, createIntents } from './intents';
+import { type Interceptors, createInterceptors } from './interceptors';
 import { type ModuleNotifications, createModuleNotifications } from './notifications';
 import { type Settings, createSettings } from './settings';
 
@@ -53,6 +54,8 @@ export interface ModuleContext {
   readonly commands: Commands;
   /** The buttons the desk's modules contribute for a dock. */
   readonly dock: Dock;
+  /** Deciding whether each app's broadcast goes on. Needs `broadcasts.intercept`. */
+  readonly interceptors: Interceptors;
   /** The settings the module declares, for the signed-in user. */
   readonly settings: Settings;
   /** Putting app windows on user channels, as a channel picker does. Needs `channels.manage`. */
@@ -130,6 +133,7 @@ export function createContext(
     notifications: createModuleNotifications(connection, notifications),
     commands: createCommands(connection),
     dock: createDock(connection),
+    interceptors: createInterceptors(connection),
     settings: createSettings(connection),
     channels,
     inspector: { snapshot: () => connection.invoke('inspect_desk') },

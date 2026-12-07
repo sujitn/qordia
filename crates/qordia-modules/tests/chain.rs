@@ -122,7 +122,7 @@ fn the_budget_counts_from_when_the_message_arrived() {
     let (_, step) = Chain::begin(stops(1), at(0), at(budget));
     assert_eq!(
         step,
-        Step::Done(Outcome::Deliver),
+        Step::Done(Outcome::OutOfTime(stops(1))),
         "it waited out its budget behind another"
     );
     let (mut chain, step) = Chain::begin(stops(4), at(0), at(budget - 300));
@@ -133,7 +133,24 @@ fn the_budget_counts_from_when_the_message_arrived() {
     );
     let expired = chain.expire(at(budget)).unwrap();
     assert!(!expired.strike, "the budget cut its time short");
-    assert_eq!(expired.next, Step::Done(Outcome::Deliver));
+    let unasked = stops(4).split_off(1);
+    assert_eq!(expired.next, Step::Done(Outcome::OutOfTime(unasked)));
+}
+
+#[test]
+fn an_interceptor_withdrawn_is_passed_over_whatever_its_time() {
+    let (mut chain, _) = Chain::begin(stops(3), at(0), at(0));
+    let next = chain.withdraw(at(10)).unwrap();
+    assert_eq!(asks(&next), Some((1, at(10 + SECOND))));
+    assert_eq!(
+        chain.answer(0, Verdict::Pass, at(20)),
+        None,
+        "it is no longer asked"
+    );
+    let next = chain.withdraw(at(5 * SECOND)).unwrap();
+    assert_eq!(next, Step::Done(Outcome::OutOfTime(vec![stop(2)])));
+    assert_eq!(chain.withdraw(at(5 * SECOND)), None, "the chain is over");
+    assert_eq!(chain.expire(at(5 * SECOND)), None);
 }
 
 #[test]
@@ -158,10 +175,14 @@ fn three_timeouts_in_a_row_stop_an_interceptor_being_asked() {
         interceptor: "acme.m0.other".to_owned(),
         ..stop(0)
     };
-    assert!(!strikes.timed_out(&hung));
+    assert!(!strikes.timed_out(&hung, at(0), at(1000)));
     strikes.answered(&hung);
     for n in 1..=STRIKES {
-        assert_eq!(strikes.timed_out(&hung), n == STRIKES);
+        let asked = at(u64::from(n) * 2000);
+        assert_eq!(
+            strikes.timed_out(&hung, asked, at(u64::from(n) * 2000 + 1000)),
+            n == STRIKES
+        );
         strikes.answered(&healthy);
     }
     assert!(
@@ -174,8 +195,12 @@ fn three_timeouts_in_a_row_stop_an_interceptor_being_asked() {
         strikes.suspended(&hung),
         "a late answer does not bring it back"
     );
-    assert!(!strikes.timed_out(&hung), "it is suspended once only");
-    strikes.clear(&hung.module);
+    let asked = at(u64::from(STRIKES) * 2000 + 1000);
+    assert!(
+        !strikes.timed_out(&hung, asked, at(99_000)),
+        "it is suspended once only"
+    );
+    strikes.forget(&hung);
     assert!(!strikes.suspended(&hung));
 }
 
@@ -227,7 +252,8 @@ proptest! {
         if let Step::Ask { .. } = step {
             let late = budget_ends.max(now);
             let last = chain.expire(late).unwrap();
-            prop_assert_eq!(last.next, Step::Done(Outcome::Deliver));
+            let over = matches!(last.next, Step::Done(Outcome::Deliver | Outcome::OutOfTime(_)));
+            prop_assert!(over, "{:?}", last.next);
         }
     }
 }

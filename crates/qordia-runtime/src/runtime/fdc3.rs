@@ -5,7 +5,7 @@
 use std::sync::MutexGuard;
 
 use qordia_core::{InstanceId, lock};
-use qordia_fdc3::{Agent, Input, Launch, Outbox, Rejection};
+use qordia_fdc3::{Agent, Input, Launch, Outbox, Rejection, Ticket};
 
 use super::Runtime;
 use super::windows::Start;
@@ -94,17 +94,40 @@ impl Runtime {
     fn report(&self, input: Input<'_>) {
         let outbox = self.feed(self.agent(), input, || {});
         debug_assert!(
-            outbox.is_ok_and(|o| o.launches().is_empty() && o.closes().is_empty()),
-            "a report makes the agent launch or close something"
+            outbox.is_ok_and(|o| {
+                o.launches().is_empty() && o.closes().is_empty() && o.holds().is_empty()
+            }),
+            "a report makes the agent launch, close or hold something"
         );
     }
 
-    /// Opens the windows of the instances the agent launched, and closes those it wants closed,
-    /// once it is free. One that cannot open leaves the agent, which fails what waited on it.
+    /// Releases the broadcast held as `ticket`: delivers it, or refuses it. Then acts on what
+    /// the agent asks for, as the app's requests that waited behind it are answered.
+    pub(super) fn fdc3_release(&self, ticket: Ticket, deliver: bool) {
+        let released = self.feed(self.agent(), Input::Release { ticket, deliver }, || {});
+        debug_assert!(released.is_ok(), "the agent takes every release");
+        if let Ok(outbox) = released {
+            self.intercept(outbox.holds());
+            self.launch_and_close(&outbox);
+        }
+    }
+
+    /// Acts on what the agent asks for, once it is free: the interceptors see the broadcasts it
+    /// holds, windows open and close, and the broadcasts whose chains are over are released.
     fn fdc3_act(&self, outbox: &Outbox) {
+        self.intercept(outbox.holds());
+        self.launch_and_close(outbox);
+        self.release_due();
+    }
+
+    /// Opens the windows of the instances the agent launched, and closes those it wants closed.
+    /// One that cannot open leaves the agent, which fails what waited on it.
+    fn launch_and_close(&self, outbox: &Outbox) {
         for launch in outbox.launches() {
             if self.start_instance(launch).is_err() {
-                self.fdc3_gone(&launch.instance);
+                // Its window never opened, so it had no page to leave.
+                let instance = &launch.instance;
+                self.report(Input::Disconnected { instance });
             }
         }
         for close in outbox.closes() {
@@ -122,9 +145,9 @@ impl Runtime {
         self.open_window(app, &launch.instance, Start::default())
     }
 
-    /// Gives the held agent one input, runs `attach`, then delivers what the agent sends. Once
-    /// it lets the agent go, it tells of the windows now on another user channel. Returns what
-    /// the agent asks for.
+    /// Gives the held agent one input, runs `attach`, then delivers what the agent sends. The agent
+    /// holds broadcasts while an interceptor listens. Once it lets the agent go, it tells of the
+    /// windows now on another user channel. Returns what the agent asks for.
     fn feed(
         &self,
         mut agent: MutexGuard<'_, Agent>,
@@ -132,6 +155,7 @@ impl Runtime {
         attach: impl FnOnce(),
     ) -> Result<Outbox, Rejection> {
         let noted = self.noted_input(&agent, &input);
+        agent.hold_broadcasts(self.holds_broadcasts());
         let handled = agent.handle(self.ports.clock.now(), &*self.ports.ids, input);
         self.record_input(noted, handled.as_ref().err());
         let outbox = handled?;

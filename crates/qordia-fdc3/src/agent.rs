@@ -63,7 +63,8 @@ pub enum Input<'a> {
         /// Whether to deliver it. If not, the app that sent it gets `AccessDenied`.
         deliver: bool,
     },
-    /// Time passed: what is overdue fails. The runtime sends it regularly.
+    /// Time passed: what is overdue fails, and each broadcast held too long is delivered. The
+    /// runtime sends it regularly.
     Tick,
 }
 
@@ -174,9 +175,8 @@ impl Agent {
                 self.set_user_channel(&mut turn, instance, channel)?;
             }
             Input::Release { ticket, deliver } => self.release(&mut turn, ticket, deliver),
-            Input::Tick => {}
+            Input::Tick => self.release_overdue(&mut turn),
         }
-        self.release_overdue(&mut turn);
         self.settle(&mut turn);
         self.settle_results(&mut turn);
         Ok(turn.into_outbox())

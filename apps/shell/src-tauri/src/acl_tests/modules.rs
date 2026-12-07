@@ -4,9 +4,9 @@
 use serde_json::{Value, json};
 
 use super::{
-    ANSWER, CHART, COMMANDS, DOCK, DOCK_ITEMS, GET_SETTING, INSPECT, JOIN, LIST, LISTEN, MODULE,
-    MONITORS, NEWS, ON_SYSTEM, POST, SET_SETTING, SHORTCUT, SHOW, TOKEN, WATCH, assert_denied,
-    desk, dock_label, invoke, label, module_page,
+    ANSWER, CHART, COMMANDS, DOCK, DOCK_ITEMS, GET_SETTING, INSPECT, INTERCEPT, JOIN, LIST, LISTEN,
+    MODULE, MONITORS, NEWS, ON_SYSTEM, POST, SET_SETTING, SHORTCUT, SHOW, TOKEN, VERDICT, WATCH,
+    assert_denied, desk, dock_label, invoke, label, module_page,
 };
 
 #[test]
@@ -82,6 +82,18 @@ fn a_module_calls_from_its_own_page_and_hears_what_permission_it_lacks() {
         inspected.contains("needs the `desk.inspect` permission"),
         "{inspected}"
     );
+}
+
+#[test]
+fn only_a_module_granted_broadcasts_intercept_sees_broadcasts_first() {
+    let desk = desk();
+    let dock = dock_label(&desk);
+    let interceptor = json!({ "interceptor": "acme.dock.broadcasts", "listening": true });
+    for (call, args) in [(INTERCEPT, interceptor), (VERDICT, json!({ "id": 1 }))] {
+        let refused = invoke(&desk, &dock, module_page(), call, args).unwrap_err();
+        let needs = "module `acme.dock` needs the `broadcasts.intercept` permission";
+        assert!(refused.contains(needs), "{refused}");
+    }
 }
 
 #[test]

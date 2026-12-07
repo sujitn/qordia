@@ -1,7 +1,7 @@
 import type { Listener } from '@finos/fdc3-standard';
 import type { CommandInfo, Connection, DockItemInfo } from '@qordia/protocol';
 
-import { type Listen, listening } from './listen';
+import { listeningEach } from './listen';
 
 /** The commands the desk's modules contribute, which people run from a dock or a launcher. */
 export interface Commands {
@@ -27,15 +27,10 @@ export interface Dock {
 
 /** The commands over `connection`. */
 export function createCommands(connection: Connection): Commands {
-  const listens = new Map<string, Listen>();
+  const listen = listeningEach(connection, 'listen_command', 'command');
   return {
     handle(id, handler) {
-      let listen = listens.get(id);
-      if (listen === undefined) {
-        listen = listening(connection, 'listen_command', { command: id });
-        listens.set(id, listen);
-      }
-      return listen((event) => {
+      return listen(id)((event) => {
         if (event.type === 'command.run' && event.command === id) {
           Promise.resolve()
             .then(handler)

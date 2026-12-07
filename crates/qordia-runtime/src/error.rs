@@ -77,6 +77,19 @@ pub enum RuntimeError {
         /// The setting.
         setting: String,
     },
+    /// The module runs no interceptor with this id on the desk.
+    #[error(
+        "module `{module}` runs no interceptor `{interceptor}` on this desk: list it under \
+         `contributes.interceptors` in its qordia-module.json; past the desk's first {most}, an \
+         interceptor is left out",
+        most = Limit::InterceptorsPerChain.max()
+    )]
+    NoInterceptor {
+        /// The module.
+        module: ModuleId,
+        /// The interceptor's id.
+        interceptor: String,
+    },
     /// The command's module does not handle it now: its page has not loaded, or it never asked.
     #[error("module `{module}` does not handle `{command}` now")]
     NotHandled {
@@ -112,7 +125,8 @@ impl Classify for RuntimeError {
             | Self::NoSignIn
             | Self::NoWorkspace(_)
             | Self::NoCommand(_)
-            | Self::NoSetting { .. } => ErrorCode::NotFound,
+            | Self::NoSetting { .. }
+            | Self::NoInterceptor { .. } => ErrorCode::NotFound,
             Self::Unsettled => ErrorCode::Conflict,
             Self::Auth(error) => error.code(),
             Self::Core(error) => error.code(),

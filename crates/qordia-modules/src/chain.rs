@@ -44,6 +44,8 @@ pub enum Verdict {
 pub enum Outcome {
     /// Deliver it.
     Deliver,
+    /// Deliver it, as the chain's budget ran out before these interceptors were asked.
+    OutOfTime(Vec<Stop>),
     /// Do not deliver it.
     Blocked {
         /// The module whose interceptor stopped it.
@@ -125,6 +127,16 @@ impl Chain {
         Some(self.ask(now))
     }
 
+    /// Moves past the interceptor asked, whatever its time, as when it no longer listens. It
+    /// counts no timeout. `None` once the chain is over.
+    pub fn withdraw(&mut self, now: Timestamp) -> Option<Step> {
+        if self.at >= self.stops.len() {
+            return None;
+        }
+        self.at += 1;
+        Some(self.ask(now))
+    }
+
     /// The interceptor asked, when it has run out of time at `now`. `None` while it still has
     /// time, and once the chain is over.
     pub fn expire(&mut self, now: Timestamp) -> Option<Expired> {
@@ -140,8 +152,11 @@ impl Chain {
 
     /// Asks the interceptor at `self.at`, unless the chain or its budget is used up.
     fn ask(&mut self, now: Timestamp) -> Step {
-        let Some(stop) = self.stops.get(self.at).filter(|_| now < self.budget_ends) else {
-            self.at = self.stops.len();
+        if now >= self.budget_ends && self.at < self.stops.len() {
+            let unasked = self.stops.split_off(self.at);
+            return Step::Done(Outcome::OutOfTime(unasked));
+        }
+        let Some(stop) = self.stops.get(self.at) else {
             return Step::Done(Outcome::Deliver);
         };
         let own = now.saturating_add(STOP_TIMEOUT);
@@ -156,15 +171,21 @@ impl Chain {
     }
 }
 
-/// Timeouts in a row, by interceptor.
+/// Timeouts in a row, by interceptor, with when the last was counted.
 #[derive(Debug, Default)]
-pub struct Strikes(BTreeMap<Stop, u8>);
+pub struct Strikes(BTreeMap<Stop, (u8, Timestamp)>);
 
 impl Strikes {
-    /// Counts a timeout of `stop`. Returns `true` when that stops it from being asked.
-    pub fn timed_out(&mut self, stop: &Stop) -> bool {
-        let count = self.0.get(stop).map_or(1, |count| count.saturating_add(1));
-        self.0.insert(stop.clone(), count);
+    /// Counts a timeout, at `now`, of `stop` asked at `asked`. A question asked before the last
+    /// timeout counted waited out the same stall, so it does not count again. Returns `true`
+    /// when this timeout stops `stop` from being asked.
+    pub fn timed_out(&mut self, stop: &Stop, asked: Timestamp, now: Timestamp) -> bool {
+        let count = match self.0.get(stop) {
+            Some(&(_, last)) if asked < last => return false,
+            Some(&(count, _)) => count.saturating_add(1),
+            None => 1,
+        };
+        self.0.insert(stop.clone(), (count, now));
         debug_assert!(self.0.len() <= Limit::Modules.max() * Limit::ContributionsPerModule.max());
         count == STRIKES
     }
@@ -179,11 +200,11 @@ impl Strikes {
     /// Whether `stop` is no longer asked.
     #[must_use]
     pub fn suspended(&self, stop: &Stop) -> bool {
-        self.0.get(stop).is_some_and(|&count| count >= STRIKES)
+        self.0.get(stop).is_some_and(|&(count, _)| count >= STRIKES)
     }
 
-    /// Forgets the timeouts of `module`'s interceptors, such as when it reloads.
-    pub fn clear(&mut self, module: &ModuleId) {
-        self.0.retain(|stop, _| stop.module != *module);
+    /// Forgets the timeouts of `stop`, as when its page listens for it again.
+    pub fn forget(&mut self, stop: &Stop) {
+        self.0.remove(stop);
     }
 }

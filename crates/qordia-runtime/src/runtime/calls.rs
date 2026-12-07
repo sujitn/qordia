@@ -6,10 +6,10 @@ use qordia_manifest::App;
 use qordia_permissions::{
     Command, Denied, Principal, check_command, check_sign_in, check_window, listed_permission,
 };
+use qordia_types::NotificationRequest;
 use qordia_types::fdc3::AppIntent;
 use qordia_types::notification_created_v1::Notification;
 use qordia_types::windows_v1 as wire;
-use qordia_types::{ModuleInfo, NotificationRequest};
 use qordia_windows::{Kind, Position, Size, Spot, WindowError};
 use qordia_workspace::Key;
 use serde::Deserialize;
@@ -17,6 +17,7 @@ use serde_json::{Map, Value};
 
 use super::Runtime;
 use super::answers::{Answer, Reply};
+use super::modules::module_info;
 use super::windows::Start;
 use crate::error::{RuntimeError, to_platform_error};
 
@@ -52,6 +53,8 @@ struct Args {
     command: Option<String>,
     id: Option<u64>,
     index: Option<usize>,
+    interceptor: Option<String>,
+    block: Option<String>,
 }
 
 /// The argument of `save_app_state`.
@@ -180,12 +183,7 @@ impl Runtime {
             (Command::SaveWorkspace, _) => Ok(Next::Save(need(args.name, "name")?)),
             (Command::CurrentWindow, Principal::App(_)) => Ok(Next::Describe(me.clone())),
             (Command::CurrentModule, Principal::Module(loaded)) => {
-                let module = &loaded.module;
-                Ok(Next::Answer(Answer::Module(Some(ModuleInfo {
-                    id: module.id.to_string(),
-                    version: module.version.to_string(),
-                    title: module.title.clone(),
-                }))))
+                Ok(Next::Answer(Answer::Module(Some(module_info(loaded)))))
             }
             (Command::CurrentModule, Principal::App(_)) => Ok(Next::Answer(Answer::Module(None))),
             // A module's window hides rather than closes, so its module goes on.
@@ -216,6 +214,15 @@ impl Runtime {
                 .map(Next::Answer),
             (Command::GetSetting | Command::SetSetting, Principal::Module(loaded)) => {
                 self.run_settings(loaded, command, all).map(Next::Answer)
+            }
+            (Command::ListenInterceptor, Principal::Module(loaded)) => {
+                let (id, listening) = (need(args.interceptor, "interceptor")?, args.listening);
+                self.listen_interceptor(me, loaded, id, need(listening, "listening")?)?;
+                Ok(Next::Answer(Answer::Passed))
+            }
+            (Command::AnswerInterceptor, Principal::Module(_)) => {
+                self.answer_interceptor(me, need(args.id, "id")?, args.block);
+                Ok(Next::Answer(Answer::Passed))
             }
             (Command::InspectDesk, _) => {
                 Ok(Next::Answer(Answer::Desk(Box::new(self.inspect_desk()?))))

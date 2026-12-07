@@ -7,6 +7,7 @@ export type * from './ipc-qordia-command-info-v1';
 export type * from './ipc-qordia-command-run-v1';
 export type * from './ipc-qordia-desk-snapshot-v1';
 export type * from './ipc-qordia-dock-item-info-v1';
+export type * from './ipc-qordia-interception-requested-v1';
 export type * from './ipc-qordia-module-info-v1';
 export type * from './ipc-qordia-monitor-v1';
 export type * from './ipc-qordia-notification-created-v1';

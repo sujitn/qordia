@@ -37,5 +37,6 @@ export type { Commands, Dock } from './commands';
 export type { Inspector, ModuleContext, ThisWindow } from './context';
 export { type ModuleDefinition, defineModule, runModule } from './define';
 export type { ChoiceRequest, IntentChoices } from './intents';
+export type { Broadcast, Interceptors, Verdict } from './interceptors';
 export type { ModuleNotifications, ShownNotification } from './notifications';
 export type { SettingValue, Settings } from './settings';

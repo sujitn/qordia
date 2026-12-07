@@ -185,6 +185,8 @@ const DOCK_ITEMS: &str = "plugin:qordia|list_dock_items";
 const RUN: &str = "plugin:qordia|run_command";
 const HANDLE: &str = "plugin:qordia|listen_command";
 const CHOICES: &str = "plugin:qordia|listen_choices";
+const INTERCEPT: &str = "plugin:qordia|listen_interceptor";
+const VERDICT: &str = "plugin:qordia|answer_interceptor";
 const GET_SETTING: &str = "plugin:qordia|get_setting";
 const SET_SETTING: &str = "plugin:qordia|set_setting";
 const JOIN: &str = "plugin:qordia|join_channel";
@@ -308,6 +310,8 @@ fn an_app_is_denied_the_module_commands() {
         RUN,
         HANDLE,
         CHOICES,
+        INTERCEPT,
+        VERDICT,
         DOCK_ITEMS,
         GET_SETTING,
         SET_SETTING,

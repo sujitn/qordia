@@ -1,6 +1,7 @@
 //! Modules: what each one is and contributes ([`parse`] reads its `qordia-module.json`), the
-//! desk's [`Registry`] of them, which merges their contributions in the desk's order, and the
-//! interceptor [`Chain`] that each message passes before it is delivered.
+//! desk's [`Registry`] of them, which merges their contributions in the desk's order, the
+//! interceptor [`Chain`] that each message passes before it is delivered, and the desk's
+//! [`Interception`] of messages by the interceptors that listen.
 //!
 //! Domain crate: pure Rust with no Tauri, no I/O and no async runtime. The runtime loads the
 //! files and keeps the time.
@@ -11,6 +12,7 @@ mod contributions;
 #[cfg(any(test, feature = "fakes"))]
 pub mod fakes;
 mod id;
+mod interception;
 mod module;
 mod registry;
 mod resolve;
@@ -21,6 +23,7 @@ pub use chain::{
 };
 pub use contributions::{Command, Contributions, DockItem, image_type};
 pub use id::ModuleId;
+pub use interception::{Interception, Question, TimedOut};
 pub use module::{MANIFEST_FILE, Module, Window, parse};
 pub use qordia_types::module_manifest_v1::{
     InterceptionPoint, Interceptor, NotificationAction, Setting,

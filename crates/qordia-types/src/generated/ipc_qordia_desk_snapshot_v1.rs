@@ -16,7 +16,7 @@ pub struct ActivityEntry {
         deserialize_with = "::std::option::Option::deserialize"
     )]
     pub instance_id: ::std::option::Option<::std::string::String>,
-    ///What happened: an FDC3 message's type, such as `broadcastRequest`, or empty for a message without one; `connected` or `disconnected`; `userChannelSet`; an event's type, such as `notification.created`; `module.reloaded`, for a module's window loaded again as the module changed on disk; or `module.changed`, for a module whose manifest changed, which applies once the desk starts again.
+    ///What happened: an FDC3 message's type, such as `broadcastRequest`, or empty for a message without one; `connected` or `disconnected`; `userChannelSet`; an event's type, such as `notification.created`; `interceptor.blocked`, for a broadcast an interceptor stopped, `interceptor.timedOut`, for an interceptor that did not answer in time, or `interceptor.skipped`, for interceptors not asked before a broadcast's time ran out; `module.reloaded`, for a module's window loaded again as the module changed on disk; or `module.changed`, for a module whose manifest changed, which applies once the desk starts again.
     pub what: ::std::string::String,
 }
 ///What the desk is doing, for a developer: its windows, modules, FDC3 channels and listeners, and what happened lately. Only a module granted `desk.inspect`, on a desk started with `--dev`, gets it.

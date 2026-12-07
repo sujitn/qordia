@@ -51,9 +51,9 @@ export default defineModule({
   `alwaysOnTop`, `taskbar`, and `focusable`, which a window for toasts turns off so a click on it
   leaves the keyboard with the app the user works in.
 - `contributes`: what the module adds to the desk, such as `commands` and `dockItems` (see
-  [below](#commands-and-dock-items)), `settings` (see [below](#settings)) and
-  `notificationActions` (see [below](#showing-notifications)). Each id starts with the module's
-  id and a `.`.
+  [below](#commands-and-dock-items)), `settings` (see [below](#settings)),
+  `notificationActions` (see [below](#showing-notifications)) and `interceptors` (see
+  [below](#intercepting-broadcasts)). Each id starts with the module's id and a `.`.
 
 ## Its window
 
@@ -105,6 +105,8 @@ window, such as in a test, it only returns `definition`. The context has:
 - `notifications`: see [below](#showing-notifications).
 - `commands` and `dock`: see [below](#commands-and-dock-items).
 - `settings`: see [below](#settings).
+- `interceptors`: `handle(id, handler)`, which needs `broadcasts.intercept`: see
+  [below](#intercepting-broadcasts).
 - `inspector`: `snapshot()`, which needs `desk.inspect`, on a desk started with `--dev`: see
   [below](#inspecting-the-desk).
 
@@ -235,6 +237,41 @@ A user's values are theirs alone, and follow them to other computers through the
 service. `onChange` hears of each new value, also one set on another computer. A module reads
 and sets only its own settings, and only while someone may use the desk.
 
+## Intercepting broadcasts
+
+A module granted `broadcasts.intercept` may see each context an app broadcasts before any app gets
+it, and stop it. It names each interceptor in its manifest, with an `order` that puts lower ones
+first:
+
+```json
+"contributes": {
+  "interceptors": [{ "id": "acme.audit-log.broadcasts", "on": "fdc3.broadcast", "order": 100 }]
+}
+```
+
+and handles it on its page:
+
+```ts
+await interceptors.handle('acme.audit-log.broadcasts', ({ source, channelId, context }) => {
+  log(source.appId, channelId, context.type);
+  return { action: 'pass' }; // or { action: 'block', reason: 'not during the close' }
+});
+```
+
+While a handler listens, the desk holds each app's broadcast until the interceptors that listen
+have answered, lowest `order` first. A context goes on unchanged, with its metadata, as FDC3
+requires; one blocked reaches no app, and the app that sent it gets `AccessDenied`. The app's later
+requests wait behind its held broadcast, so it is answered in the order it asked, and a broadcast
+held when its app closes or loads again reaches nobody.
+
+Each interceptor has one second to answer. A broadcast has three seconds from when its app sent
+it, so one that waited behind the app's earlier broadcasts may go on before every interceptor is
+asked: an interceptor that blocks should answer fast. A handler that throws, runs out of time or
+whose page goes lets the broadcast through. After three timeouts in a row, an interceptor is no
+longer asked until the module handles it again, as its page does when it loads again. When a page
+handles one interceptor more than once, the first answer counts. A desk runs at most eight
+interceptors on a broadcast.
+
 ## Inspecting the desk
 
 On a desk started with `--dev`, `ctx.inspector.snapshot()` answers a module granted `desk.inspect`
@@ -252,7 +289,9 @@ with what the desk is doing:
 - `activity`: the last 64 things that happened, oldest first: each FDC3 message an instance sent
   (its type, and its intent, context types and channel), with why the desk refused it if it did;
   connections and their ends, and each reload as a new connection; user channels set for an
-  instance; events, with whom they went to; and each module reloaded because it changed. The same
+  instance; events, with whom they went to; each broadcast an interceptor blocked, each
+  interceptor that did not answer in time, and those not asked before a broadcast's time ran out;
+  and each module reloaded because it changed. The same
   thing again only counts on its entry, so a window dragged across the screen takes one. A new
   session starts with none, and the desk notes nothing without `--dev`.
 

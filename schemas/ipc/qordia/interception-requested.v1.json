@@ -1,0 +1,36 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://qordia.dev/schemas/ipc/qordia/interception-requested.v1.json",
+  "title": "InterceptionRequested",
+  "description": "An app broadcast a context, which the desk holds until the module's interceptor says whether to deliver it. Only the page that listens for the interceptor hears of it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type", "id", "interceptor", "channelId", "context", "metadata"],
+  "properties": {
+    "type": {
+      "type": "string",
+      "enum": ["interception.requested"]
+    },
+    "id": {
+      "description": "The number of this question, which the answer names.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "interceptor": {
+      "description": "The id of the interceptor asked, from the module's manifest.",
+      "type": "string"
+    },
+    "channelId": {
+      "description": "The channel it was broadcast on.",
+      "type": "string"
+    },
+    "context": {
+      "description": "The context, as the app sent it.",
+      "type": "object"
+    },
+    "metadata": {
+      "description": "Its FDC3 context metadata, as the apps that get it will see it. Its `source` names the app instance that broadcast it.",
+      "type": "object"
+    }
+  }
+}

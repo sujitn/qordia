@@ -9,6 +9,7 @@ mod commands;
 mod fdc3;
 mod hotkeys;
 mod inspecting;
+mod intercepting;
 mod launching;
 mod layouts;
 mod loading;

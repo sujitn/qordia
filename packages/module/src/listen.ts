@@ -13,7 +13,7 @@ export type Listen = (
  */
 export function listening(
   connection: Connection,
-  command: 'listen_choices' | 'listen_notifications' | 'listen_command',
+  command: 'listen_choices' | 'listen_notifications' | 'listen_command' | 'listen_interceptor',
   args: Record<string, unknown> = {},
 ): Listen {
   let subscribed = 0;
@@ -42,5 +42,25 @@ export function listening(
         }
       },
     };
+  };
+}
+
+/**
+ * A `Listen` for each id, which tells the runtime with `command` that the module listens for the
+ * id, given as `field`.
+ */
+export function listeningEach(
+  connection: Connection,
+  command: 'listen_command' | 'listen_interceptor',
+  field: string,
+): (id: string) => Listen {
+  const listens = new Map<string, Listen>();
+  return (id) => {
+    let listen = listens.get(id);
+    if (listen === undefined) {
+      listen = listening(connection, command, { [field]: id });
+      listens.set(id, listen);
+    }
+    return listen;
   };
 }

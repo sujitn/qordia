@@ -8,6 +8,7 @@ use std::sync::MutexGuard;
 use qordia_core::{AppId, InstanceId, lock};
 use qordia_modules::{Loaded, ModuleId};
 use qordia_permissions::Principal;
+use qordia_types::ModuleInfo;
 use qordia_types::choice_requested_v1::ChoiceApp;
 use qordia_types::monitor_v1 as wire;
 use qordia_types::windows_v1::WindowEventType;
@@ -171,11 +172,13 @@ impl Runtime {
 
     /// The page of `instance` has gone: it loads another page, or its window closed. What it
     /// waits for, answers or handles as a module stops; see [`Runtime::choices_left`],
-    /// [`Runtime::listen_notifications`] and [`Runtime::commands_left`].
+    /// [`Runtime::listen_notifications`], [`Runtime::commands_left`] and
+    /// [`Runtime::interceptors_left`].
     pub fn page_left(&self, instance: &InstanceId) {
         self.listen_notifications(instance, false);
         self.choices_left(instance);
         self.commands_left(instance);
+        self.interceptors_left(instance);
     }
 
     /// The module or app whose window `instance` is, opening or open.
@@ -279,6 +282,16 @@ fn spec(loaded: &Loaded, instance: InstanceId) -> WindowSpec {
         resizable: window.is_none_or(|window| window.resizable),
         focusable: window.is_none_or(|window| window.focusable),
         style: window.map_or(Style::NORMAL, |window| window.style),
+    }
+}
+
+/// What a module's page learns of its module.
+pub(super) fn module_info(loaded: &Loaded) -> ModuleInfo {
+    let module = &loaded.module;
+    ModuleInfo {
+        id: module.id.to_string(),
+        version: module.version.to_string(),
+        title: module.title.clone(),
     }
 }
 

@@ -64,11 +64,6 @@ impl Agent {
     }
 }
 
-/// The type of a context an app sent.
-///
-/// # Errors
-///
-/// `MalformedContext` when its `type` is not a non-empty string.
 /// `value` as a JSON object, or `None` when it is not one.
 pub(crate) fn object(value: Value) -> Option<Map<String, Value>> {
     match value {
@@ -77,6 +72,22 @@ pub(crate) fn object(value: Value) -> Option<Map<String, Value>> {
     }
 }
 
+/// `context` and its `metadata` as JSON objects, as pages hear of them and workspaces keep them.
+/// `None` for a context that is not an object.
+pub(crate) fn objects(
+    context: &Context,
+    metadata: &ContextMetadata,
+) -> Option<(Map<String, Value>, Map<String, Value>)> {
+    let context = object(context.0.clone())?;
+    let metadata = object(serde_json::to_value(metadata).ok()?)?;
+    Some((context, metadata))
+}
+
+/// The type of a context an app sent.
+///
+/// # Errors
+///
+/// `MalformedContext` when its `type` is not a non-empty string.
 pub(crate) fn context_type(context: &Context) -> Result<&str, ChannelError> {
     let context_type = context.0.get("type").and_then(Value::as_str);
     let context_type = context_type.filter(|t| !t.is_empty());

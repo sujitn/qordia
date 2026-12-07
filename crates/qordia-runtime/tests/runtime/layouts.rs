@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use crate::support::{Answered, Desk, app, desk, desk_for, sign_in, sign_in_page, signed_in};
 
 const SAVED: Duration = Duration::from_millis(500);
-const CHANNEL: &str = "fdc3.channel.1";
+pub(crate) const CHANNEL: &str = "fdc3.channel.1";
 
 fn opened(requests: &[Request]) -> Vec<&WindowSpec> {
     let specs = requests.iter().filter_map(|request| match request {
@@ -56,7 +56,7 @@ pub(crate) fn move_to(desk: &Desk, instance: &InstanceId, x: i32, y: i32) {
     desk.runtime.on_host_event(&moved).unwrap();
 }
 
-fn instrument(ticker: &str) -> Value {
+pub(crate) fn instrument(ticker: &str) -> Value {
     json!({ "type": "fdc3.instrument", "id": { "ticker": ticker } })
 }
 
@@ -72,7 +72,7 @@ fn ask(desk: &Desk, from: &InstanceId, kind: &str, payload: &Value) -> Value {
     desk.one_sent().1["payload"].clone()
 }
 
-fn current(desk: &Desk, from: &InstanceId) -> Value {
+pub(crate) fn current(desk: &Desk, from: &InstanceId) -> Value {
     let payload = json!({ "channelId": CHANNEL, "contextType": null });
     ask(desk, from, "getCurrentContextRequest", &payload)
 }

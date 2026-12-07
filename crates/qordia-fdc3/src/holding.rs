@@ -10,10 +10,11 @@ use qordia_types::fdc3::{
     AgentResponse, AppRequest, AppRequestMeta, BroadcastRequestPayload, ChannelError, Context,
     ContextMetadata,
 };
+use serde_json::{Map, Value};
 
 use crate::agent::{Agent, Rejection};
 use crate::codec;
-use crate::delivery::Delivery;
+use crate::delivery::{self, Delivery};
 use crate::turn::Turn;
 
 /// The longest a broadcast is held: longer than the runtime gives the interceptors, and well
@@ -31,6 +32,8 @@ pub struct Ticket(u64);
 pub struct Held {
     /// Names it in the release.
     pub ticket: Ticket,
+    /// The instance that sent it.
+    pub from: InstanceId,
     /// When the app sent it. A broadcast that waited behind another was held later.
     pub arrived: Timestamp,
     /// The channel it is for.
@@ -39,6 +42,15 @@ pub struct Held {
     pub context: Context,
     /// Its metadata, which names the app that sent it, as the apps that get it will see it.
     pub metadata: ContextMetadata,
+}
+
+impl Held {
+    /// Its context and metadata as JSON objects, as pages hear of them. `None` for a context
+    /// that is not an object.
+    #[must_use]
+    pub fn objects(&self) -> Option<(Map<String, Value>, Map<String, Value>)> {
+        delivery::objects(&self.context, &self.metadata)
+    }
 }
 
 /// One instance's held broadcast, and what came for the instance since.
@@ -84,6 +96,7 @@ impl Agent {
                 let ticket = Ticket(self.tickets);
                 turn.hold(Held {
                     ticket,
+                    from: from.clone(),
                     arrived,
                     channel: channel.clone(),
                     context: delivery.context.clone(),
@@ -117,7 +130,8 @@ impl Agent {
         })
     }
 
-    /// Delivers each broadcast held for [`HELD_FOR`] or longer.
+    /// Delivers each broadcast held for [`HELD_FOR`] or longer. Only time passing does, so what
+    /// the agent holds or launches next goes out with a tick.
     pub(crate) fn release_overdue(&mut self, turn: &mut Turn<'_>) {
         let now = turn.now();
         let overdue = |_: &InstanceId, holding: &mut Holding| {
