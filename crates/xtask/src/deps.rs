@@ -169,7 +169,7 @@ fn is_workspace_package_json(file: &str) -> bool {
     matches!(
         parts.as_slice(),
         [group, _, "package.json"] if ["apps", "packages", "modules", "examples"].contains(group)
-    )
+    ) || matches!(parts.as_slice(), ["examples", "modules", _, "package.json"])
 }
 
 #[cfg(test)]
@@ -240,5 +240,14 @@ mod tests {
         assert!(!is_workspace_package_json(
             "packages/platform/node_modules/x/package.json"
         ));
+        let root = crate::repo::root().unwrap();
+        let workspace = std::fs::read_to_string(root.join("pnpm-workspace.yaml")).unwrap();
+        let globs = workspace
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("- "));
+        for glob in globs {
+            let file = format!("{}/package.json", glob.replace('*', "x"));
+            assert!(is_workspace_package_json(&file), "{file}");
+        }
     }
 }

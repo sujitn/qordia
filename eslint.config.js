@@ -68,8 +68,8 @@ export default defineConfig(
     rules: { 'no-restricted-imports': 'off' },
   },
   {
-    // Qordia's own modules use only what a third party's can.
-    files: ['modules/**'],
+    // Qordia's own modules use only what a third party's can, as does the example module.
+    files: ['modules/**', 'examples/modules/**'],
     rules: {
       'no-restricted-imports': [
         'error',

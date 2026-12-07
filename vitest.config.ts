@@ -9,7 +9,7 @@ export default defineConfig({
   ssr: { resolve: { conditions: [...conditions, 'node'] } },
   test: {
     globalSetup: ['tools/build-agent.ts'],
-    include: ['{packages,modules,tools}/**/*.test.{ts,tsx,js}'],
+    include: ['{packages,modules,tools,examples}/**/*.test.{ts,tsx,js}'],
     coverage: {
       // Every file of the SDK counts, tested or not. Providers need their databases, so
       // `pnpm test:storage` tests them.

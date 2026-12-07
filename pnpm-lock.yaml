@@ -124,6 +124,21 @@ importers:
         specifier: ^8.4.1
         version: 8.4.1(@types/node@22.20.7)(esbuild@0.28.2)(yaml@2.9.1)
 
+  examples/modules/audit-log:
+    devDependencies:
+      '@qordia/module':
+        specifier: workspace:*
+        version: link:../../../packages/module
+      '@qordia/testing':
+        specifier: workspace:*
+        version: link:../../../packages/testing
+      '@qordia/ui-kit':
+        specifier: workspace:*
+        version: link:../../../packages/ui-kit
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
+
   modules/dock:
     devDependencies:
       '@finos/fdc3-standard':

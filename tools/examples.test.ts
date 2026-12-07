@@ -4,8 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 
-/** What an app may not use: Tauri, and the parts of Qordia that are not its public SDK. */
-const PRIVATE = /__TAURI|__QORDIA__|@tauri-apps|plugin:qordia|@qordia\/(?!platform|react|source)/;
+/**
+ * What an example may not use: Tauri, and the parts of Qordia that are not its public SDK, for
+ * apps or for modules.
+ */
+const PRIVATE =
+  /__TAURI|__QORDIA__|@tauri-apps|plugin:qordia|@qordia\/(?!(?:platform|react|module|ui-kit|testing|source)(?![\w-]))/;
 
 it('the examples use only the public SDK', () => {
   const args = ['ls-files', '--cached', '--others', '--exclude-standard', 'examples'];

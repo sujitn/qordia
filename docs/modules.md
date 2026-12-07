@@ -9,10 +9,10 @@ desk lists it in its [`modules`](manifest.md#modules). Nothing needs Rust.
 ```json
 {
   "$schema": "https://qordia.dev/schemas/module-manifest.v1.json",
-  "id": "acme.audit-log",
+  "id": "acme.channel-log",
   "version": "1.0.0",
   "engine": "*",
-  "title": "Audit log",
+  "title": "Channel log",
   "main": "dist/index.js",
   "permissions": ["windows.manage"],
   "window": { "width": 480, "height": 360, "alwaysOnTop": true }
@@ -271,6 +271,9 @@ whose page goes lets the broadcast through. After three timeouts in a row, an in
 longer asked until the module handles it again, as its page does when it loads again. When a page
 handles one interceptor more than once, the first answer counts. A desk runs at most eight
 interceptors on a broadcast.
+
+[`examples/modules/audit-log`](../examples/modules/audit-log) is such a module: it logs each
+broadcast and lets it through, and `pnpm dev:audit` runs it on a desk.
 
 ## Inspecting the desk
 

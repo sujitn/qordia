@@ -1,0 +1,18 @@
+{
+  "name": "@qordia/example-audit-log",
+  "version": "0.0.0",
+  "private": true,
+  "description": "An example module that logs each context the desk's apps broadcast, through an interceptor.",
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/index.ts --bundle --format=esm --platform=browser --target=es2020 --conditions=@qordia/source --minify --outfile=dist/index.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@qordia/module": "workspace:*",
+    "@qordia/testing": "workspace:*",
+    "@qordia/ui-kit": "workspace:*",
+    "esbuild": "0.28.2"
+  }
+}

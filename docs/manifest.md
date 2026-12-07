@@ -115,7 +115,7 @@ menu and a second start do.
 ```json
 "modules": [
   { "source": "@qordia/launcher", "hotkeys": { "qordia.launcher.show": "Ctrl+Alt+Space" } },
-  { "source": "./modules/audit-log", "settings": { "level": "all" } },
+  { "source": "./modules/channel-log", "settings": { "level": "all" } },
   { "source": "https://modules.acme.example/news/", "permissions": ["apps.launch"] }
 ]
 ```
