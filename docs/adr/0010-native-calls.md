@@ -94,10 +94,14 @@ forgotten, so the only sign that it forgot is that it takes a second registratio
   locks and unlocks.
 - Without the shell's notifications, a strip stays where it was claimed when the display changes,
   until the module claims it again.
-- On one display setup in the probe, Windows left maximised windows where they were as the work
-  area changed. The desk then took a maximised app whose title bar a new top strip covered for out
-  of reach, and moving it back un-maximised it. Open: the registry does not know which windows are
-  maximised, so bringing windows back cannot leave them be.
+- On the display of a disconnected remote session, a maximised app did not follow the work area
+  as a top strip appeared: after the dock moved there from the left, and after an unlock, where
+  apps show again maximised to the whole work area before the dock claims its strip. A tick later
+  the app was un-maximised just below the strip, where the desk's bring-back would put it, so we
+  infer the desk took its title bar for out of reach. On a connected display it had followed the
+  work area after the move and was still maximised a second later; an unlock there was not tried.
+  Open: the registry does not know which windows are maximised, so bringing windows back cannot
+  leave them be.
 - The dock's position, size and auto-hide are E5 settings. A floating or auto-hiding dock will not
   reserve its edge.
 - A full-screen program opened over a reserved edge still has the dock on top of it, as now.
