@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::sync::MutexGuard;
 
 use qordia_core::{AppId, InstanceId, lock};
-use qordia_modules::Loaded;
+use qordia_modules::{Loaded, ModuleId};
 use qordia_permissions::Principal;
 use qordia_types::choice_requested_v1::ChoiceApp;
 use qordia_types::monitor_v1 as wire;
@@ -15,6 +15,7 @@ use qordia_windows::{Change, Content, HostEvent, Kind, Size, Style, WindowRegist
 
 use super::Runtime;
 use crate::error::RuntimeError;
+use crate::reloading::Changed;
 
 /// The module windows, opening, open or closing, and those their modules want shown.
 #[derive(Default)]
@@ -99,6 +100,47 @@ impl Runtime {
             self.ports.host.focus(me)?;
         }
         Ok(())
+    }
+
+    /// On a desk started with `--dev`, loads the window of each module whose script or manifest
+    /// has changed on disk again.
+    pub(super) fn reload_modules(&self) {
+        let Some(reloading) = &self.reloading else {
+            return;
+        };
+        // A module's page cannot start while nobody may use the desk, so changes wait till then.
+        if self.user().is_err() {
+            return;
+        }
+        for Changed {
+            module,
+            main,
+            manifest,
+        } in reloading.changed()
+        {
+            if manifest {
+                tracing::warn!(%module, "a module's manifest changed: start the desk again to apply it");
+                let detail = format!("{module}: its manifest applies once the desk starts again");
+                self.record(None, "module.changed", &detail);
+            }
+            if main {
+                self.reload_module(&module);
+            }
+        }
+    }
+
+    /// Loads each window of `module` again, hidden, as a new page starts.
+    fn reload_module(&self, module: &ModuleId) {
+        for instance in self.module_instances(|loaded| &loaded.module.id == module) {
+            let reloaded = self.show_window(&instance, false, false);
+            match reloaded.and_then(|()| Ok(self.ports.host.reload(&instance)?)) {
+                Ok(()) => {
+                    tracing::info!(%module, %instance, "reloading a module's window, as it changed");
+                    self.record(Some(&instance), "module.reloaded", module.as_str());
+                }
+                Err(error) => tracing::warn!(%instance, %error, "cannot reload a module's window"),
+            }
+        }
     }
 
     /// The module whose window `instance` is, if it is a module's.

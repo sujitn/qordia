@@ -252,9 +252,9 @@ with what the desk is doing:
 - `activity`: the last 64 things that happened, oldest first: each FDC3 message an instance sent
   (its type, and its intent, context types and channel), with why the desk refused it if it did;
   connections and their ends, and each reload as a new connection; user channels set for an
-  instance; and events, with whom they went to. The same thing again only counts on its entry, so
-  a window dragged across the screen takes one. A new session starts with none, and the desk
-  notes nothing without `--dev`.
+  instance; events, with whom they went to; and each module reloaded because it changed. The same
+  thing again only counts on its entry, so a window dragged across the screen takes one. A new
+  session starts with none, and the desk notes nothing without `--dev`.
 
 On any other desk it rejects with `permission_denied`, as no manifest grants what only a
 developer's desk allows, and while nobody is signed in it rejects with `unauthenticated`.
@@ -318,6 +318,19 @@ runtime's own after the modules it lists, with only `desk.inspect`, unless it li
 module whose id clashes with `qordia.inspector`, so a desk with no other tray command has it as its
 home. Any other desk that lists it shows only why it cannot read the desk. Its command
 `qordia.inspector.show` is in the tray menu. It needs `desk.inspect`.
+
+## Changing a module while the desk runs
+
+On a desk started with `--dev`, the runtime checks the `main` and the `qordia-module.json` of each
+module whose files are on this computer every half second: one in a folder the desk lists, a
+package in `node_modules`, or one of Qordia's own. Once `main` has changed, and stayed the same for
+one check so that a build has finished writing it, the module's window hides and loads its page
+again, as a new page starts: `activate` runs again, and what the old page listened to or handled
+has gone. A file that is missing or empty, as while a build writes it, counts as no change, and
+while the desk is locked or nobody is signed in, changes wait. Only `main` is checked, so a module
+split into more files reloads when its `main` is written. A changed manifest applies only once the
+desk starts again: until then the desk keeps its permissions, window and contributions, which the
+log and the inspector's activity say.
 
 ## Testing
 

@@ -21,7 +21,7 @@ pub use chain::{
 };
 pub use contributions::{Command, Contributions, DockItem, image_type};
 pub use id::ModuleId;
-pub use module::{Module, Window, parse};
+pub use module::{MANIFEST_FILE, Module, Window, parse};
 pub use qordia_types::module_manifest_v1::{
     InterceptionPoint, Interceptor, NotificationAction, Setting,
 };

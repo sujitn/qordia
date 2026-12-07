@@ -24,12 +24,12 @@ fn dev_desk() -> (Desk, Vec<(String, InstanceId)>) {
     start(desk)
 }
 
-fn inspect(desk: &Desk, from: &InstanceId) -> Answered {
+pub(crate) fn inspect(desk: &Desk, from: &InstanceId) -> Answered {
     desk.call_module(from, Command::InspectDesk, &json!({}))
 }
 
 /// The activity in `snapshot`, each entry as what happened, its detail and how many times.
-fn activity(snapshot: &Value) -> Vec<(String, String, u64)> {
+pub(crate) fn activity(snapshot: &Value) -> Vec<(String, String, u64)> {
     let entries = snapshot["activity"].as_array().unwrap().iter();
     let entry = |e: &Value| {
         let text = |field: &str| e[field].as_str().unwrap().to_owned();
@@ -38,7 +38,7 @@ fn activity(snapshot: &Value) -> Vec<(String, String, u64)> {
     entries.map(entry).collect()
 }
 
-fn once(what: &str, detail: &str) -> (String, String, u64) {
+pub(crate) fn once(what: &str, detail: &str) -> (String, String, u64) {
     (what.to_owned(), detail.to_owned(), 1)
 }
 

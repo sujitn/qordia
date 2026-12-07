@@ -11,7 +11,7 @@ use qordia_core::{AppId, Limit};
 use qordia_manifest::{
     INSPECTOR, Manifest, ManifestError, ModuleEntry, ModuleSource, NetworkRefusal, Permission,
 };
-use qordia_modules::{Listed, Module, Registry};
+use qordia_modules::{Listed, MANIFEST_FILE, Module, Registry};
 use semver::Version;
 use url::Url;
 
@@ -221,7 +221,7 @@ async fn load_module(
         ModuleSource::Folder(folder) | ModuleSource::Remote(folder) => folder.clone(),
         ModuleSource::Package(name) => package_folder(manifest.location(), name, own)?,
     };
-    location.set_path(&format!("{}qordia-module.json", location.path()));
+    location.set_path(&format!("{}{MANIFEST_FILE}", location.path()));
     load_parsed(&location, fetch, qordia_modules::parse).await
 }
 

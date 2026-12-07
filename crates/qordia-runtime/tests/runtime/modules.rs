@@ -7,17 +7,17 @@ use std::path::Path;
 use qordia_core::{InstanceId, Limit};
 use qordia_modules::Registry;
 use qordia_permissions::Command;
-use qordia_runtime::{Caller, Fetched, load_manifest, load_modules};
+use qordia_runtime::{Caller, Fetched, load_manifest};
 use qordia_types::ErrorCode;
 use qordia_windows::fakes::Request;
 use qordia_windows::{
     Content, Corner, HostError, HostEvent, Kind, Position, Size, Spot, WindowSpec,
 };
-use semver::Version;
 use serde_json::{Value, json};
 use url::Url;
 
 use crate::choosing::desk_with_modules;
+use crate::loading::{listing, load_listed};
 use crate::support::{
     CannedFetch, Desk, fixture, manifest_with_sign_in, no_fetch, now, sign_in, sign_in_page,
     signed_in_on,
@@ -294,21 +294,17 @@ fn write_module(root: &Path, at: &str, id: &str, engine: &str) {
     std::fs::write(folder.join("qordia-module.json"), module.to_string()).unwrap();
 }
 
-/// What a desk in `root/desk` that lists `modules` loads with `fetch`, on a runtime at 0.4.1
-/// whose own modules are in `root/runtime`, started with `--dev` when `dev` is set: its
-/// modules, and why the others were left out.
+/// What a desk in `root/desk` that lists `modules` loads, as [`load_listed`] does, with its
+/// runtime's own modules in `root/runtime`.
 fn load_desk(
     root: &Path,
     modules: &Value,
     fetch: &CannedFetch,
     dev: bool,
 ) -> (Registry, Vec<String>) {
-    let desk = json!({"platform": {"id": "d", "name": "D"}, "apps": [], "modules": modules});
-    let location = Url::from_file_path(root.join("desk/qordia.json")).unwrap();
-    let manifest = qordia_manifest::parse(desk.to_string().as_bytes(), &location).unwrap();
-    let own = root.join("runtime");
-    let version = Version::new(0, 4, 1);
-    now(load_modules(&manifest, &version, fetch, Some(&own), dev))
+    let (at, own) = (root.join("desk/qordia.json"), root.join("runtime"));
+    let (_, registry, left_out) = load_listed(&at, &listing(modules), fetch, Some(&own), dev);
+    (registry, left_out)
 }
 
 fn ids(registry: &Registry) -> Vec<String> {

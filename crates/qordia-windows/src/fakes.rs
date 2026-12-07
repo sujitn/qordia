@@ -25,6 +25,8 @@ pub enum Request {
     Focus(InstanceId),
     /// `WindowHost::show`.
     Show(InstanceId, bool),
+    /// `WindowHost::reload`.
+    Reload(InstanceId),
     /// `WindowHost::show_apps`.
     ShowApps(bool),
     /// `WindowHost::show_sign_in`.
@@ -62,6 +64,7 @@ impl Request {
                 focused: true,
             },
             Self::Show(..)
+            | Self::Reload(_)
             | Self::ShowApps(_)
             | Self::ShowSignIn(_)
             | Self::RaiseSignIn
@@ -178,6 +181,10 @@ impl WindowHost for FakeWindowHost {
 
     fn show(&self, instance: &InstanceId, shown: bool) -> Result<(), HostError> {
         self.record(Request::Show(instance.clone(), shown))
+    }
+
+    fn reload(&self, instance: &InstanceId) -> Result<(), HostError> {
+        self.record(Request::Reload(instance.clone()))
     }
 
     fn show_apps(&self, shown: bool) {

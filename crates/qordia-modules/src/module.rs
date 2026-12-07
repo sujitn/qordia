@@ -16,6 +16,9 @@ use crate::id::ModuleId;
 /// The module manifest's schema, which fixes point to.
 const SCHEMA: &str = "schemas/module-manifest.v1.json";
 
+/// The name of a module's manifest, at the root of its folder.
+pub const MANIFEST_FILE: &str = "qordia-module.json";
+
 /// A checked module manifest.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Module {

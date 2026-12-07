@@ -16,10 +16,12 @@ The runtime looks in this order:
 
 A URL must be https, or http on `localhost`, `127.0.0.1` or `[::1]` for local development.
 
-`--dev` starts the desk for a developer: it gets Qordia's inspector after the modules it lists, and
-a module granted `desk.inspect` may inspect it (see
-[Inspecting the desk](modules.md#inspecting-the-desk)). Only an argument of its own turns it on:
-no `qordia://` link can, and starting a desk that already runs does not change it.
+`--dev` starts the desk for a developer: it gets Qordia's inspector after the modules it lists, a
+module granted `desk.inspect` may inspect it (see
+[Inspecting the desk](modules.md#inspecting-the-desk)), and a module on this computer reloads when
+it changes (see [Changing a module while the desk runs](modules.md#changing-a-module-while-the-desk-runs)).
+Only an argument of its own turns it on: no `qordia://` link can, and starting a desk that already
+runs does not change it.
 
 ## A small desk
 

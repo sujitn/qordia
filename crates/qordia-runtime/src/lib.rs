@@ -17,6 +17,7 @@ pub mod fakes;
 mod icons;
 #[cfg(not(target_arch = "wasm32"))]
 mod load;
+mod reloading;
 mod runtime;
 #[cfg(not(target_arch = "wasm32"))]
 mod startup;

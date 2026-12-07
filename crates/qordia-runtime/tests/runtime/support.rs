@@ -254,13 +254,19 @@ pub(crate) fn desk_with_sign_in() -> Desk {
 }
 
 /// The manifest of [`desk_with_sign_in`], which names a state service too.
+/// The `auth` of a desk where users sign in with the fake provider, and which locks after 15 idle
+/// minutes.
+pub(crate) fn sign_in_settings() -> Value {
+    json!({
+        "issuer": ISSUER, "clientId": "desk", "scopes": ["trades", "documents"],
+        "session": { "idleMinutes": 15 },
+    })
+}
+
 pub(crate) fn manifest_with_sign_in() -> Manifest {
     let text = std::fs::read(fixture_path("qordia.json")).unwrap();
     let mut manifest: Value = serde_json::from_slice(&text).unwrap();
-    manifest["auth"] = json!({
-        "issuer": ISSUER, "clientId": "desk", "scopes": ["trades", "documents"],
-        "session": { "idleMinutes": 15 },
-    });
+    manifest["auth"] = sign_in_settings();
     manifest["apps"][1]["auth"] = json!({ "scopes": ["openid", "trades"] });
     manifest["state"]["remote"] = json!({
         "url": "https://state.acme.example", "scopes": ["documents"],

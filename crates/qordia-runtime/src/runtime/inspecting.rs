@@ -10,6 +10,7 @@ use super::Runtime;
 use crate::activity::Activity;
 use crate::error::RuntimeError;
 use crate::events::Event;
+use crate::reloading::Reloading;
 
 /// How many instances an event's entry names before it counts the rest.
 const NAMED: usize = 4;
@@ -19,11 +20,13 @@ const NAMED: usize = 4;
 pub(super) type Noted = (InstanceId, String, String);
 
 impl Runtime {
-    /// Lets a module granted `desk.inspect` inspect the desk, and notes what happens on it, when
-    /// `dev` is set: for a desk started with `--dev`, as the same runtime runs every desk.
+    /// Lets a module granted `desk.inspect` inspect the desk, notes what happens on it, and
+    /// reloads the window of a module on this computer when the module changes, when `dev` is
+    /// set: for a desk started with `--dev`, as the same runtime runs every desk.
     #[must_use]
     pub fn with_dev(mut self, dev: bool) -> Self {
         self.activity = dev.then(Activity::default);
+        self.reloading = dev.then(|| Reloading::new(self.modules.modules()));
         self
     }
 

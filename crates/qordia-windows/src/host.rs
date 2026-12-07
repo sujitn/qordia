@@ -62,6 +62,13 @@ pub trait WindowHost: Send + Sync {
     /// As [`Self::close`].
     fn show(&self, instance: &InstanceId, shown: bool) -> Result<(), HostError>;
 
+    /// Requests that the window of `instance` load its page again, as when the user reloads it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::close`].
+    fn reload(&self, instance: &InstanceId) -> Result<(), HostError>;
+
     /// The monitors, with the primary one first. Empty when they are not known.
     fn monitors(&self) -> Vec<Monitor>;
 

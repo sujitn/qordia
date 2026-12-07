@@ -118,6 +118,10 @@ impl<R: Runtime> WindowHost for TauriWindowHost<R> {
         })
     }
 
+    fn reload(&self, instance: &InstanceId) -> Result<(), HostError> {
+        self.ask(instance, WebviewWindow::reload)
+    }
+
     fn show_apps(&self, shown: bool) {
         let hidden = self.app.state::<Hidden>();
         let mut hidden = lock(&hidden.0);

@@ -41,6 +41,7 @@ pub use choosing::Chosen;
 use crate::activity::Activity;
 use crate::error::RuntimeError;
 use crate::events::{EventSink, Hotkeys, SystemNotifier};
+use crate::reloading::Reloading;
 use crate::state::StateSync;
 use choosing::Choosing;
 use layouts::Layout;
@@ -125,6 +126,9 @@ pub struct Runtime {
     uncleared: AtomicBool,
     /// What happened lately, on a desk started with `--dev` only.
     activity: Option<Activity>,
+    /// The modules on this computer, whose windows load them again when they change, on a desk
+    /// started with `--dev` only.
+    reloading: Option<Reloading>,
     /// Why each module the desk lists but did not load was left out.
     left_out: Mutex<Vec<String>>,
     /// Layouts and state.
@@ -165,6 +169,7 @@ impl Runtime {
             keyboard: Mutex::default(),
             uncleared: AtomicBool::new(false),
             activity: None,
+            reloading: None,
             left_out: Mutex::default(),
             documents,
             ports,
@@ -213,6 +218,7 @@ impl Runtime {
         self.choices_tick();
         self.notifications_tick();
         self.expire_waiting();
+        self.reload_modules();
     }
 
     /// The manifest's app `id`.

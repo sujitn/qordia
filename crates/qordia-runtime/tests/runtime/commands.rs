@@ -6,16 +6,14 @@ use std::path::Path;
 
 use qordia_core::InstanceId;
 use qordia_permissions::Command;
-use qordia_runtime::load_modules;
 use qordia_types::ErrorCode;
-use semver::Version;
 use serde_json::{Value, json};
-use url::Url;
 
 use qordia_windows::fakes::Request;
 
 use crate::choosing::{heard, heard_by, signed_in_with, started, window};
-use crate::support::{Answered, Desk, no_fetch, now};
+use crate::loading::{listing, load_listed};
+use crate::support::{Answered, Desk, no_fetch};
 
 /// A module with a command that the user may run from a dock.
 pub(crate) fn audit() -> Value {
@@ -239,12 +237,9 @@ fn nothing_runs_while_the_desk_is_locked() {
 /// The icon of the audit log's dock item, once a desk in `root` loads the module, which is in
 /// `root/modules/audit`.
 fn loaded_icon(root: &Path) -> Option<String> {
-    let desk = json!({"platform": {"id": "d", "name": "D"}, "apps": [],
-        "modules": [{"source": "./modules/audit"}]});
-    let location = Url::from_file_path(root.join("qordia.json")).unwrap();
-    let manifest = qordia_manifest::parse(desk.to_string().as_bytes(), &location).unwrap();
-    let version = Version::new(0, 1, 0);
-    let (registry, left_out) = now(load_modules(&manifest, &version, &no_fetch(), None, false));
+    let desk = listing(&json!([{"source": "./modules/audit"}]));
+    let at = root.join("qordia.json");
+    let (_, registry, left_out) = load_listed(&at, &desk, &no_fetch(), None, false);
     assert!(left_out.is_empty(), "{left_out:?}");
     registry.icon("acme.audit.dock").map(ToString::to_string)
 }
