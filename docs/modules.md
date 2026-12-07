@@ -84,6 +84,26 @@ await window.place(([primary]) => {
 });
 ```
 
+`window.reserveEdge({ edge, thickness })`, with the `screen.reserve` permission, keeps a strip
+along `edge` (`left`, `top`, `right` or `bottom`) of the primary monitor, `thickness` logical
+pixels deep and at most 400, for the window while it shows, and puts the window there. Windows
+then leave the strip out of every program's work area, so other windows maximise beside it, as
+beside the taskbar. The desk gives the strip back while the window hides, and as it closes or
+its page reloads; `reserveEdge(null)` gives it back for good. It resolves with whether the desk keeps strips at all,
+which only Windows does, so elsewhere place the window yourself:
+
+```ts
+const kept = await window.reserveEdge({ edge: 'left', thickness: 52 });
+if (!kept) {
+  await window.place(([primary]) => {
+    const { x, y, height } = primary.work;
+    return { position: { x, y }, size: { width: 52, height } };
+  });
+}
+```
+
+The desk does not hear when the taskbar moves, so ask again as your module arranges its window.
+
 ## Its context
 
 `defineModule(definition)` runs `definition.activate(context)` once, as the window loads, and
@@ -338,17 +358,18 @@ the front, with a swatch of its user channel. Pressing the swatch shows the chan
 window on, and Escape hides them. Then come the desk's dock items, and last, on a desk users sign in
 to, a power tile if the dock is granted `auth.signOut`. Pressing it shows a Sign out button, which
 signs the user out; Escape, pressing the tile again, or going to another window hides it. Its
-`position` setting is `left` (the default), `top` or `bottom`:
+`position` setting is `left` (the default), `top` or `bottom`. With its `reserve` setting `true`,
+and `screen.reserve` granted, it keeps its edge on Windows, so windows maximise beside it:
 
 ```json
-{ "source": "@qordia/dock", "settings": { "position": "top" } }
+{ "source": "@qordia/dock", "settings": { "position": "top", "reserve": true } }
 ```
 
 It shows an app's first icon, or the first letter of its title when it has none or it does not
 load. It has no taskbar button: its command `qordia.dock.show` puts it back after the user closes
 or minimises it.
-Any module with the same permissions (`apps.launch`, `windows.manage`, `channels.manage` and
-`auth.signOut`) can be the desk's dock in its place.
+Any module with the same permissions (`apps.launch`, `windows.manage`, `channels.manage`,
+`auth.signOut` and `screen.reserve`) can be the desk's dock in its place.
 
 `@qordia/launcher` is a search box near the top of the primary monitor. As the user types, it lists
 the desk's apps, the user's saved workspaces and the other modules' commands whose names hold what

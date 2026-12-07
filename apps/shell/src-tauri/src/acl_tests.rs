@@ -174,6 +174,7 @@ const CLOSE: &str = "plugin:qordia|close_window";
 const ANSWER: &str = "plugin:qordia|answer_choice";
 const SHOW: &str = "plugin:qordia|show_window";
 const MONITORS: &str = "plugin:qordia|list_monitors";
+const RESERVE: &str = "plugin:qordia|reserve_edge";
 const TOKEN: &str = "plugin:qordia|get_token";
 const WATCH: &str = "plugin:qordia|watch_events";
 const MODULE: &str = "plugin:qordia|current_module";
@@ -318,6 +319,7 @@ fn an_app_is_denied_the_module_commands() {
         SET_SETTING,
         INSPECT,
         SESSION,
+        RESERVE,
     ];
     let cases = commands.map(|command| {
         (

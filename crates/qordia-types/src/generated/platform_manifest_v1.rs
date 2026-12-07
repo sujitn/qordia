@@ -432,6 +432,9 @@ pub enum Permission {
     ///Modules only: see the desk's windows, channels, contexts, listeners and modules. Only on a desk started with `--dev`.
     #[serde(rename = "desk.inspect")]
     DeskInspect,
+    ///Modules only: keep a strip along an edge of the primary monitor for the module's window while it shows, which other windows maximise beside. Only on Windows.
+    #[serde(rename = "screen.reserve")]
+    ScreenReserve,
 }
 impl ::std::fmt::Display for Permission {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
@@ -446,6 +449,7 @@ impl ::std::fmt::Display for Permission {
             Self::NotificationsManage => f.write_str("notifications.manage"),
             Self::BroadcastsIntercept => f.write_str("broadcasts.intercept"),
             Self::DeskInspect => f.write_str("desk.inspect"),
+            Self::ScreenReserve => f.write_str("screen.reserve"),
         }
     }
 }
@@ -463,6 +467,7 @@ impl ::std::str::FromStr for Permission {
             "notifications.manage" => Ok(Self::NotificationsManage),
             "broadcasts.intercept" => Ok(Self::BroadcastsIntercept),
             "desk.inspect" => Ok(Self::DeskInspect),
+            "screen.reserve" => Ok(Self::ScreenReserve),
             _ => Err("invalid value".into()),
         }
     }

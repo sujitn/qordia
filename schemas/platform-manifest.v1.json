@@ -449,6 +449,10 @@
         {
           "description": "Modules only: see the desk's windows, channels, contexts, listeners and modules. Only on a desk started with `--dev`.",
           "const": "desk.inspect"
+        },
+        {
+          "description": "Modules only: keep a strip along an edge of the primary monitor for the module's window while it shows, which other windows maximise beside. Only on Windows.",
+          "const": "screen.reserve"
         }
       ]
     },

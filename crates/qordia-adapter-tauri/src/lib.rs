@@ -12,6 +12,7 @@ mod bundle;
 mod calls;
 mod capability;
 mod desk;
+mod edges;
 mod host;
 mod hotkeys;
 mod notifier;

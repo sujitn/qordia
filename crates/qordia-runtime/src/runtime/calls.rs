@@ -9,6 +9,7 @@ use qordia_permissions::{
 use qordia_types::NotificationRequest;
 use qordia_types::fdc3::AppIntent;
 use qordia_types::notification_created_v1::Notification;
+use qordia_types::reserved_edge_v1::ReservedEdge;
 use qordia_types::windows_v1 as wire;
 use qordia_windows::{Kind, Position, Size, Spot, WindowError};
 use qordia_workspace::Key;
@@ -46,6 +47,7 @@ struct Args {
     name: Option<Key>,
     shown: Option<bool>,
     focus: Option<bool>,
+    reserved: Option<ReservedEdge>,
     app_intents: Option<Vec<AppIntent>>,
     context: Option<Map<String, Value>>,
     listening: Option<bool>,
@@ -274,7 +276,7 @@ impl Runtime {
             }
             (Command::ShowOnSystem, Principal::Module(_)) => {
                 let shown = self.show_created(&read::<Created>(all)?.created)?;
-                return Ok(Next::Answer(Answer::Shown(shown)));
+                return Ok(Next::Answer(Answer::Whether(shown)));
             }
             (Command::ListenNotifications, Principal::Module(_)) => {
                 self.listen_notifications(me, need(args.listening, "listening")?);
@@ -298,6 +300,9 @@ impl Runtime {
         match command {
             Command::ListWindows => return Ok(Answer::Windows(self.windows_for(who)?)),
             Command::ListMonitors => return Ok(Answer::Monitors(self.monitors_seen_by(me))),
+            Command::ReserveEdge => {
+                return Ok(Answer::Whether(self.reserve_edge(me, args.reserved)?));
+            }
             Command::Fdc3Post => self.fdc3_post(me, &need(args.message, "message")?)?,
             Command::CloseWindow if args.instance_id.is_none() => host.close(me)?,
             Command::CloseWindow => host.close(&self.target(me, who, args.instance_id)?)?,

@@ -17,6 +17,7 @@ use tauri::plugin::{Builder, TauriPlugin};
 use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Manager, RunEvent, Runtime, State, Webview, WindowEvent};
 
+use crate::edges::{self, Edges};
 use crate::host::Hidden;
 use crate::pages::{self, Pages};
 use crate::reports::{self, News, Reports};
@@ -33,6 +34,7 @@ pub fn plugin<R: Runtime>() -> TauriPlugin<R> {
         .invoke_handler(invoked)
         .setup(|app, _api| {
             app.manage(Hidden::default());
+            app.manage(Edges::default());
             calls::start(app)?;
             reports::start(app.clone())?;
             tick(app.clone())?;
@@ -50,10 +52,10 @@ pub fn plugin<R: Runtime>() -> TauriPlugin<R> {
                 pages::gone(webview.app_handle(), &instance);
             }
         })
-        .on_event(|app, event| {
-            if let RunEvent::WindowEvent { label, event, .. } = event {
-                window_event(app, label, event);
-            }
+        .on_event(|app, event| match event {
+            RunEvent::WindowEvent { label, event, .. } => window_event(app, label, event),
+            RunEvent::Exit => edges::release_all(app),
+            _ => {}
         })
         .build()
 }
@@ -71,7 +73,10 @@ fn window_event<R: Runtime>(app: &AppHandle<R>, label: &str, event: &WindowEvent
         }
         WindowEvent::Moved(_) | WindowEvent::Resized(_) => reports.add(instance, News::Changed),
         WindowEvent::Focused(focused) => reports.focus(instance, *focused),
-        WindowEvent::Destroyed => reports.add(instance, News::Closed),
+        WindowEvent::Destroyed => {
+            edges::release(app, &instance);
+            reports.add(instance, News::Closed);
+        }
         _ => {}
     }
 }

@@ -26,6 +26,17 @@ impl Runtime {
         }
     }
 
+    /// Looks at the monitors out of turn, as when a strip has changed a work area. A change seen
+    /// here waits for the next ticks as one seen there does.
+    pub(super) fn relook_monitors(&self) {
+        let now = self.ports.host.monitors();
+        let mut monitors = lock(&self.monitors);
+        if monitors.seen != now {
+            monitors.seen = now;
+            monitors.changed = true;
+        }
+    }
+
     /// Brings windows back from a monitor that is gone. The window system may do so itself, so it
     /// has until the next tick.
     pub(super) fn check_monitors(&self) {

@@ -130,12 +130,15 @@ menu and a second start do.
 - `hotkeys`: keys for the module's commands, by command id, in place of the module's own. They
   work while a window of the desk has the keyboard; see [hotkeys](modules.md#commands-and-dock-items).
 
-Four permissions are for modules only, and a manifest that gives one to an app is rejected:
+Five permissions are for modules only, and a manifest that gives one to an app is rejected:
 - `intents.resolve`: answer the user's intent choices. Only the first module granted it does.
 - `notifications.manage`: receive the desk's notifications, and have the operating system show them. Only the first module granted it does.
 - `broadcasts.intercept`: see each context apps broadcast before it is delivered, and stop it.
 - `desk.inspect`: see the desk's windows, channels, contexts, listeners and modules, on a desk
   started with `--dev` only.
+- `screen.reserve`: keep a strip along an edge of the primary monitor for the module's window while
+  it shows, so other windows maximise beside it. Only Windows keeps one (see
+  [its window](modules.md#its-window)).
 
 ### Sign-in
 

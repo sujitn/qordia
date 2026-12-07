@@ -1,0 +1,21 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://qordia.dev/schemas/ipc/qordia/reserved-edge.v1.json",
+  "title": "ReservedEdge",
+  "description": "A strip along an edge of the primary monitor that a module keeps for its window while it shows. The system leaves it out of every program's work area, so windows maximise beside it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["edge", "thickness"],
+  "properties": {
+    "edge": {
+      "title": "Edge",
+      "description": "The edge the strip runs along.",
+      "enum": ["left", "top", "right", "bottom"]
+    },
+    "thickness": {
+      "description": "How deep the strip is, in logical pixels: at most 400.",
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}

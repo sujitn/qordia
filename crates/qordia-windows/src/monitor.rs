@@ -201,8 +201,8 @@ fn in_reach(corner: Corner, size: Size, monitors: &[Monitor]) -> bool {
     })
 }
 
-/// A length in physical pixels.
-fn pixels(length: u32, dpi: u32) -> u32 {
+/// A length of logical pixels in physical ones, at `dpi`.
+pub(crate) fn pixels(length: u32, dpi: u32) -> u32 {
     physical(length.into(), dpi).unsigned_abs()
 }
 

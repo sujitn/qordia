@@ -44,6 +44,9 @@ pub enum Command {
     ShowWindow,
     /// List the monitors, for a module to place its window.
     ListMonitors,
+    /// Keep a strip along an edge of the primary monitor for the calling module's window while it
+    /// shows, or give it back.
+    ReserveEdge,
     /// Show the user a notification.
     CreateNotification,
     /// Start or stop hearing of the notifications to show, as the desk's notification center.
@@ -104,7 +107,7 @@ pub enum Command {
 
 impl Command {
     /// Every command.
-    pub const ALL: [Self; 47] = [
+    pub const ALL: [Self; 48] = [
         Self::ListApps,
         Self::LaunchApp,
         Self::Fdc3Connect,
@@ -124,6 +127,7 @@ impl Command {
         Self::JoinChannel,
         Self::ShowWindow,
         Self::ListMonitors,
+        Self::ReserveEdge,
         Self::CreateNotification,
         Self::ListenNotifications,
         Self::ShowOnSystem,
@@ -186,6 +190,7 @@ impl Command {
             Self::ListenCommand => "listen_command",
             Self::RunCommand => "run_command",
             Self::ListDockItems => "list_dock_items",
+            Self::ReserveEdge => "reserve_edge",
             Self::GetSetting => "get_setting",
             Self::SetSetting => "set_setting",
             Self::WatchEvents => "watch_events",
@@ -253,6 +258,7 @@ impl Command {
                 Grant::Listed(Permission::NotificationsManage)
             }
             Self::InspectDesk => Grant::Listed(Permission::DeskInspect),
+            Self::ReserveEdge => Grant::Listed(Permission::ScreenReserve),
             Self::SignIn | Self::CancelSignIn => Grant::BuiltIn,
             Self::CurrentWindow
             | Self::DeleteState

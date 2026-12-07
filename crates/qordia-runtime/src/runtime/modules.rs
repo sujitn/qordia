@@ -1,6 +1,7 @@
 //! Module windows: one for each of the desk's modules while someone is signed in. Each starts
 //! hidden and shows when its module asks, hides while the desk is locked, and closes once the
-//! user has signed out. They have a registry of their own, so apps never see them.
+//! user has signed out. A window keeps the edge of the screen its module asks for only while it
+//! shows. They have a registry of their own, so apps never see them.
 
 use std::collections::BTreeSet;
 use std::sync::MutexGuard;
@@ -57,7 +58,7 @@ impl Runtime {
     pub(super) fn show_modules(&self, usable: bool) {
         let shown: Vec<InstanceId> = self.module_windows().shown.iter().cloned().collect();
         for instance in &shown {
-            if let Err(error) = self.ports.host.show(instance, usable) {
+            if let Err(error) = self.show_module(instance, usable) {
                 tracing::warn!(%instance, %error, "cannot show or hide a module's window");
             }
         }
@@ -69,6 +70,7 @@ impl Runtime {
         windows.shown.clear();
         let closing = windows.registry.close_all();
         drop(windows);
+        self.edges_gone(&closing);
         self.close_windows(&closing);
     }
 
@@ -96,7 +98,7 @@ impl Runtime {
         if self.user().is_err() {
             return Ok(());
         }
-        self.ports.host.show(me, shown)?;
+        self.show_module(me, shown)?;
         if shown && focus {
             self.ports.host.focus(me)?;
         }
@@ -179,6 +181,7 @@ impl Runtime {
         self.choices_left(instance);
         self.commands_left(instance);
         self.interceptors_left(instance);
+        self.edge_left(instance);
     }
 
     /// The module or app whose window `instance` is, opening or open.
@@ -218,6 +221,9 @@ impl Runtime {
             windows.shown.remove(instance);
         }
         drop(windows);
+        if gone {
+            self.edges_gone([instance]);
+        }
         if let HostEvent::OpenFailed { reason, .. } = event {
             tracing::warn!(%instance, %reason, "a module's window did not open");
         }

@@ -13,6 +13,7 @@ import {
   type DeskSnapshot,
   type ModuleInfo,
   type Monitor,
+  type ReservedEdge,
   type SessionState,
   wholePosition,
   wholeSize,
@@ -99,6 +100,14 @@ export interface ThisWindow {
    * Call it on the window, as `window.place(…)`: it uses the window's `monitors` and `setBounds`.
    */
   place(where: (monitors: Monitor[]) => Required<Placement> | undefined): Promise<void>;
+  /**
+   * Keeps a strip along `edge` of the primary monitor, `thickness` logical pixels deep (at most
+   * 400), for the window while it shows, and puts the window there: other windows then maximise
+   * beside it, as beside the taskbar. `null` gives the strip back, as the desk does once the page
+   * goes. Resolves with whether the desk keeps strips at all, which only Windows does; elsewhere
+   * place the window yourself. Needs `screen.reserve`.
+   */
+  reserveEdge(reserved: ReservedEdge | null): Promise<boolean>;
 }
 
 /** The context of the module `module`, whose page has `connection` and `fdc3`. */
@@ -123,6 +132,7 @@ export function createContext(
         }
       },
       monitors: () => connection.invoke('list_monitors'),
+      reserveEdge: (reserved) => connection.invoke('reserve_edge', { reserved }),
       async place(where) {
         const moving = where(await this.monitors());
         if (moving === undefined) {

@@ -3,6 +3,7 @@ import {
   type ModuleContext,
   type ModuleManifest,
   type Placement,
+  type ReservedEdge,
   defineModule,
 } from '@qordia/module';
 import { createDesk } from '@qordia/testing';
@@ -178,6 +179,79 @@ describe("the dock's windows and place", () => {
     placed.length = 0;
     await context.commands.execute('qordia.dock.show');
     await last({ position: { x, y }, size: { width, height: 52 } });
+  });
+});
+
+/**
+ * A desk with the dock, whose window notes the strips the dock asks to keep and where it places
+ * itself. The desk keeps strips while `keeps.now` says so.
+ */
+async function watchedEdge(keeps: { now: boolean }) {
+  const reserved: (ReservedEdge | null)[] = [];
+  const placed: Placement[] = [];
+  let context: ModuleContext | undefined;
+  const watched = defineModule({
+    activate(ctx) {
+      context = ctx;
+      const window = {
+        ...ctx.window,
+        setBounds: (bounds: Placement) => {
+          placed.push(bounds);
+          return ctx.window.setBounds(bounds);
+        },
+        reserveEdge: async (edge: ReservedEdge | null) => {
+          reserved.push(edge);
+          await ctx.window.reserveEdge(edge);
+          return keeps.now;
+        },
+      };
+      return dock.activate({ ...ctx, window });
+    },
+  });
+  await createDesk(desk, {
+    modules: [{ manifest: manifest as ModuleManifest, definition: watched }],
+  });
+  if (!context) throw new Error('the dock has not activated');
+  return { reserved, placed, settings: context.settings };
+}
+
+describe("the dock's edge", () => {
+  it('keeps its edge once its reserve setting is on, and places itself where the desk keeps none', async () => {
+    const keeps = { now: true };
+    const { reserved, placed, settings } = await watchedEdge(keeps);
+    // Off by default, it gives back any strip it kept, and places itself.
+    await vi.waitFor(() => {
+      expect([reserved, placed.length > 0]).toEqual([[null], true]);
+    });
+    placed.length = 0;
+    await settings.set('reserve', true);
+    await vi.waitFor(() => {
+      expect(reserved.at(-1)).toEqual({ edge: 'left', thickness: 52 });
+    });
+    expect(placed).toEqual([]);
+    // Off Windows the desk keeps no edge, so the dock places itself.
+    keeps.now = false;
+    await settings.set('position', 'top');
+    await vi.waitFor(() => {
+      expect(reserved.at(-1)).toEqual({ edge: 'top', thickness: 52 });
+      expect(placed.at(-1)?.size?.height).toBe(52);
+    });
+  });
+
+  it('keeps no edge when the desk does not grant it screen.reserve', async () => {
+    const own = manifest as ModuleManifest;
+    const permissions = (own.permissions ?? []).filter((p) => p !== 'screen.reserve');
+    const reserveEdge = vi.fn();
+    const watched = defineModule({
+      activate: (ctx) => dock.activate({ ...ctx, window: { ...ctx.window, reserveEdge } }),
+    });
+    await createDesk(desk, {
+      modules: [{ manifest: { ...own, permissions }, definition: watched }],
+    });
+    await vi.waitFor(() => {
+      expect(document.querySelector('[aria-label="Apps"]')).not.toBeNull();
+    });
+    expect(reserveEdge).not.toHaveBeenCalled();
   });
 });
 

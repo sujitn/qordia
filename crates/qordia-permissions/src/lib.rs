@@ -259,6 +259,7 @@ mod tests {
             (Command::SignIn, false),
             (Command::ShowWindow, false),
             (Command::ListMonitors, false),
+            (Command::ReserveEdge, false),
             (Command::GetSession, false),
             (Command::CurrentModule, true),
         ] {

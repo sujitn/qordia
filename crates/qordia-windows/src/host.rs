@@ -3,6 +3,7 @@
 use qordia_core::{AppId, AppKey, InstanceId};
 use url::Url;
 
+use crate::edge::Strip;
 use crate::geometry::{Corner, Position, Size};
 use crate::monitor::Monitor;
 
@@ -68,6 +69,18 @@ pub trait WindowHost: Send + Sync {
     ///
     /// As [`Self::close`].
     fn reload(&self, instance: &InstanceId) -> Result<(), HostError>;
+
+    /// Requests that the window of `instance` keep `strip` and go there, or on `None` give its
+    /// strip back, in the order asked, and returns without waiting for the window. A host that
+    /// keeps no strips changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::close`].
+    fn reserve(&self, instance: &InstanceId, strip: Option<Strip>) -> Result<(), HostError>;
+
+    /// Whether the host keeps strips along the edges of the screen at all.
+    fn keeps_edges(&self) -> bool;
 
     /// The monitors, with the primary one first. Empty when they are not known.
     fn monitors(&self) -> Vec<Monitor>;

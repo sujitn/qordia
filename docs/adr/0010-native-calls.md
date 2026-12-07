@@ -44,22 +44,34 @@ they depend on no crate of ours. They are the only crates where `unsafe` code ma
 The first is `qordia-sys-windows`, on Microsoft's `windows-sys`, with an `AppBar` that registers a
 window, asks the shell where it may go, and gives its edge back when dropped. It gives the shell
 `WM_NULL` as the message for its notifications, which every window ignores: we hear none of them
-(see above).
+(see above). The shell answers every question about where a bar may go, even about one it has
+forgotten, so the only sign that it forgot is that it takes a second registration.
 
 ### Reserving an edge
 
-- A module may keep an edge of the primary monitor for its own window, with the modules-only
-  permission `screen.reserve`: `ctx.window.reserveEdge({ edge, thickness })`, or `null` to give it
-  back. It resolves with whether the desk keeps edges at all, which only Windows does; elsewhere
-  the module places its window itself.
-- The runtime keeps the edge while the window shows. It notes what the module asked for, and asks
-  the window host (`WindowHost::reserve`) to keep the edge as the window shows and to give it back
-  as the window hides, which locking the desk and reloading the module do too. A window that
-  closes, as on sign-out and quit, gives its edge back with it.
-- The Tauri adapter proposes the strip from the monitor's full bounds, `thickness` logical pixels
-  deep at the monitor's scale, lets the shell move it off the taskbar and other bars, keeps that
-  depth from where the shell put it, and puts the window where the shell grants. It does not use
-  the work area, which already leaves out a strip the window holds.
+- A module may keep a strip along an edge of the primary monitor for its own window, with the
+  modules-only permission `screen.reserve`: `ctx.window.reserveEdge({ edge, thickness })`, at most
+  400 logical pixels deep, or `null` to give it back. It resolves with whether the desk keeps
+  strips at all (`WindowHost::keeps_edges`), which only Windows does; elsewhere the module places
+  its window itself.
+- The runtime keeps the strip while the window shows. It notes what the page asked for, and asks
+  the window host (`WindowHost::reserve`) to keep the strip as the window shows and to give it
+  back as the window hides, which locking the desk and reloading the module do too. A page that
+  leaves gives its strip back, and the next asks again if it wants one. A window that closes, as on
+  sign-out and quit, gives its strip back with it. One lock holds what each page asked for while
+  the runtime decides, from whether the window shows now, and asks the host to keep or give back
+  a strip, which waits for nothing, so a window that hides as the desk locks cannot be left keeping
+  a strip. A window keeps its strip before it shows, so it shows in place. Once a page has asked
+  to keep or give back a strip, the runtime looks at the monitors again, so the module places its
+  window in the work area as it is now.
+- The Tauri adapter notes the strip each window is to keep as it is asked, and applies the latest
+  on the main thread, which owns the windows, as the shell expects. A request made on the main
+  thread, as when a page reloads, runs at once, ahead of those waiting for it, which then change
+  nothing. It proposes the strip from the monitor's full bounds, `thickness` logical pixels deep at
+  the monitor's scale, lets the shell move it off the taskbar and other bars, keeps that depth from
+  where the shell put it, and puts the window where the shell grants. It does not use the work
+  area, which already leaves out a strip the window holds. It registers a bar it holds again
+  before each claim, which the shell refuses unless it has forgotten the bar.
 - If the runtime dies without giving the edge back, the shell gives it back: in a test, the work
   area was whole again within a second of the process being killed.
 - With no notifications, the module claims its edge again whenever it arranges itself. The dock
@@ -69,8 +81,9 @@ window, asks the shell where it may go, and gives its edge back when dropped. It
 ## Consequences
 
 - One crate may hold `unsafe` code. Review treats a change there like a change to this ADR.
-- When Explorer restarts it forgets every app bar, and we do not hear it. The dock's edge is free
-  again until the dock arranges itself, as when the user shows it from its command.
+- When Explorer restarts it forgets every app bar, and we do not hear it. The dock's strip is free
+  again until the dock arranges itself, as when the user shows it from its command or the desk
+  locks and unlocks.
 - The dock's position, size and auto-hide are E5 settings. A floating or auto-hiding dock will not
   reserve its edge.
 - A full-screen program opened over a reserved edge still has the dock on top of it, as now.

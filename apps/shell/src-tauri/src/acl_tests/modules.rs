@@ -5,8 +5,8 @@ use serde_json::{Value, json};
 
 use super::{
     ANSWER, CHART, COMMANDS, DOCK, DOCK_ITEMS, GET_SETTING, INSPECT, INTERCEPT, JOIN, LIST, LISTEN,
-    MODULE, MONITORS, NEWS, ON_SYSTEM, POST, SESSION, SET_SETTING, SHORTCUT, SHOW, TOKEN, VERDICT,
-    WATCH, assert_denied, desk, dock_label, invoke, label, module_page,
+    MODULE, MONITORS, NEWS, ON_SYSTEM, POST, RESERVE, SESSION, SET_SETTING, SHORTCUT, SHOW, TOKEN,
+    VERDICT, WATCH, assert_denied, desk, dock_label, invoke, label, module_page,
 };
 
 #[test]
@@ -27,6 +27,16 @@ fn a_module_reads_the_session_which_is_null_on_a_desk_nobody_signs_in_to() {
     let desk = desk();
     let session = invoke(&desk, &dock_label(&desk), module_page(), SESSION, json!({}));
     assert_eq!(session, Ok(Value::Null));
+}
+
+#[test]
+fn a_module_keeps_an_edge_of_the_screen_only_with_screen_reserve() {
+    let desk = desk();
+    let reserved = json!({ "reserved": { "edge": "left", "thickness": 56 } });
+    let dock = dock_label(&desk);
+    let refused = invoke(&desk, &dock, module_page(), RESERVE, reserved).unwrap_err();
+    let needs = "module `acme.dock` needs the `screen.reserve` permission";
+    assert!(refused.contains(needs), "{refused}");
 }
 
 #[test]

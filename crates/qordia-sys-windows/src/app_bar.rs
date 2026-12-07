@@ -46,8 +46,15 @@ impl AppBar {
     /// a window that is an app bar already. The shell is never told of changes (ADR 0010).
     #[must_use]
     pub fn new(window: usize) -> Option<Self> {
-        let registered = send(ABM_NEW, &mut data(window, Edge::Left, Rect::default())) != 0;
-        registered.then_some(Self { window })
+        register(window).then_some(Self { window })
+    }
+
+    /// Registers the window again if the shell has forgotten it, as it does when Explorer
+    /// restarts, and answers whether it had. The shell refuses a window it knows, so this changes
+    /// nothing otherwise.
+    #[must_use]
+    pub fn renew(&self) -> bool {
+        register(self.window)
     }
 
     /// Where the shell would put a bar that asks for `wanted` along `edge`: off the taskbar and the
@@ -77,6 +84,11 @@ impl Drop for AppBar {
             &mut data(self.window, Edge::Left, Rect::default()),
         );
     }
+}
+
+/// Registers `window` with the shell: false if it refuses, as it does a window it knows.
+fn register(window: usize) -> bool {
+    send(ABM_NEW, &mut data(window, Edge::Left, Rect::default())) != 0
 }
 
 /// The message for `window` along `edge` with `rc`. Its callback message is `WM_NULL`, which every

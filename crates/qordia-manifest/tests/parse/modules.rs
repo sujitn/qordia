@@ -57,7 +57,7 @@ fn module_lists_are_checked() {
     ]"#;
     let app = BLOTTER.replace(
         r#""type""#,
-        r#""permissions": ["apps.launch", "desk.inspect"], "type""#,
+        r#""permissions": ["apps.launch", "desk.inspect", "screen.reserve"], "type""#,
     );
     let found = issues(&manifest(&app, "", top));
     let paths: Vec<&str> = found.iter().map(|i| i.path.as_str()).collect();
@@ -65,6 +65,7 @@ fn module_lists_are_checked() {
         paths,
         [
             "apps[0].permissions[1]",
+            "apps[0].permissions[2]",
             "modules[0].permissions",
             "modules[2].source",
             "modules[3].source",
@@ -72,7 +73,8 @@ fn module_lists_are_checked() {
         ]
     );
     assert_eq!(found[0].problem, "`desk.inspect` is for modules only");
-    assert!(found[1].fix.contains("`[]` for nothing"), "{}", found[1]);
-    assert_eq!(found[2].problem, "`@qordia/dock` is already listed");
-    assert_eq!(found[4].problem, "`Hyper` is not a modifier");
+    assert_eq!(found[1].problem, "`screen.reserve` is for modules only");
+    assert!(found[2].fix.contains("`[]` for nothing"), "{}", found[2]);
+    assert_eq!(found[3].problem, "`@qordia/dock` is already listed");
+    assert_eq!(found[5].problem, "`Hyper` is not a modifier");
 }

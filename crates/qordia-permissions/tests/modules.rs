@@ -76,11 +76,18 @@ fn a_module_has_fdc3_and_no_app_only_commands() {
         reserved.to_string(),
         "`sign_in` is for the runtime's own pages"
     );
-    let unasked = check_command(dock, Command::ListenChoices).unwrap_err();
-    assert_eq!(
-        unasked.to_string(),
-        "module `acme.dock` needs the `intents.resolve` permission in its qordia-module.json"
-    );
+    for (command, permission) in [
+        (Command::ListenChoices, "intents.resolve"),
+        (Command::ReserveEdge, "screen.reserve"),
+    ] {
+        let unasked = check_command(dock, command).unwrap_err();
+        assert_eq!(
+            unasked.to_string(),
+            format!(
+                "module `acme.dock` needs the `{permission}` permission in its qordia-module.json"
+            )
+        );
+    }
 }
 
 #[test]
@@ -92,6 +99,7 @@ fn a_module_may_call_its_commands_and_those_a_permission_could_grant_on_its_own_
     for (command, allowed) in [
         (Command::ShowWindow, true),
         (Command::ListMonitors, true),
+        (Command::ReserveEdge, true),
         (Command::GetSession, true),
         (Command::LaunchApp, true),
         (Command::Fdc3Post, true),

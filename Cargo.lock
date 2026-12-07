@@ -3861,6 +3861,7 @@ dependencies = [
  "qordia-modules",
  "qordia-permissions",
  "qordia-runtime",
+ "qordia-sys-windows",
  "qordia-types",
  "qordia-windows",
  "rfd",

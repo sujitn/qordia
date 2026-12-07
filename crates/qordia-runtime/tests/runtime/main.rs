@@ -6,6 +6,7 @@ mod channels;
 mod choices;
 mod choosing;
 mod commands;
+mod edges;
 mod fdc3;
 mod granting;
 mod hotkeys;

@@ -6,6 +6,7 @@ use std::sync::Mutex;
 
 use qordia_core::{InstanceId, lock};
 
+use crate::edge::Strip;
 use crate::geometry::{Corner, Position, Size};
 use crate::host::{HostError, HostEvent, Spot, WindowHost, WindowSpec, WindowState};
 use crate::monitor::{Area, Monitor};
@@ -27,6 +28,8 @@ pub enum Request {
     Show(InstanceId, bool),
     /// `WindowHost::reload`.
     Reload(InstanceId),
+    /// `WindowHost::reserve`.
+    Reserve(InstanceId, Option<Strip>),
     /// `WindowHost::show_apps`.
     ShowApps(bool),
     /// `WindowHost::show_sign_in`.
@@ -65,6 +68,7 @@ impl Request {
             },
             Self::Show(..)
             | Self::Reload(_)
+            | Self::Reserve(..)
             | Self::ShowApps(_)
             | Self::ShowSignIn(_)
             | Self::RaiseSignIn
@@ -185,6 +189,15 @@ impl WindowHost for FakeWindowHost {
 
     fn reload(&self, instance: &InstanceId) -> Result<(), HostError> {
         self.record(Request::Reload(instance.clone()))
+    }
+
+    fn reserve(&self, instance: &InstanceId, strip: Option<Strip>) -> Result<(), HostError> {
+        self.record(Request::Reserve(instance.clone(), strip))
+    }
+
+    /// Keeps none, as a host off Windows.
+    fn keeps_edges(&self) -> bool {
+        false
     }
 
     fn show_apps(&self, shown: bool) {

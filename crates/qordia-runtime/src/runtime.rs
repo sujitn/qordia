@@ -6,6 +6,7 @@ mod calls;
 mod choices;
 mod choosing;
 mod commanding;
+mod edges;
 mod fdc3;
 mod hotkeys;
 mod inspecting;
@@ -45,6 +46,7 @@ use crate::events::{EventSink, Hotkeys, SystemNotifier};
 use crate::reloading::Reloading;
 use crate::state::StateSync;
 use choosing::Choosing;
+use edges::Edges;
 use intercepting::Intercepting;
 use layouts::Layout;
 use modules::ModuleWindows;
@@ -100,6 +102,10 @@ pub struct Runtime {
     modules: Registry,
     registry: Mutex<WindowRegistry>,
     module_windows: Mutex<ModuleWindows>,
+    /// The strip each module window keeps while it shows. Held across the calls to the host
+    /// that keep or give back a strip, which wait for nothing, never across any other port call,
+    /// and never while `module_windows` is.
+    edges: Mutex<Edges>,
     agent: Mutex<Agent>,
     /// The intent choices waiting for the user. Held only to read or write them.
     choosing: Mutex<Choosing>,
@@ -159,6 +165,7 @@ impl Runtime {
             modules,
             registry: Mutex::new(WindowRegistry::new()),
             module_windows: Mutex::default(),
+            edges: Mutex::default(),
             agent: Mutex::new(agent),
             choosing: Mutex::default(),
             notifying: Mutex::default(),

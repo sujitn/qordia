@@ -4,13 +4,14 @@ use std::sync::{Arc, Mutex};
 
 use qordia_core::{InstanceId, lock};
 use qordia_windows::{
-    Area, Corner, HostError, Kind, Monitor, Position, Size, Spot, WindowHost, WindowSpec,
+    Area, Corner, HostError, Kind, Monitor, Position, Size, Spot, Strip, WindowHost, WindowSpec,
 };
 use tauri::{
     AppHandle, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize, Runtime,
     WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 
+use crate::edges;
 use crate::reports::{News, Reports};
 use crate::sign_in::{SIGN_IN, raise};
 use crate::webview::{may_visit, origin, preload, webview_url};
@@ -83,6 +84,26 @@ impl<R: Runtime> WindowHost for TauriWindowHost<R> {
 
     fn move_to(&self, instance: &InstanceId, spot: Spot) -> Result<(), HostError> {
         self.ask(instance, |window| window.set_position(position(spot)))
+    }
+
+    fn reserve(&self, instance: &InstanceId, strip: Option<Strip>) -> Result<(), HostError> {
+        if !self.keeps_edges() {
+            return Ok(());
+        }
+        let window = window_of(&self.app, instance);
+        let window = window.ok_or_else(|| HostError::NoSuchWindow(instance.clone()))?;
+        edges::want(&self.app, instance, strip);
+        let instance = instance.clone();
+        // On the main thread, which owns the window, as the shell expects. Nothing there waits
+        // on another thread. It applies what was asked last, as a request made there overtakes
+        // those waiting for it.
+        let apply = move || edges::apply(&window, &instance);
+        let applied = self.app.run_on_main_thread(apply);
+        applied.map_err(|error| HostError::Failed(error.to_string()))
+    }
+
+    fn keeps_edges(&self) -> bool {
+        cfg!(windows)
     }
 
     fn monitors(&self) -> Vec<Monitor> {
@@ -222,7 +243,7 @@ fn monitors<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Vec<Monitor>> {
     Ok(monitors.iter().map(monitor).collect())
 }
 
-fn monitor(monitor: &tauri::Monitor) -> Monitor {
+pub(crate) fn monitor(monitor: &tauri::Monitor) -> Monitor {
     let area = |at: PhysicalPosition<i32>, size: PhysicalSize<u32>| Area {
         x: at.x,
         y: at.y,

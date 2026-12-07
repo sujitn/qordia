@@ -5,6 +5,7 @@
 //! for windows.
 #![forbid(unsafe_code)]
 
+mod edge;
 mod geometry;
 mod host;
 mod monitor;
@@ -15,6 +16,7 @@ pub mod fakes;
 
 use qordia_core::{Classify, CoreError, ErrorCode, InstanceId};
 
+pub use edge::{Strip, along};
 pub use geometry::{Corner, Position, Size};
 pub use host::{
     Content, HostError, HostEvent, Kind, Spot, Style, WindowHost, WindowSpec, WindowState,
@@ -53,6 +55,9 @@ pub enum WindowError {
         /// The smallest size for the window's kind.
         min: Size,
     },
+    /// A strip along an edge of the screen deeper than [`Strip::MAX_THICKNESS`].
+    #[error("a strip {0} pixels deep is deeper than {max}", max = Strip::MAX_THICKNESS)]
+    ThicknessOutOfRange(u64),
     /// A window position no desktop has.
     #[error("window position {x},{y} is too far from the desktop")]
     PositionOutOfRange {
@@ -70,9 +75,9 @@ impl Classify for WindowError {
             Self::DuplicateInstance(_) | Self::IllegalTransition(_) => ErrorCode::Internal,
             Self::UnknownInstance(_) => ErrorCode::NotFound,
             Self::StillOpening(_) => ErrorCode::Conflict,
-            Self::SizeOutOfRange { .. } | Self::PositionOutOfRange { .. } => {
-                ErrorCode::InvalidInput
-            }
+            Self::SizeOutOfRange { .. }
+            | Self::PositionOutOfRange { .. }
+            | Self::ThicknessOutOfRange(_) => ErrorCode::InvalidInput,
         }
     }
 }

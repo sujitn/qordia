@@ -1,7 +1,8 @@
 /**
  * Qordia's dock: a bar along an edge of the primary monitor. It opens the desk's apps, shows each
  * open app window and the user channel it is on, puts windows on other channels, runs the buttons
- * the desk's modules contribute, and signs the user out on a desk they sign in to.
+ * the desk's modules contribute, signs the user out on a desk they sign in to, and can keep its
+ * edge of the screen, so windows maximise beside it.
  *
  * @packageDocumentation
  */
@@ -159,16 +160,23 @@ export default defineModule({
       );
     }
     document.body.replaceChildren(bar);
+    const granted = module.permissions.includes('screen.reserve');
     const arrange = serially(async () => {
-      const edge = await settings.get('position');
+      const edge = await settings.get<'left' | 'top' | 'bottom'>('position');
       bar.classList.toggle('q-dock-side', edge === 'left');
-      await window.place((monitors) => bounds(monitors, edge));
+      // The desk puts a dock that keeps its edge there, and keeps it again as the dock shows.
+      const reserving = granted && (await settings.get<boolean>('reserve'));
+      const wanted = reserving ? { edge, thickness: THICKNESS } : null;
+      const kept = granted && (await window.reserveEdge(wanted));
+      if (!(reserving && kept)) {
+        await window.place((monitors) => bounds(monitors, edge));
+      }
       await window.show();
     }, failed('take its place'));
     arrange();
     // A window that moves to a monitor of another scale was sized at the old one.
     onScaleChange(arrange);
-    await settings.onChange('position', arrange);
+    await Promise.all(['position', 'reserve'].map((name) => settings.onChange(name, arrange)));
     // The way back after the user closes or minimises the dock, which has no taskbar button.
     await commands.handle(`${module.id}.show`, arrange);
     await Promise.all(CHANGES.map((type) => events.on(type, shown.refresh)));

@@ -152,7 +152,8 @@ pub const fn for_modules_only(permission: Permission) -> bool {
         Permission::IntentsResolve
         | Permission::NotificationsManage
         | Permission::BroadcastsIntercept
-        | Permission::DeskInspect => true,
+        | Permission::DeskInspect
+        | Permission::ScreenReserve => true,
         Permission::AppsLaunch
         | Permission::WindowsManage
         | Permission::StateShared

@@ -23,7 +23,8 @@ export type Permission =
   | 'intents.resolve'
   | 'notifications.manage'
   | 'broadcasts.intercept'
-  | 'desk.inspect';
+  | 'desk.inspect'
+  | 'screen.reserve';
 /**
  * The most a module may have: it gets the permissions its own `qordia-module.json` asks for that are also listed here, so `[]` gives it none. Required for a module from a URL other than localhost, whose manifest could change after it was listed.
  *

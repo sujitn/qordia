@@ -23,6 +23,7 @@ export {
   type Position,
   QordiaError,
   type Rect,
+  type ReservedEdge,
   type SessionState,
   type Size,
   type WindowInfo,

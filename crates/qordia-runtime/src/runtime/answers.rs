@@ -46,8 +46,9 @@ pub enum Answer {
     Choice(Option<Chosen>),
     /// `create_notification`: the notification's id.
     Notification(String),
-    /// `show_on_system`: whether the operating system shows it.
-    Shown(bool),
+    /// `show_on_system`: whether the operating system shows it; `reserve_edge`: whether the desk
+    /// keeps strips along the edges of the screen at all.
+    Whether(bool),
     /// `list_commands`.
     Commands(Vec<CommandInfo>),
     /// `list_dock_items`.

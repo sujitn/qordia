@@ -4,16 +4,18 @@ use std::path::Path;
 use std::sync::Arc;
 
 use qordia_core::InstanceId;
+use qordia_windows::Strip;
 use qordia_windows::fakes::Request;
 use serde_json::json;
 
+use crate::edges::{asked, left, reserve, show};
 use crate::inspecting::{activity, inspect, once};
 use crate::loading::{listing, load_listed};
 use crate::support::{Desk, desk_with, no_fetch, sign_in_settings, signed_in_on};
 
 fn clock_manifest(title: &str) -> String {
     let manifest = json!({"id": "acme.clock", "version": "1.0.0", "engine": "*", "title": title,
-        "main": "index.js", "permissions": ["desk.inspect"]});
+        "main": "index.js", "permissions": ["desk.inspect", "screen.reserve"]});
     manifest.to_string()
 }
 
@@ -95,4 +97,27 @@ fn a_desk_not_started_with_dev_reloads_nothing() {
     let (desk, _) = clock_desk(root.path(), false);
     write(root.path(), "index.js", "export default { ticks: true };");
     assert_eq!((reloads(&desk), reloads(&desk)), (vec![], vec![]));
+}
+
+#[test]
+fn a_reloaded_module_window_gives_its_strip_back_till_its_new_page_asks() {
+    let root = tempfile::tempdir().unwrap();
+    let (desk, clock) = clock_desk(root.path(), true);
+    reserve(&desk, &clock, Some(&left()));
+    show(&desk, &clock, true);
+    desk.host.take();
+    write(root.path(), "index.js", "export default { ticks: true };");
+    assert_eq!(reloads(&desk), []);
+    desk.runtime.tick();
+    let hidden = Request::Show(clock.clone(), false);
+    assert_eq!(
+        asked(&desk),
+        [hidden, Request::Reserve(clock.clone(), None)]
+    );
+    desk.runtime.page_left(&clock);
+    show(&desk, &clock, true);
+    assert_eq!(asked(&desk), [Request::Show(clock.clone(), true)]);
+    reserve(&desk, &clock, Some(&left()));
+    let strip = Strip::try_from(left()).unwrap();
+    assert_eq!(asked(&desk), [Request::Reserve(clock, Some(strip))]);
 }
