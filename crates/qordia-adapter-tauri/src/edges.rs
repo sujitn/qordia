@@ -7,30 +7,29 @@ use std::sync::Mutex;
 
 use qordia_core::{InstanceId, lock};
 use qordia_windows::Strip;
-use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
+#[cfg(not(windows))]
+use tauri::WebviewWindow;
+use tauri::{AppHandle, Manager, Runtime};
 
 #[cfg(windows)]
-pub(crate) use shell::hold;
+use shell::Held;
 #[cfg(windows)]
-use shell::{Held, keep};
+pub(crate) use shell::{apply, hold};
 
 /// The strips the windows are to keep, and the app bars of those that keep one.
 #[derive(Default)]
 pub(crate) struct Edges {
-    /// The strip each window is to keep, as last asked. The main thread applies it, so a request
-    /// made there, which runs at once, and those that were waiting for it end as asked last.
+    /// The strip each window is to keep, as last asked: what `apply` applies, whichever request
+    /// runs it (ADR 0010).
     wanted: Mutex<BTreeMap<InstanceId, Strip>>,
     /// The app bar of each window that keeps a strip. Only the main thread holds it.
+    #[cfg(windows)]
     bars: Mutex<BTreeMap<InstanceId, Held>>,
 }
 
+/// No window keeps a strip off Windows.
 #[cfg(not(windows))]
-type Held = ();
-
-#[cfg(not(windows))]
-const fn keep<R: Runtime>(_: &WebviewWindow<R>, _: &InstanceId, _: Strip) -> tauri::Result<()> {
-    Ok(())
-}
+pub(crate) const fn apply<R: Runtime>(_: &WebviewWindow<R>, _: &InstanceId) {}
 
 /// No window keeps a strip off Windows.
 #[cfg(not(windows))]
@@ -49,60 +48,73 @@ pub(crate) fn want<R: Runtime>(app: &AppHandle<R>, instance: &InstanceId, strip:
 /// Gives back the strip the window of `instance` keeps, as it has gone.
 pub(crate) fn release<R: Runtime>(app: &AppHandle<R>, instance: &InstanceId) {
     want(app, instance, None);
-    let bar = lock(&app.state::<Edges>().bars).remove(instance);
-    drop(bar);
+    // Given back as it drops, at the end, once the lock is free.
+    #[cfg(windows)]
+    let _held = lock(&app.state::<Edges>().bars).remove(instance);
 }
 
 /// Gives back every strip, as the desk ends.
 pub(crate) fn release_all<R: Runtime>(app: &AppHandle<R>) {
     let edges = app.state::<Edges>();
     lock(&edges.wanted).clear();
-    let bars = core::mem::take(&mut *lock(&edges.bars));
-    drop(bars);
+    #[cfg(windows)]
+    let _held = core::mem::take(&mut *lock(&edges.bars));
 }
 
-/// Has `window`, of `instance`, keep the strip it is to keep and go there, or give its strip
-/// back. It logs what fails, and then keeps none: the window shows or hides all the same.
-pub(crate) fn apply<R: Runtime>(window: &WebviewWindow<R>, instance: &InstanceId) {
-    let app = window.app_handle();
-    let edges = app.state::<Edges>();
-    let wanted = lock(&edges.wanted).get(instance).copied();
-    let Some(strip) = wanted else {
-        return release(app, instance);
-    };
-    if let Err(error) = keep(window, instance, strip) {
-        tracing::warn!(%instance, %error, "cannot keep an edge of the screen");
-        want(app, instance, None);
-    }
-}
-
-/// The app bars themselves.
 #[cfg(windows)]
 mod shell {
+    use std::time::{Duration, Instant};
+
     use qordia_core::{InstanceId, lock};
     use qordia_sys_windows::{AppBar, Rect};
     use qordia_types::reserved_edge_v1::Edge;
     use qordia_windows::{Area, Monitor, Strip, along};
     use tauri::{Manager, PhysicalPosition, PhysicalSize, Runtime, WebviewWindow};
 
-    use super::Edges;
+    use super::{Edges, release};
 
-    /// How many times a window that keeps a strip is put back there after it moves, for each
-    /// strip, so it cannot fight another program for ever.
+    /// How long after the shell grants a strip a window that moves is put back there: the system
+    /// moves it within this time, and later moves are someone else's.
+    const SETTLING: Duration = Duration::from_secs(2);
+
+    /// How many times a window is put back in its strip after each claim, so it cannot fight
+    /// another program.
     const CORRECTIONS: u8 = 3;
 
-    /// The app bar of a window, where the shell granted its strip, and how many times the window
-    /// has been put back there.
+    /// The app bar of a window, where and when the shell granted its strip, and how many times
+    /// the window has been put back there since.
     pub(super) struct Held {
         bar: AppBar,
         granted: Area,
+        claimed: Instant,
         corrections: u8,
+    }
+
+    /// Has `window`, of `instance`, keep the strip it is to keep and go there, or give its strip
+    /// back. It logs what fails, and then keeps none, unless a newer strip has been asked for
+    /// since: the window shows or hides all the same.
+    pub(crate) fn apply<R: Runtime>(window: &WebviewWindow<R>, instance: &InstanceId) {
+        let app = window.app_handle();
+        let edges = app.state::<Edges>();
+        let wanted = lock(&edges.wanted).get(instance).copied();
+        let Some(strip) = wanted else {
+            return release(app, instance);
+        };
+        if let Err(error) = keep(window, instance, strip) {
+            tracing::warn!(%instance, %error, "cannot keep an edge of the screen");
+            let mut wanted = lock(&edges.wanted);
+            if wanted.get(instance) == Some(&strip) {
+                wanted.remove(instance);
+            }
+            drop(wanted);
+            let _held = lock(&edges.bars).remove(instance);
+        }
     }
 
     /// Registers `window` as an app bar, or again if the shell has forgotten it, has it keep
     /// `strip` on the primary monitor, and puts the window where the shell grants. A bar the
     /// shell does not answer about is given back.
-    pub(super) fn keep<R: Runtime>(
+    fn keep<R: Runtime>(
         window: &WebviewWindow<R>,
         instance: &InstanceId,
         strip: Strip,
@@ -127,27 +139,32 @@ mod shell {
         let held = Held {
             bar,
             granted,
+            claimed: Instant::now(),
             corrections: 0,
         };
         lock(&edges.bars).insert(instance.clone(), held);
         put(window, granted)
     }
 
-    /// Puts `window`, of `instance`, back in its strip if it keeps one and has left it. The system
-    /// moves a window that lies in a strip it has just left out of the work area, after the shell
-    /// has granted the strip.
+    /// Puts `window`, of `instance`, back in its strip if it keeps one and has just left it: once
+    /// the shell grants a new strip, the system may move a window lying in it into the work area.
+    /// A window that moves later, or is minimised, stays where it is.
     pub(crate) fn hold<R: Runtime>(window: &WebviewWindow<R>, instance: &InstanceId) {
         let edges = window.state::<Edges>();
         let mut bars = lock(&edges.bars);
         let Some(held) = bars.get_mut(instance) else {
             return;
         };
+        let settled = held.claimed.elapsed() > SETTLING;
+        if settled || held.corrections >= CORRECTIONS || window.is_minimized().unwrap_or(true) {
+            return;
+        }
         let granted = held.granted;
         let position = window.outer_position().ok();
         let size = window.inner_size().ok();
         let there = position == Some(PhysicalPosition::new(granted.x, granted.y))
             && size == Some(PhysicalSize::new(granted.width, granted.height));
-        if there || held.corrections >= CORRECTIONS {
+        if there {
             return;
         }
         held.corrections = held.corrections.saturating_add(1);
@@ -158,7 +175,6 @@ mod shell {
         }
     }
 
-    /// Puts `window` at `area`.
     fn put<R: Runtime>(window: &WebviewWindow<R>, area: Area) -> tauri::Result<()> {
         window.set_position(PhysicalPosition::new(area.x, area.y))?;
         window.set_size(PhysicalSize::new(area.width, area.height))

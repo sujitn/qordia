@@ -72,8 +72,8 @@ fn window_event<R: Runtime>(app: &AppHandle<R>, label: &str, event: &WindowEvent
             reports.add(instance, News::CloseRequested);
         }
         WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
-            if let Some(window) = app.get_webview_window(label)
-                && kind == Kind::Module
+            if kind == Kind::Module
+                && let Some(window) = app.get_webview_window(label)
             {
                 edges::hold(&window, &instance);
             }

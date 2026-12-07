@@ -90,16 +90,13 @@ impl<R: Runtime> WindowHost for TauriWindowHost<R> {
         if !self.keeps_edges() {
             return Ok(());
         }
-        let window = window_of(&self.app, instance);
-        let window = window.ok_or_else(|| HostError::NoSuchWindow(instance.clone()))?;
-        edges::want(&self.app, instance, strip);
-        let instance = instance.clone();
-        // On the main thread, which owns the window, as the shell expects. Nothing there waits
-        // on another thread. It applies what was asked last, as a request made there overtakes
-        // those waiting for it.
-        let apply = move || edges::apply(&window, &instance);
-        let applied = self.app.run_on_main_thread(apply);
-        applied.map_err(|error| HostError::Failed(error.to_string()))
+        self.ask(instance, |window| {
+            edges::want(&self.app, instance, strip);
+            let (window, instance) = (window.clone(), instance.clone());
+            // On the main thread, which owns the window, as the shell expects.
+            let apply = move || edges::apply(&window, &instance);
+            self.app.run_on_main_thread(apply)
+        })
     }
 
     fn keeps_edges(&self) -> bool {

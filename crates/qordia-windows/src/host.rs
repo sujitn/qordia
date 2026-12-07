@@ -71,8 +71,9 @@ pub trait WindowHost: Send + Sync {
     fn reload(&self, instance: &InstanceId) -> Result<(), HostError>;
 
     /// Requests that the window of `instance` keep `strip` and go there, or on `None` give its
-    /// strip back, in the order asked, and returns without waiting for the window. A host that
-    /// keeps no strips changes nothing.
+    /// strip back. The window ends as asked last. It waits on no thread of the caller's, though
+    /// on the window's own thread it may do the work at once. A later [`Self::monitors`] sees the
+    /// work area the strip leaves. A host that keeps no strips changes nothing.
     ///
     /// # Errors
     ///

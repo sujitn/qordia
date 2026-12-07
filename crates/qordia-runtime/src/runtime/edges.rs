@@ -1,9 +1,10 @@
-//! Strips along an edge of the screen that module windows keep while they show (ADR 0010). One
-//! lock holds what each page asked for while the desk decides, from whether the window shows now,
-//! and asks the host to keep or give back a strip, which waits for nothing. So a window that hides
-//! as the desk locks, while its module asks for a strip, cannot be left keeping one. Showing and
-//! hiding wait for the window, so they happen outside it: a page that leaves takes it on the
-//! window's own thread.
+//! Strips along an edge of the screen that module windows keep while they show (ADR 0010).
+//!
+//! The `edges` lock holds what each page asked for while the desk decides, from whether the
+//! window shows now, and asks the host to keep or give back the strip. That call waits on no
+//! thread of ours, so a window that hides as the desk locks, while its module asks for a strip,
+//! cannot be left keeping one. Showing and hiding wait for the window's own thread, which takes
+//! the lock as a page leaves, so they happen before the lock is taken.
 
 use std::collections::BTreeMap;
 
@@ -26,16 +27,7 @@ impl Runtime {
         reserved: Option<ReservedEdge>,
     ) -> Result<bool, RuntimeError> {
         let strip = reserved.map(Strip::try_from).transpose()?;
-        let mut edges = lock(&self.edges);
-        let held = match strip {
-            Some(strip) => edges.insert(me.clone(), strip),
-            None => edges.remove(me),
-        };
-        let asked = (strip.is_some() || held.is_some()) && self.module_showing(me);
-        if asked {
-            self.keep_strip(me, strip);
-        }
-        drop(edges);
+        let asked = self.note_strip(me, strip);
         if asked {
             // So the module places its window in the work area the strip has changed.
             self.relook_monitors();
@@ -61,10 +53,22 @@ impl Runtime {
 
     /// Forgets the strip the page of `me` asked for, as the page has gone, and gives it back.
     pub(super) fn edge_left(&self, me: &InstanceId) {
+        self.note_strip(me, None);
+    }
+
+    /// Notes that the page of `me` wants `strip`, or none, and has its window keep or give back
+    /// its strip if it shows and that changes. Answers whether it asked the host.
+    fn note_strip(&self, me: &InstanceId, strip: Option<Strip>) -> bool {
         let mut edges = lock(&self.edges);
-        if edges.remove(me).is_some() && self.module_showing(me) {
-            self.keep_strip(me, None);
+        let held = match strip {
+            Some(strip) => edges.insert(me.clone(), strip),
+            None => edges.remove(me),
+        };
+        let asked = (strip.is_some() || held.is_some()) && self.module_showing(me);
+        if asked {
+            self.keep_strip(me, strip);
         }
+        asked
     }
 
     /// Forgets the strips of the module windows in `gone`, which the host gave back with them.

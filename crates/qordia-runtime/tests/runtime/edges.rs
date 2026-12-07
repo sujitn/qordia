@@ -12,6 +12,7 @@ use qordia_windows::{Area, Monitor, Strip};
 use serde_json::{Value, json};
 
 use crate::choosing::{signed_in_with, window};
+use crate::layouts::move_to;
 use crate::support::Desk;
 
 /// A desk where alice has signed in, with a dock that may keep a strip: the desk, and the dock's
@@ -118,6 +119,43 @@ fn a_module_sees_the_work_area_its_strip_gave_back_at_once() {
     // The module places its window after it gives its strip back, so it sees the change.
     reserve(&desk, &dock, None);
     assert_eq!(work_x(), json!(0));
+}
+
+#[test]
+fn a_window_a_new_strip_leaves_out_of_reach_comes_back_a_whole_tick_later() {
+    let (desk, dock) = signed_in();
+    show(&desk, &dock, true);
+    let blotter = desk.open("blotter");
+    move_to(&desk, &blotter, 100, 0);
+    desk.runtime.tick();
+    desk.runtime.tick();
+    desk.host.take();
+    let under = Monitor {
+        work: Area {
+            y: 56,
+            height: 1024,
+            ..monitor().area
+        },
+        ..monitor()
+    };
+    // The shell has granted the dock a strip along the top, over the blotter's title bar.
+    desk.host.plug(vec![under]);
+    let top = ReservedEdge {
+        edge: Edge::Top,
+        ..left()
+    };
+    reserve(&desk, &dock, Some(&top));
+    let moves = |desk: &Desk| {
+        let requests = desk.host.take().into_iter();
+        let moved =
+            requests.filter(|r| matches!(r, Request::Move(instance, _) if *instance == blotter));
+        moved.count()
+    };
+    desk.host.take();
+    desk.runtime.tick();
+    assert_eq!(moves(&desk), 0, "the window system may move it first");
+    desk.runtime.tick();
+    assert_eq!(moves(&desk), 1);
 }
 
 #[test]

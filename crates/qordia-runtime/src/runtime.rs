@@ -102,9 +102,9 @@ pub struct Runtime {
     modules: Registry,
     registry: Mutex<WindowRegistry>,
     module_windows: Mutex<ModuleWindows>,
-    /// The strip each module window keeps while it shows. Held across the calls to the host
-    /// that keep or give back a strip, which wait for nothing, never across any other port call,
-    /// and never while `module_windows` is.
+    /// The strip each module window keeps while it shows. Held across the calls to the host that
+    /// keep or give back a strip (see `runtime/edges.rs`), never across any other port call, and
+    /// never taken while `module_windows` is held.
     edges: Mutex<Edges>,
     agent: Mutex<Agent>,
     /// The intent choices waiting for the user. Held only to read or write them.

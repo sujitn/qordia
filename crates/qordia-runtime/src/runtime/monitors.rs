@@ -1,7 +1,5 @@
 //! Keeping windows on the monitors there are.
 
-use std::mem;
-
 use qordia_core::lock;
 use qordia_windows::{Monitor, Spot, Window, bring_back};
 
@@ -11,9 +9,13 @@ use super::Runtime;
 #[derive(Default)]
 pub(super) struct Monitors {
     seen: Vec<Monitor>,
-    /// Whether they had just changed.
-    changed: bool,
+    /// How many more ticks they must stay as seen before windows are brought back.
+    settling: u8,
 }
+
+/// The ticks a change seen as the desk ticks waits, as the window system may bring windows back
+/// itself. A change seen between ticks waits one more, so it gets a whole tick too.
+const SETTLING: u8 = 1;
 
 impl Runtime {
     /// The monitors at the last look, or now if there has been none, with the primary one first.
@@ -26,14 +28,13 @@ impl Runtime {
         }
     }
 
-    /// Looks at the monitors out of turn, as when a strip has changed a work area. A change seen
-    /// here waits for the next ticks as one seen there does.
+    /// Looks at the monitors out of turn, as when a strip has changed a work area.
     pub(super) fn relook_monitors(&self) {
         let now = self.ports.host.monitors();
         let mut monitors = lock(&self.monitors);
         if monitors.seen != now {
             monitors.seen = now;
-            monitors.changed = true;
+            monitors.settling = SETTLING + 1;
         }
     }
 
@@ -42,8 +43,14 @@ impl Runtime {
     pub(super) fn check_monitors(&self) {
         let now = self.ports.host.monitors();
         let mut monitors = lock(&self.monitors);
-        let changed = monitors.seen != now;
-        let look = mem::replace(&mut monitors.changed, changed) && !changed;
+        let look = if monitors.seen == now {
+            let settling = monitors.settling;
+            monitors.settling = settling.saturating_sub(1);
+            settling == 1
+        } else {
+            monitors.settling = SETTLING;
+            false
+        };
         monitors.seen.clone_from(&now);
         drop(monitors);
         if !look {

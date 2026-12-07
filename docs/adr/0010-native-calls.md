@@ -60,10 +60,11 @@ forgotten, so the only sign that it forgot is that it takes a second registratio
   leaves gives its strip back, and the next asks again if it wants one. A window that closes, as on
   sign-out and quit, gives its strip back with it. One lock holds what each page asked for while
   the runtime decides, from whether the window shows now, and asks the host to keep or give back
-  a strip, which waits for nothing, so a window that hides as the desk locks cannot be left keeping
-  a strip. A window goes to its strip once it shows. Once a page has asked
-  to keep or give back a strip, the runtime looks at the monitors again, so the module places its
-  window in the work area as it is now.
+  a strip, which waits on no thread of ours, so a window that hides as the desk locks cannot be
+  left keeping a strip. A window goes to its strip once it shows. Once a page has asked to keep or
+  give back a strip, the runtime looks at the monitors again, so the module places its window in
+  the work area as it is now. Windows the change leaves out of reach still wait a whole tick before
+  the desk brings them back, as the window system moves maximised ones itself.
 - The Tauri adapter notes the strip each window is to keep as it is asked, and applies the latest
   on the main thread, which owns the windows, as the shell expects. A request made on the main
   thread, as when a page reloads, runs at once, ahead of those waiting for it, which then change
@@ -72,10 +73,13 @@ forgotten, so the only sign that it forgot is that it takes a second registratio
   where the shell put it, and puts the window where the shell grants. It does not use the work
   area, which already leaves out a strip the window holds. It registers a bar it holds again
   before each claim, which the shell refuses unless it has forgotten the bar.
-- Once the shell grants a new strip, the system moves a window lying in it into the work area,
-  after the claim has returned. So while a window keeps a strip, the adapter puts it back there
-  as it moves or resizes, at most three times for each claim, so it cannot fight another program
-  for ever. In the probe the dock went back once for each claim and stayed.
+- Once the shell grants a new strip, the system may move a window lying in it into the work area,
+  after the claim has returned: by exactly the strip's depth, along a left and a top strip, in the
+  probe, which fits Windows keeping ordinary windows in work-area coordinates. So the adapter puts
+  a window back in its strip as it moves or resizes in the two seconds after each claim, at most
+  three times, unless it is minimised. In the probe the dock went back once for each claim and
+  stayed. A later move, as after the display changes, is left alone until the module claims its
+  strip again. A tool window (`WS_EX_TOOLWINDOW`) may not be moved at all; that is untested.
 - If the runtime dies without giving the edge back, the shell gives it back: in a test, the work
   area was whole again within a second of the process being killed.
 - With no notifications, the module claims its edge again whenever it arranges itself. The dock
@@ -88,6 +92,12 @@ forgotten, so the only sign that it forgot is that it takes a second registratio
 - When Explorer restarts it forgets every app bar, and we do not hear it. The dock's strip is free
   again until the dock arranges itself, as when the user shows it from its command or the desk
   locks and unlocks.
+- Without the shell's notifications, a strip stays where it was claimed when the display changes,
+  until the module claims it again.
+- On one display setup in the probe, Windows left maximised windows where they were as the work
+  area changed. The desk then took a maximised app whose title bar a new top strip covered for out
+  of reach, and moving it back un-maximised it. Open: the registry does not know which windows are
+  maximised, so bringing windows back cannot leave them be.
 - The dock's position, size and auto-hide are E5 settings. A floating or auto-hiding dock will not
   reserve its edge.
 - A full-screen program opened over a reserved edge still has the dock on top of it, as now.
