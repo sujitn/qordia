@@ -244,7 +244,7 @@ fn loaded_icon(root: &Path) -> Option<String> {
     let location = Url::from_file_path(root.join("qordia.json")).unwrap();
     let manifest = qordia_manifest::parse(desk.to_string().as_bytes(), &location).unwrap();
     let version = Version::new(0, 1, 0);
-    let (registry, left_out) = now(load_modules(&manifest, &version, &no_fetch(), None));
+    let (registry, left_out) = now(load_modules(&manifest, &version, &no_fetch(), None, false));
     assert!(left_out.is_empty(), "{left_out:?}");
     registry.icon("acme.audit.dock").map(ToString::to_string)
 }

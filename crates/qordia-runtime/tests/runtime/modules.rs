@@ -2,8 +2,10 @@
 //! module's own permissions, and FDC3 as the module itself.
 
 use core::time::Duration;
+use std::path::Path;
 
-use qordia_core::InstanceId;
+use qordia_core::{InstanceId, Limit};
+use qordia_modules::Registry;
 use qordia_permissions::Command;
 use qordia_runtime::{Caller, Fetched, load_manifest, load_modules};
 use qordia_types::ErrorCode;
@@ -283,28 +285,51 @@ fn a_module_window_shows_when_asked_hides_while_locked_and_closes_after_sign_out
     assert!(desk.serve().contains(&Request::Close(audit)));
 }
 
+/// Writes the module `id`, for runtimes `engine`, into the folder `at` in `root`.
+fn write_module(root: &Path, at: &str, id: &str, engine: &str) {
+    let folder = root.join(at);
+    std::fs::create_dir_all(&folder).unwrap();
+    let module = json!({"id": id, "version": "1.0.0", "engine": engine, "title": id,
+        "main": "index.js"});
+    std::fs::write(folder.join("qordia-module.json"), module.to_string()).unwrap();
+}
+
+/// What a desk in `root/desk` that lists `modules` loads with `fetch`, on a runtime at 0.4.1
+/// whose own modules are in `root/runtime`, started with `--dev` when `dev` is set: its
+/// modules, and why the others were left out.
+fn load_desk(
+    root: &Path,
+    modules: &Value,
+    fetch: &CannedFetch,
+    dev: bool,
+) -> (Registry, Vec<String>) {
+    let desk = json!({"platform": {"id": "d", "name": "D"}, "apps": [], "modules": modules});
+    let location = Url::from_file_path(root.join("desk/qordia.json")).unwrap();
+    let manifest = qordia_manifest::parse(desk.to_string().as_bytes(), &location).unwrap();
+    let own = root.join("runtime");
+    let version = Version::new(0, 4, 1);
+    now(load_modules(&manifest, &version, fetch, Some(&own), dev))
+}
+
+fn ids(registry: &Registry) -> Vec<String> {
+    let loaded = registry.modules().iter();
+    loaded.map(|l| l.module.id.to_string()).collect()
+}
+
 #[test]
 fn modules_load_from_a_folder_a_package_the_runtime_and_a_url_and_the_rest_are_left_out() {
     let root = tempfile::tempdir().unwrap();
-    let write = |at: &str, id: &str, engine: &str| {
-        let folder = root.path().join(at);
-        std::fs::create_dir_all(&folder).unwrap();
-        let module = json!({"id": id, "version": "1.0.0", "engine": engine, "title": id,
-            "main": "index.js"});
-        std::fs::write(folder.join("qordia-module.json"), module.to_string()).unwrap();
-    };
+    let write = |at: &str, id: &str, engine: &str| write_module(root.path(), at, id, engine);
     write("desk/modules/audit", "acme.audit", "^0.4.0");
     write("node_modules/@acme/dock", "acme.dock", "*");
     // A package installed beside the desk comes before the runtime's own.
     write("runtime/@acme/dock", "acme.old-dock", "*");
     write("runtime/@acme/clock", "acme.clock", "*");
     write("desk/modules/next", "acme.next", "^0.5.0");
-    let desk = json!({"platform": {"id": "d", "name": "D"}, "apps": [], "modules": [
+    let modules = json!([
         {"source": "./modules/audit"}, {"source": "@acme/dock"}, {"source": "@acme/clock"},
         {"source": "@acme/missing"},
-        {"source": "https://modules.acme.example/tools/", "permissions": []}, {"source": "./modules/next"}]});
-    let location = Url::from_file_path(root.path().join("desk/qordia.json")).unwrap();
-    let manifest = qordia_manifest::parse(desk.to_string().as_bytes(), &location).unwrap();
+        {"source": "https://modules.acme.example/tools/", "permissions": []}, {"source": "./modules/next"}]);
     let tools = json!({"id": "acme.tools", "version": "1.0.0", "engine": "*", "title": "Tools",
         "main": "index.js"});
     let served = CannedFetch(Ok(Fetched {
@@ -312,19 +337,53 @@ fn modules_load_from_a_folder_a_package_the_runtime_and_a_url_and_the_rest_are_l
         body: tools.to_string().into_bytes(),
     }));
 
-    let own = root.path().join("runtime");
-    let (registry, left_out) = now(load_modules(
-        &manifest,
-        &Version::new(0, 4, 1),
-        &served,
-        Some(&own),
-    ));
-    let ids = registry.modules().iter().map(|l| l.module.id.to_string());
+    let (registry, left_out) = load_desk(root.path(), &modules, &served, false);
     assert_eq!(
-        ids.collect::<Vec<_>>(),
+        ids(&registry),
         ["acme.audit", "acme.dock", "acme.clock", "acme.tools"]
     );
     assert_eq!(left_out.len(), 2, "{left_out:?}");
     assert!(left_out[0].contains("`@acme/missing` is not in a node_modules folder"));
     assert!(left_out[1].contains("acme.next"), "{left_out:?}");
+}
+
+#[test]
+fn a_desk_started_with_dev_gets_the_runtimes_inspector_after_its_modules_unless_it_has_one() {
+    let root = tempfile::tempdir().unwrap();
+    let write = |at: &str, id: &str| write_module(root.path(), at, id, "*");
+    // The runtime's own, which asks for more than it may have.
+    let inspector = json!({"id": "qordia.inspector", "version": "1.0.0", "engine": "*",
+        "title": "Inspector", "main": "index.js", "permissions": ["desk.inspect", "apps.launch"]});
+    let folder = root.path().join("runtime/@qordia/inspector");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("qordia-module.json"), inspector.to_string()).unwrap();
+    // One installed beside the desk, which only a desk that lists the package gets.
+    write("node_modules/@qordia/inspector", "acme.other");
+    write("desk/modules/audit", "acme.audit");
+    write("desk/modules/twin", "qordia-inspector");
+    let load = |modules: Value, dev: bool| load_desk(root.path(), &modules, &no_fetch(), dev);
+
+    let audit = json!([{ "source": "./modules/audit" }]);
+    assert_eq!(ids(&load(audit.clone(), false).0), ["acme.audit"]);
+    let (registry, left_out) = load(audit, true);
+    assert_eq!(ids(&registry), ["acme.audit", "qordia.inspector"]);
+    assert!(left_out.is_empty(), "{left_out:?}");
+    let granted = registry.modules()[1]
+        .granted
+        .iter()
+        .map(ToString::to_string);
+    assert_eq!(granted.collect::<Vec<_>>(), ["desk.inspect"]);
+    // One the desk lists, or whose id clashes with the inspector's, comes in its place.
+    let (registry, left_out) = load(json!([{ "source": "./modules/twin" }]), true);
+    assert_eq!(ids(&registry), ["qordia-inspector"]);
+    assert!(left_out.is_empty(), "{left_out:?}");
+    let listed = json!([{ "source": "@qordia/inspector" }]);
+    assert_eq!(ids(&load(listed, true).0), ["acme.other"]);
+
+    let full: Vec<Value> = (0..Limit::Modules.max())
+        .map(|i| json!({ "source": format!("./modules/m{i}") }))
+        .collect();
+    let (registry, left_out) = load(json!(full), true);
+    assert_eq!(ids(&registry), [] as [&str; 0]);
+    assert_eq!(left_out.len(), Limit::Modules.max(), "only those it lists");
 }

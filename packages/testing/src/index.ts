@@ -75,7 +75,10 @@ export interface DeskOptions {
    * session, and `createDesk` resolves once each has activated.
    */
   modules?: TestModule[];
-  /** Starts the desk as `--dev` does, so that a module granted `desk.inspect` may inspect it. */
+  /**
+   * Starts the desk as `--dev` does, so that a module granted `desk.inspect` may inspect it. It
+   * runs only the modules given: unlike `--dev`, it adds no inspector.
+   */
   dev?: boolean;
 }
 

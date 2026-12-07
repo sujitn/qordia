@@ -100,8 +100,13 @@ runtime ships each one as a resource beside its executable, in `modules/@qordia/
 building the runtime needs no Node, and a desk needs no `node_modules`.
 
 Without a `modules` list, a desk gets the intent resolver, notification center, dock and launcher.
-With one, it gets exactly what it lists, so `[]` gives none. A module that fails to load is skipped
-and logged, and the user sees one notification; the desk still starts.
+With one, it gets exactly what it lists, so `[]` gives none. The one exception is a desk started
+with `--dev`, for a developer: it also gets the runtime's own inspector after the modules it lists,
+with only `desk.inspect`, so a developer's desk has it with no edit to the manifest. A desk that
+lists `@qordia/inspector`, or a module whose id clashes with it, has that one instead, and one that
+lists as many modules as it may has none, which is only logged. With `[]`, its command is the only
+one in the tray menu, so it is the home. A module that fails to load is skipped and logged, and the
+user sees one notification; the desk still starts.
 
 The kernel keeps what must work with no modules: the sign-in page, the tray with Quit, the system
 notification when no module receives notifications, and `UserCancelledResolution` when no module

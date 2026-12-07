@@ -115,12 +115,26 @@ pub struct ModuleEntry {
     pub hotkeys: BTreeMap<String, Hotkey>,
 }
 
+impl ModuleEntry {
+    /// The npm package `name`, listed with nothing more.
+    #[must_use]
+    pub fn package(name: &str) -> Self {
+        Self {
+            source: ModuleSource::Package(name.to_owned()),
+            permissions: None,
+            settings: serde_json::Map::new(),
+            hotkeys: BTreeMap::new(),
+        }
+    }
+}
+
 /// Where a module comes from. Each holds a `qordia-module.json`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ModuleSource {
     /// An npm package, by name, such as `@qordia/dock`.
     Package(String),
-    /// A folder inside the manifest's folder, as a `file:` URL ending in `/`.
+    /// A local folder, as a `file:` URL ending in `/`: one inside the manifest's folder, or the
+    /// runtime's own inspector's.
     Folder(Url),
     /// A folder on the network, ending in `/`: https, or http on a loopback host.
     Remote(Url),

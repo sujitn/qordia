@@ -86,7 +86,7 @@ fn start(args: &[String]) -> Result<(), String> {
     // manifests, then their icons.
     let (icon, (modules, left_out)) = tauri::async_runtime::block_on(futures_util::future::join(
         desk_icon(&manifest, &fetch),
-        load_modules(&manifest, &version, &fetch, own.as_deref()),
+        load_modules(&manifest, &version, &fetch, own.as_deref(), dev),
     ));
     for reason in &left_out {
         tracing::warn!(%reason, "a module is left out");

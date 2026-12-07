@@ -34,7 +34,7 @@ pub use model::{
     App, AppSource, Auth, Listing, Manifest, ModuleEntry, ModuleSource, Platform, RemoteState,
     State, Workspace, WorkspaceId, WorkspaceKind,
 };
-pub use modules::FIRST_PARTY;
+pub use modules::{FIRST_PARTY, INSPECTOR};
 pub use qordia_types::manifest_v1::{LocalMode, Permission};
 
 /// Parses and checks a manifest that was loaded from `location`, a `file:` URL or a network

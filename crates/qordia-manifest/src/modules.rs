@@ -25,6 +25,10 @@ pub const FIRST_PARTY: [&str; 4] = [
     "@qordia/dock",
 ];
 
+/// The package of Qordia's inspector, which a desk started with `--dev` gets after the modules
+/// it lists.
+pub const INSPECTOR: &str = "@qordia/inspector";
+
 /// The modules listed, in order, or Qordia's own when the manifest has no `modules` list.
 pub(crate) fn modules(
     records: Option<&record::Modules>,
@@ -32,7 +36,7 @@ pub(crate) fn modules(
     issues: &mut Issues,
 ) -> Vec<ModuleEntry> {
     let Some(records) = records else {
-        return FIRST_PARTY.map(first_party).into();
+        return FIRST_PARTY.map(ModuleEntry::package).into();
     };
     if !within("modules", records.len(), Limit::Modules, SPLIT, issues) {
         return Vec::new();
@@ -52,15 +56,6 @@ pub(crate) fn modules(
     }
     debug_assert!(modules.len() <= Limit::Modules.max());
     modules
-}
-
-fn first_party(package: &str) -> ModuleEntry {
-    ModuleEntry {
-        source: ModuleSource::Package(package.to_owned()),
-        permissions: None,
-        settings: serde_json::Map::new(),
-        hotkeys: BTreeMap::new(),
-    }
 }
 
 fn module(

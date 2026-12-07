@@ -65,6 +65,13 @@ impl ModuleId {
             .and_then(|n| n.strip_prefix('.'));
         Limit::IdLength.check(id.len()).is_ok() && name.is_some_and(is_dotted)
     }
+
+    /// Whether a desk may not load both this module and `other`: they share a key, or one id
+    /// starts the other, and contribution ids start with their module's.
+    #[must_use]
+    pub fn clashes(&self, other: &Self) -> bool {
+        other.key() == self.key() || other.owns(self.as_str()) || self.owns(other.as_str())
+    }
 }
 
 impl fmt::Display for ModuleId {

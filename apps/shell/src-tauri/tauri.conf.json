@@ -24,7 +24,9 @@
       "../../../modules/notification-center/dist/index.js": "modules/@qordia/notification-center/dist/index.js",
       "../../../modules/notification-center/bell.svg": "modules/@qordia/notification-center/bell.svg",
       "../../../modules/dock/qordia-module.json": "modules/@qordia/dock/qordia-module.json",
-      "../../../modules/dock/dist/index.js": "modules/@qordia/dock/dist/index.js"
+      "../../../modules/dock/dist/index.js": "modules/@qordia/dock/dist/index.js",
+      "../../../modules/inspector/qordia-module.json": "modules/@qordia/inspector/qordia-module.json",
+      "../../../modules/inspector/dist/index.js": "modules/@qordia/inspector/dist/index.js"
     },
     "icon": [
       "icons/32x32.png",

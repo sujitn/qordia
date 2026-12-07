@@ -1,13 +1,16 @@
 //! Loading the manifest and the modules it lists: a local file is read here; a URL goes through
 //! the `Fetch` port.
 
+use std::collections::BTreeSet;
 use std::future::Future;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use qordia_core::{AppId, Limit};
-use qordia_manifest::{Manifest, ManifestError, ModuleEntry, ModuleSource, NetworkRefusal};
+use qordia_manifest::{
+    INSPECTOR, Manifest, ManifestError, ModuleEntry, ModuleSource, NetworkRefusal, Permission,
+};
 use qordia_modules::{Listed, Module, Registry};
 use semver::Version;
 use url::Url;
@@ -138,29 +141,34 @@ async fn load_parsed<T>(
     })
 }
 
-/// Loads the modules `manifest` lists, for a runtime at `version`: each one's
-/// `qordia-module.json`, from its package, folder or URL, then the desk's registry of them. A
-/// package installed beside the manifest comes first; otherwise one of the runtime's own, in the
-/// folder of its name in `own`, such as `<own>/@qordia/dock`. A module that cannot be loaded, or
-/// that the registry refuses, is left out, and the reasons are returned. A contribution the
-/// registry refuses is only logged.
+/// Loads the modules `manifest` lists, for a runtime at `version`, and with `dev`, for a desk
+/// started with `--dev`, Qordia's inspector after them: each one's `qordia-module.json`, from
+/// its package, folder or URL, then the desk's registry of them. A package installed beside the
+/// manifest comes first; otherwise one of the runtime's own, in the folder of its name in `own`,
+/// such as `<own>/@qordia/dock`. A module that cannot be loaded, or that the registry refuses, is
+/// left out, and the reasons are returned. A contribution the registry refuses is only logged.
 pub async fn load_modules(
     manifest: &Manifest,
     version: &Version,
     fetch: &impl Fetch,
     own: Option<&Path>,
+    dev: bool,
 ) -> (Registry, Vec<String>) {
-    let entries = manifest.modules();
+    let inspector = if dev { inspector(manifest, own) } else { None };
+    let entries: Vec<&ModuleEntry> = manifest.modules().iter().chain(&inspector).collect();
     // All at once, then all their icons at once, so a slow server holds the desk up for two
     // fetch timeouts at most.
     let loads = entries
         .iter()
         .map(|entry| load_module(manifest, entry, fetch, own));
     let loaded = futures_util::future::join_all(loads).await;
-    let mut listed = Vec::new();
+    let mut listed: Vec<Listed> = Vec::new();
     let mut left_out = Vec::new();
-    for (entry, result) in entries.iter().zip(loaded) {
+    for (entry, result) in entries.into_iter().zip(loaded) {
+        let added = inspector.as_ref() == Some(entry);
         match result {
+            // The desk lists one already, from a folder of its own say.
+            Ok(module) if added && listed.iter().any(|l| l.module.id.clashes(&module.id)) => {}
             Ok(module) => listed.push(Listed {
                 entry: entry.clone(),
                 module,
@@ -179,6 +187,28 @@ pub async fn load_modules(
         }
     }
     (registry, left_out)
+}
+
+/// The inspector a desk started with `--dev` gets after the modules `manifest` lists: the
+/// runtime's own, in `own`, with only `desk.inspect`. `None` when the desk lists the package, or
+/// as many modules as it may.
+fn inspector(manifest: &Manifest, own: Option<&Path>) -> Option<ModuleEntry> {
+    let listed = manifest.modules();
+    let package = ModuleSource::Package(INSPECTOR.to_owned());
+    if listed.iter().any(|entry| entry.source == package) {
+        return None;
+    }
+    if listed.len() >= Limit::Modules.max() {
+        tracing::warn!("the desk lists as many modules as it may, so it has no inspector");
+        return None;
+    }
+    let folder = own.map(|own| own.join(INSPECTOR))?;
+    let folder = Url::from_directory_path(folder).ok()?;
+    Some(ModuleEntry {
+        source: ModuleSource::Folder(folder),
+        permissions: Some(BTreeSet::from([Permission::DeskInspect])),
+        ..ModuleEntry::package(INSPECTOR)
+    })
 }
 
 async fn load_module(

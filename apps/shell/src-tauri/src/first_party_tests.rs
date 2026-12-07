@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use qordia_manifest::FIRST_PARTY;
+use qordia_manifest::{FIRST_PARTY, INSPECTOR};
 use serde_json::Value;
 use tauri::test::MockRuntime;
 use url::Url;
@@ -17,7 +17,7 @@ fn each_first_party_module_ships_with_the_runtime_and_works_with_its_version() {
     let config: Value = serde_json::from_str(&config).unwrap();
     let resources = &config["bundle"]["resources"];
     let modules = shell.join("../../../modules").canonicalize().unwrap();
-    for package in FIRST_PARTY {
+    for package in FIRST_PARTY.into_iter().chain([INSPECTOR]) {
         let name = package.strip_prefix("@qordia/").unwrap();
         let folder = Url::from_directory_path(modules.join(name)).unwrap();
         let manifest = folder.join("qordia-module.json").unwrap();

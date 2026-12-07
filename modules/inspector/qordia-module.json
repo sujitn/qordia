@@ -1,0 +1,14 @@
+{
+  "$schema": "https://qordia.dev/schemas/module-manifest.v1.json",
+  "id": "qordia.inspector",
+  "version": "0.0.0",
+  "engine": "~0.0.0",
+  "title": "Inspector",
+  "description": "Shows a developer what the desk is doing: its windows, modules, FDC3 channels, contexts and listeners, and what happened lately. Works on a desk started with --dev.",
+  "main": "dist/index.js",
+  "permissions": ["desk.inspect"],
+  "window": { "width": 760, "height": 640 },
+  "contributes": {
+    "commands": [{ "id": "qordia.inspector.show", "title": "Show the inspector", "tray": true }]
+  }
+}

@@ -62,14 +62,10 @@ fn refusal(
             "use a version of the module made for this runtime",
         ));
     }
-    // Contribution ids start with the module's id, so neither id may start the other.
-    let key = id.key();
-    let clashes =
-        |other: &ModuleId| other.key() == key || other.owns(id.as_str()) || id.owns(other.as_str());
     if let Some(other) = accepted
         .iter()
         .map(|m| &m.module.id)
-        .find(|other| clashes(other))
+        .find(|other| id.clashes(other))
     {
         let problem = format!(
             "its id clashes with module `{other}`'s: they share a key, or one starts the other"

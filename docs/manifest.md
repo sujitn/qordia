@@ -16,7 +16,8 @@ The runtime looks in this order:
 
 A URL must be https, or http on `localhost`, `127.0.0.1` or `[::1]` for local development.
 
-`--dev` starts the desk for a developer: a module granted `desk.inspect` may then inspect it (see
+`--dev` starts the desk for a developer: it gets Qordia's inspector after the modules it lists, and
+a module granted `desk.inspect` may inspect it (see
 [Inspecting the desk](modules.md#inspecting-the-desk)). Only an argument of its own turns it on:
 no `qordia://` link can, and starting a desk that already runs does not change it.
 
@@ -98,14 +99,16 @@ Qordia adds three fields:
 Modules add to the desk: its dock, launcher, notification center and intent resolver are modules,
 and so is anything a company adds. Without a `modules` list, the desk gets Qordia's own, which come
 with the runtime: its launcher, intent resolver, notification center and dock. With one, it gets
-exactly the modules listed, so `"modules": []` gives none. A desk lists at most 16.
+exactly the modules listed, so `"modules": []` gives none, except that a desk started with `--dev`
+also gets Qordia's inspector. A desk lists at most 16.
 
-The first command a module puts in the tray menu (`"tray": true`) is the desk's home: the menu
-leads with it, and a click on the tray icon or starting the desk again runs it. Qordia's own
-modules make the launcher the home. While nobody is signed in, both show the sign-in page instead.
-If the home does not run, as before the launcher's page has loaded, a system notification says
-why. A desk whose modules put no command in the tray has no home, so while someone is signed in
-those do nothing. On Linux the tray icon takes no clicks, so only the menu and a second start do.
+The first command a module puts in the tray menu (`"tray": true`) is the desk's home: the menu leads
+with it, and a click on the tray icon or starting the desk again runs it. Qordia's own modules make
+the launcher the home. While nobody is signed in, both show the sign-in page instead. If the home
+does not run, as before the launcher's page has loaded, a system notification says why. A desk whose
+modules put no command in the tray has no home, so while someone is signed in those do nothing;
+started with `--dev`, the inspector is its home. On Linux the tray icon takes no clicks, so only the
+menu and a second start do.
 
 ```json
 "modules": [

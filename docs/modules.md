@@ -282,10 +282,11 @@ such as `--q-accent`.
 ## Qordia's own modules
 
 The runtime comes with Qordia's own modules, so a desk lists `@qordia/launcher`,
-`@qordia/intent-resolver`, `@qordia/notification-center` or `@qordia/dock` with nothing
-installed. A package of the same name
+`@qordia/intent-resolver`, `@qordia/notification-center`, `@qordia/dock` or `@qordia/inspector`
+with nothing installed. A package of the same name
 in a `node_modules` folder above the desk's manifest comes first. A desk that lists the modules it
-wants and leaves one out runs without it; none of them needs another.
+wants and leaves one out runs without it; none of them needs another. Only the inspector comes
+unlisted, on a desk started with `--dev`.
 
 `@qordia/dock` is a bar along an edge of the primary monitor, over other windows. It has a tile
 for each of the desk's apps, which opens a window of it, then each open app window, which it
@@ -309,6 +310,14 @@ they typed. Enter opens or runs the first, the arrow keys move between them, and
 to another window, hides it. Its command `qordia.launcher.show`, first in the tray menu and on
 Ctrl+Space, shows it.
 It needs `apps.launch` and `workspaces.manage`.
+
+`@qordia/inspector` shows a developer [the desk as it is](#inspecting-the-desk): its windows,
+modules, channels with their contexts, listeners and activity, read again each second while its
+window shows. Each context's JSON shows once it is opened. A desk started with `--dev` gets the
+runtime's own after the modules it lists, with only `desk.inspect`, unless it lists the package or a
+module whose id clashes with `qordia.inspector`, so a desk with no other tray command has it as its
+home. Any other desk that lists it shows only why it cannot read the desk. Its command
+`qordia.inspector.show` is in the tray menu. It needs `desk.inspect`.
 
 ## Testing
 
