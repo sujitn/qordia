@@ -65,8 +65,12 @@ impl HttpStateService {
     /// [`StoreError::Unavailable`] when the TLS stack cannot be set up.
     pub fn new(url: Url, tasks: Handle) -> Result<Self, StoreError> {
         check_network(&url).map_err(|refusal| StoreError::Denied(refusal.to_string()))?;
-        // A redirect could take the access token elsewhere.
-        let client = client(Policy::none(), TIMEOUT, Connections::Kept)
+        // A redirect could take the access token elsewhere. A sync sends its requests back to
+        // back, up to a request a document, and syncs come at least two seconds apart, so they
+        // share a connection only within a sync. One kept longer may be closing at the service,
+        // which fails the request. A failed write is not simply sent again, as it may have
+        // landed: it is conditional, so the repeat would come back stale.
+        let client = client(Policy::none(), TIMEOUT, Connections::Briefly)
             .map_err(|error| StoreError::unavailable(&error))?;
         Ok(Self {
             client,

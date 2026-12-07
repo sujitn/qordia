@@ -23,6 +23,9 @@ It listens on port 8787 of this computer. Desks on other computers need HTTPS, s
 in front of it. A segment of a path can be 342 characters long, so a proxy on IIS or HTTP.sys needs
 `UrlSegmentMaxLength` raised from its default of 260.
 
+A desk uses a connection again only within a second of its last request, so a proxy or load
+balancer in front must keep an idle connection open for longer than that.
+
 Without Docker, `cargo run -p qordia-state-server` takes these settings from the environment:
 
 | Setting | What it is |
