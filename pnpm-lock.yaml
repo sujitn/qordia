@@ -156,7 +156,17 @@ importers:
         specifier: workspace:*
         version: link:../../packages/ui-kit
 
-  modules/launcher: {}
+  modules/launcher:
+    devDependencies:
+      '@qordia/module':
+        specifier: workspace:*
+        version: link:../../packages/module
+      '@qordia/testing':
+        specifier: workspace:*
+        version: link:../../packages/testing
+      '@qordia/ui-kit':
+        specifier: workspace:*
+        version: link:../../packages/ui-kit
 
   modules/notification-center:
     devDependencies:

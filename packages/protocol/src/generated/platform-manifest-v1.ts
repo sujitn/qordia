@@ -425,7 +425,7 @@ export interface Module {
     [k: string]: unknown;
   };
   /**
-   * Keys for the module's commands, by command id, in place of those it declares, such as `{ "qordia.launcher.open": "Ctrl+Alt+Space" }`.
+   * Keys for the module's commands, by command id, in place of those it declares, such as `{ "qordia.launcher.show": "Ctrl+Alt+Space" }`.
    */
   hotkeys?: {
     [k: string]: string;

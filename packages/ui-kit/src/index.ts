@@ -5,7 +5,7 @@
  * @packageDocumentation
  */
 export { button, closeButton } from './button';
-export { onScaleChange, serially } from './page';
+export { failures, onScaleChange, serially } from './page';
 export { type PickItem, pickList } from './pick-list';
 export { adoptKit } from './styles';
 export { type ToastAction, type ToastContent, toast } from './toast';

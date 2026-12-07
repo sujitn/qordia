@@ -223,7 +223,7 @@ fn setup(
     let runtime = Arc::new(Runtime::new(manifest, modules, ports));
     grant(app, &runtime.access(), &runtime.module_access())?;
     app.manage(Arc::clone(&runtime));
-    tray(app, runtime.manifest(), icon)?;
+    tray(app, runtime.manifest(), &runtime.tray_commands(), icon)?;
     #[cfg(any(windows, target_os = "linux"))]
     register_link_scheme(app);
     runtime.left_out(left_out);

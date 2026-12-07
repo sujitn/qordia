@@ -5,7 +5,9 @@
  * @packageDocumentation
  */
 import { type Choice, type ChoiceRequest, type ThisWindow, defineModule } from '@qordia/module';
-import { adoptKit, button, pickList } from '@qordia/ui-kit';
+import { adoptKit, button, failures, pickList } from '@qordia/ui-kit';
+
+const failed = failures('the intent resolver');
 
 /** Where `choice` would go, told apart from the others. */
 function place(choice: Choice): string {
@@ -104,9 +106,7 @@ export default defineModule({
       }
       if (!shown) {
         shown = true;
-        await centre(window).catch((error: unknown) => {
-          console.error('Qordia: the intent resolver could not centre itself', error);
-        });
+        await centre(window).catch(failed('centre itself'));
       }
       return ask(request, cancelled, window);
     };
@@ -115,9 +115,7 @@ export default defineModule({
       if (waiting === 0) {
         shown = false;
         document.body.replaceChildren();
-        await window.hide().catch((error: unknown) => {
-          console.error('Qordia: the intent resolver could not hide', error);
-        });
+        await window.hide().catch(failed('hide'));
       }
     };
     await intents.onChoose((request, cancelled) => {

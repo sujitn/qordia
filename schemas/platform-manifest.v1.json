@@ -532,7 +532,7 @@
           "additionalProperties": true
         },
         "hotkeys": {
-          "description": "Keys for the module's commands, by command id, in place of those it declares, such as `{ \"qordia.launcher.open\": \"Ctrl+Alt+Space\" }`.",
+          "description": "Keys for the module's commands, by command id, in place of those it declares, such as `{ \"qordia.launcher.show\": \"Ctrl+Alt+Space\" }`.",
           "type": "object",
           "additionalProperties": {
             "type": "string"

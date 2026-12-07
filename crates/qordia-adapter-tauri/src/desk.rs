@@ -2,18 +2,23 @@
 //! start-up failure reports, and staying in the tray when the last window closes.
 
 use tauri::image::Image;
-use tauri::menu::{Menu, MenuItem};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, RunEvent, Runtime};
 
 use qordia_manifest::Manifest;
 use qordia_runtime::Runtime as Desk;
+use qordia_types::CommandInfo;
 
 use crate::desk;
-use crate::launcher::show_launcher;
+
+/// How the tray menu's item of a module's command starts its id; the command's id follows.
+const COMMAND: &str = "command:";
+const SIGN_OUT: &str = "sign-out";
+const QUIT: &str = "quit";
 
 /// Adds the tray icon of the desk `manifest` describes: its name, its `icon` (or the runtime's
-/// own), and the Show launcher and Quit items, with Sign out between them if users sign in.
+/// own), and a menu of the modules' `commands`, then Sign out if users sign in, then Quit.
 ///
 /// # Errors
 ///
@@ -21,23 +26,30 @@ use crate::launcher::show_launcher;
 pub fn tray<R: Runtime, M: Manager<R>>(
     manager: &M,
     manifest: &Manifest,
+    commands: &[CommandInfo],
     icon: Option<Image<'static>>,
 ) -> tauri::Result<()> {
-    let show = MenuItem::with_id(manager, "show", "Show launcher", true, None::<&str>)?;
-    let quit = MenuItem::with_id(manager, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(manager, &[&show, &quit])?;
-    if manifest.auth().is_some() {
-        let sign_out = MenuItem::with_id(manager, "sign-out", "Sign out", true, None::<&str>)?;
-        menu.insert(&sign_out, 1)?;
+    let menu = Menu::new(manager)?;
+    for item in items(commands, manifest.auth().is_some()) {
+        match item {
+            Some((id, title)) => {
+                menu.append(&MenuItem::with_id(manager, id, title, true, None::<&str>)?)?;
+            }
+            None => menu.append(&PredefinedMenuItem::separator(manager)?)?,
+        }
     }
     let mut tray = TrayIconBuilder::with_id("desk")
         .tooltip(&manifest.platform().name)
         .menu(&menu)
         .on_menu_event(|app, event| match event.id().as_ref() {
-            "show" => show_launcher(app),
-            "sign-out" => with_desk(app, Desk::sign_out),
-            "quit" => with_desk(app, Desk::quit),
-            _ => {}
+            SIGN_OUT => with_desk(app, Desk::sign_out),
+            QUIT => with_desk(app, Desk::quit),
+            id => {
+                if let Some(command) = command_of(id) {
+                    let command = command.to_owned();
+                    with_desk(app, move |desk| desk.run_for_user(&command));
+                }
+            }
         });
     let icon = icon.or_else(|| manager.app_handle().default_window_icon().cloned());
     if let Some(icon) = icon {
@@ -47,8 +59,31 @@ pub fn tray<R: Runtime, M: Manager<R>>(
     Ok(())
 }
 
+/// The tray menu's items, in order: each module command's id and title, a line (`None`) after
+/// them, then Sign out if users sign in, then Quit. A `&` in a title shows as itself, rather than
+/// marking the key that picks the item.
+fn items(commands: &[CommandInfo], signs_in: bool) -> Vec<Option<(String, String)>> {
+    let mut items: Vec<_> = commands
+        .iter()
+        .map(|c| Some((format!("{COMMAND}{}", c.id), c.title.replace('&', "&&"))))
+        .collect();
+    if !items.is_empty() {
+        items.push(None);
+    }
+    if signs_in {
+        items.push(Some((SIGN_OUT.to_owned(), "Sign out".to_owned())));
+    }
+    items.push(Some((QUIT.to_owned(), "Quit".to_owned())));
+    items
+}
+
+/// The command whose tray menu item is `id`, if it is a command's.
+fn command_of(id: &str) -> Option<&str> {
+    id.strip_prefix(COMMAND)
+}
+
 /// Has the runtime do `this`, off the event loop, which it may be waiting for.
-fn with_desk<R: Runtime>(app: &AppHandle<R>, this: fn(&Desk)) {
+fn with_desk<R: Runtime>(app: &AppHandle<R>, this: impl FnOnce(&Desk) + Send + 'static) {
     if let Some(desk) = desk(app) {
         tauri::async_runtime::spawn_blocking(move || this(&desk));
     }
@@ -99,5 +134,34 @@ pub fn keep_running_in_tray<R: Runtime>(_app: &AppHandle<R>, event: RunEvent) {
     } = event
     {
         api.prevent_exit();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_tray_lists_the_commands_then_sign_out_and_quit() {
+        let tools = CommandInfo {
+            id: "acme.tools.show".to_owned(),
+            title: "R&D tools".to_owned(),
+            hotkey: None,
+            module: "acme.tools".to_owned(),
+        };
+        let item = |id: &str, title: &str| Some((id.to_owned(), title.to_owned()));
+        let listed = [
+            item("command:acme.tools.show", "R&&D tools"),
+            None,
+            item("sign-out", "Sign out"),
+            item("quit", "Quit"),
+        ];
+        assert_eq!(items(&[tools], true), listed);
+        assert_eq!(items(&[], false), [item("quit", "Quit")]);
+        assert_eq!(
+            command_of("command:acme.tools.show"),
+            Some("acme.tools.show")
+        );
+        assert_eq!(command_of(QUIT), None);
     }
 }

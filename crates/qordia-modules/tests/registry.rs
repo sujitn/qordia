@@ -216,13 +216,13 @@ fn the_desk_sets_keys_and_earlier_commands_keep_theirs() {
 fn dock_items_go_by_order_then_desk_order_and_need_a_command() {
     let item = |name: &str, command: &str, order: i64| json!({"id": name, "title": name, "command": command, "order": order});
     let launcher = json!({"contributes": {
-        "commands": [{"id": "qordia.launcher.open", "title": "Open"}],
-        "dockItems": [item("qordia.launcher.dock", "qordia.launcher.open", 0)]
+        "commands": [{"id": "qordia.launcher.show", "title": "Open"}],
+        "dockItems": [item("qordia.launcher.dock", "qordia.launcher.show", 0)]
     }});
     let audit = json!({"contributes": {"dockItems": [
-        item("acme.audit.late", "qordia.launcher.open", 9),
-        item("acme.audit.early", "qordia.launcher.open", -1),
-        item("acme.audit.tie", "qordia.launcher.open", 0),
+        item("acme.audit.late", "qordia.launcher.show", 9),
+        item("acme.audit.early", "qordia.launcher.show", -1),
+        item("acme.audit.tie", "qordia.launcher.show", 0),
         item("acme.audit.lost", "acme.audit.nothing", 0)
     ]}});
     let (registry, problems) = build(vec![

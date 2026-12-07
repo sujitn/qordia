@@ -15,7 +15,7 @@ import {
   type ShownNotification,
   defineModule,
 } from '@qordia/module';
-import { adoptKit, onScaleChange, serially } from '@qordia/ui-kit';
+import { adoptKit, failures, onScaleChange, serially } from '@qordia/ui-kit';
 
 import manifest from '../qordia-module.json';
 import { type History, type Press, card, createHistory } from './history';
@@ -62,12 +62,7 @@ function corner(monitors: Monitor[], content: HTMLElement): Required<Placement> 
   return { position, size: { width, height } };
 }
 
-/** Logs that the center could not do `doing`, and why. */
-function failed(doing: string): (error: unknown) => void {
-  return (error) => {
-    console.error(`Qordia: the notification center could not ${doing}`, error);
-  };
-}
+const failed = failures('the notification center');
 
 /** The center: its toasts, or its history panel, and its settings. */
 class Center {

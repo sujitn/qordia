@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest';
 
-import { adoptKit, pickList, serially, toast } from './index';
+import { adoptKit, failures, pickList, serially, toast } from './index';
 
 describe('pickList', () => {
   const items = [{ title: 'Chart' }, { title: 'Chart', detail: 'Window 2' }, { title: 'Ladder' }];
@@ -70,6 +70,16 @@ describe('toast', () => {
     const card = toast({ from: 'Blotter', title: 'Rejected', actions: [] }, vi.fn());
     expect(card.querySelector('p')).toBeNull();
     expect(card.querySelector('.q-actions')).toBeNull();
+  });
+});
+
+describe('failures', () => {
+  it('logs what who could not do, and why', () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const error = new Error('gone');
+    failures('the dock')('hide')(error);
+    expect(logged).toHaveBeenCalledWith('Qordia: the dock could not hide', error);
+    logged.mockRestore();
   });
 });
 

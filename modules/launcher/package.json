@@ -1,11 +1,27 @@
 {
   "name": "@qordia/launcher",
   "version": "0.0.0",
-  "private": true,
-  "description": "First-party launcher module: a command palette for apps, workspaces and commands. Stub until M6.",
+  "description": "Qordia's launcher: finds the desk's apps, workspaces and commands as the user types.",
   "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sujitn/qordia.git",
+    "directory": "modules/launcher"
+  },
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "files": [
+    "qordia-module.json",
+    "dist"
+  ],
   "scripts": {
     "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@qordia/module": "workspace:*",
+    "@qordia/testing": "workspace:*",
+    "@qordia/ui-kit": "workspace:*"
   }
 }

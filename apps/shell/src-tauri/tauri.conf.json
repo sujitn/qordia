@@ -16,6 +16,8 @@
     "active": true,
     "targets": "all",
     "resources": {
+      "../../../modules/launcher/qordia-module.json": "modules/@qordia/launcher/qordia-module.json",
+      "../../../modules/launcher/dist/index.js": "modules/@qordia/launcher/dist/index.js",
       "../../../modules/intent-resolver/qordia-module.json": "modules/@qordia/intent-resolver/qordia-module.json",
       "../../../modules/intent-resolver/dist/index.js": "modules/@qordia/intent-resolver/dist/index.js",
       "../../../modules/notification-center/qordia-module.json": "modules/@qordia/notification-center/qordia-module.json",

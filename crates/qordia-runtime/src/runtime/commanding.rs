@@ -50,6 +50,24 @@ impl Runtime {
         Ok(Answer::Passed)
     }
 
+    /// The user runs the command `id` from the desk itself, such as from its tray menu. While
+    /// nobody may use the desk, the sign-in page shows instead.
+    pub fn run_for_user(&self, id: &str) {
+        if self.user().is_err() {
+            return self.ports.host.show_launcher(true);
+        }
+        if let Err(error) = self.run_command(id) {
+            tracing::warn!(%error, command = id, "the user's command did not run");
+        }
+    }
+
+    /// The commands the desk's tray menu lists, in the desk's order.
+    #[must_use]
+    pub fn tray_commands(&self) -> Vec<CommandInfo> {
+        let commands = self.modules.commands().iter();
+        commands.filter(|c| c.item.tray).map(info).collect()
+    }
+
     /// Runs the command `id`: tells the page of its module that handles it. Nothing runs while
     /// nobody may use the desk.
     fn run_command(&self, id: &str) -> Result<(), RuntimeError> {
@@ -78,14 +96,7 @@ impl Runtime {
 
     /// Every module's commands, in the desk's order.
     fn commands(&self) -> Vec<CommandInfo> {
-        let commands = self.modules.commands().iter();
-        let info = commands.map(|Contributed { module, item }| CommandInfo {
-            id: item.id.clone(),
-            title: item.title.clone(),
-            hotkey: item.hotkey.as_ref().map(ToString::to_string),
-            module: module.to_string(),
-        });
-        info.collect()
+        self.modules.commands().iter().map(info).collect()
     }
 
     /// The dock items, in the order a dock shows them, each with the icon the desk read, if any.
@@ -118,5 +129,16 @@ impl Runtime {
 
     fn handling(&self) -> MutexGuard<'_, Handling> {
         lock(&self.handling)
+    }
+}
+
+/// What pages are told of `command`.
+fn info(command: &Contributed<qordia_modules::Command>) -> CommandInfo {
+    let Contributed { module, item } = command;
+    CommandInfo {
+        id: item.id.clone(),
+        title: item.title.clone(),
+        hotkey: item.hotkey.as_ref().map(ToString::to_string),
+        module: module.to_string(),
     }
 }

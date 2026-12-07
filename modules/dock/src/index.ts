@@ -15,7 +15,7 @@ import {
   type WindowInfo,
   defineModule,
 } from '@qordia/module';
-import { adoptKit, onScaleChange, serially } from '@qordia/ui-kit';
+import { adoptKit, failures, onScaleChange, serially } from '@qordia/ui-kit';
 
 import manifest from '../qordia-module.json';
 import { CSS, type WindowActions, focusKey, group, redraw, tile, windowEntry } from './parts';
@@ -25,12 +25,7 @@ const THICKNESS = manifest.window.width;
 /** The events after which the dock lists the open windows again. */
 const CHANGES = ['app.launched', 'app.closed', 'window.channelChanged'] as const;
 
-/** Logs that the dock could not do `doing`, and why. */
-function failed(doing: string): (error: unknown) => void {
-  return (error) => {
-    console.error(`Qordia: the dock could not ${doing}`, error);
-  };
-}
+const failed = failures('the dock');
 
 /** Where the dock lies all along `edge` of the primary monitor's work area. */
 function bounds(monitors: Monitor[], edge: SettingValue): Required<Placement> | undefined {

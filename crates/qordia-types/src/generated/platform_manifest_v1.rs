@@ -354,7 +354,7 @@ pub struct LocalState {
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Module {
-    ///Keys for the module's commands, by command id, in place of those it declares, such as `{ "qordia.launcher.open": "Ctrl+Alt+Space" }`.
+    ///Keys for the module's commands, by command id, in place of those it declares, such as `{ "qordia.launcher.show": "Ctrl+Alt+Space" }`.
     #[serde(
         default,
         skip_serializing_if = "::std::collections::BTreeMap::is_empty"

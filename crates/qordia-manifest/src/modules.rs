@@ -17,7 +17,9 @@ use crate::model::{ModuleEntry, ModuleSource};
 const PACKAGE_NAME_BYTES: usize = 214;
 
 /// The packages of Qordia's own modules, which a desk without a `modules` list gets, in order.
-pub const FIRST_PARTY: [&str; 3] = [
+/// The launcher is first, so its command leads the tray menu.
+pub const FIRST_PARTY: [&str; 4] = [
+    "@qordia/launcher",
     "@qordia/intent-resolver",
     "@qordia/notification-center",
     "@qordia/dock",

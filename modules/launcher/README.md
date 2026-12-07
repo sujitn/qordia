@@ -1,3 +1,5 @@
 # @qordia/launcher
 
-First-party launcher module: a command palette for apps, workspaces and commands. Stub until M6.
+Qordia's launcher, a module: a search box that finds the desk's apps, its saved workspaces and the
+commands of its other modules as the user types, and opens or runs the one they pick. The tray
+menu shows it. A desk without a `modules` list gets it. See [docs/modules.md](../../docs/modules.md).

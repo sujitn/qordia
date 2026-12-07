@@ -180,7 +180,7 @@ fn dock_items(
         if !(is_dotted(&record.command) && record.command.contains('.')) {
             let problem = format!("`{}` is not the id of a command", record.command);
             let fix =
-                "use the id of a command a module contributes, such as `qordia.launcher.open`";
+                "use the id of a command a module contributes, such as `qordia.launcher.show`";
             issues.push(Issue::new(at("command"), problem, fix));
         }
         let icon = record.icon.as_deref();

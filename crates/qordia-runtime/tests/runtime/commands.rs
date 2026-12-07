@@ -12,7 +12,9 @@ use semver::Version;
 use serde_json::{Value, json};
 use url::Url;
 
-use crate::choosing::{heard_by, signed_in_with, started, window};
+use qordia_windows::fakes::Request;
+
+use crate::choosing::{heard, heard_by, signed_in_with, started, window};
 use crate::support::{Answered, Desk, no_fetch, now};
 
 /// A module with a command that the user may run from a dock.
@@ -22,6 +24,13 @@ fn audit() -> Value {
             "commands": [{"id": "acme.audit.show", "title": "Show audit log", "hotkey": "ctrl+shift+a"}],
             "dockItems": [{"id": "acme.audit.dock", "title": "Audit", "icon": "icon.svg",
                 "command": "acme.audit.show"}]}})
+}
+
+/// A module whose command the tray menu lists.
+fn tools() -> Value {
+    json!({"id": "acme.tools", "version": "1.0.0", "engine": "*", "title": "Tools",
+        "main": "index.js", "contributes": {
+            "commands": [{"id": "acme.tools.show", "title": "Show tools", "tray": true}]}})
 }
 
 /// A module that runs other modules' commands.
@@ -93,6 +102,37 @@ fn a_run_command_reaches_the_page_that_handles_it() {
         run(&desk, &dock, "acme.audit.show").error().0,
         ErrorCode::Unavailable
     );
+}
+
+#[test]
+fn the_tray_lists_its_commands_and_runs_them_for_the_user() {
+    let (desk, opened) = started(&[audit(), tools()]);
+    let tools = window(&opened, "acme.tools");
+    let listed = desk.runtime.tray_commands();
+    let ids: Vec<&str> = listed.iter().map(|c| c.id.as_str()).collect();
+    assert_eq!(ids, ["acme.tools.show"]);
+    handle(&desk, &tools, "acme.tools.show", true).ok();
+    desk.runtime.run_for_user("acme.tools.show");
+    let told = json!({ "type": "command.run", "command": "acme.tools.show" });
+    assert_eq!(heard_by(&desk, &tools), [told]);
+    // One nobody handles, or none at all, is only logged.
+    desk.runtime.run_for_user("acme.audit.show");
+    desk.runtime.run_for_user("acme.tools.hide");
+    assert_eq!(heard(&desk), []);
+    assert_eq!(desk.host.take(), []);
+}
+
+#[test]
+fn a_command_the_user_runs_while_signed_out_shows_the_sign_in_page() {
+    let (desk, opened) = signed_in_with(&[tools()]);
+    let tools = window(&opened, "acme.tools");
+    handle(&desk, &tools, "acme.tools.show", true).ok();
+    desk.runtime.sign_out();
+    desk.host.take();
+    desk.events.take();
+    desk.runtime.run_for_user("acme.tools.show");
+    assert_eq!(desk.host.take(), [Request::ShowLauncher(true)]);
+    assert_eq!(heard(&desk), []);
 }
 
 #[test]

@@ -21,7 +21,7 @@ fn a_desk_without_a_module_list_gets_qordias_own_and_an_empty_one_none() {
 #[test]
 fn modules_keep_their_ceiling_settings_and_keys() {
     let top = r#", "modules": [
-        {"source": "@qordia/launcher", "hotkeys": {"qordia.launcher.open": "Ctrl+Alt+Space"}},
+        {"source": "@qordia/launcher", "hotkeys": {"qordia.launcher.show": "Ctrl+Alt+Space"}},
         {"source": "./modules/audit", "settings": {"level": "all"}},
         {"source": "https://modules.acme.example/news", "permissions": []},
         {"source": "http://localhost:5173/"}
@@ -33,7 +33,7 @@ fn modules_keep_their_ceiling_settings_and_keys() {
         ModuleSource::Package("@qordia/launcher".to_owned())
     );
     assert_eq!(
-        modules[0].hotkeys["qordia.launcher.open"].to_string(),
+        modules[0].hotkeys["qordia.launcher.show"].to_string(),
         "Ctrl+Alt+Space"
     );
     assert_eq!(modules[0].permissions, None);
@@ -53,7 +53,7 @@ fn module_lists_are_checked() {
         {"source": "@qordia/dock"},
         {"source": "@qordia/dock"},
         {"source": "Not A Package"},
-        {"source": "@qordia/launcher", "hotkeys": {"qordia.launcher.open": "Hyper+K"}}
+        {"source": "@qordia/launcher", "hotkeys": {"qordia.launcher.show": "Hyper+K"}}
     ]"#;
     let app = BLOTTER.replace(
         r#""type""#,
@@ -68,7 +68,7 @@ fn module_lists_are_checked() {
             "modules[0].permissions",
             "modules[2].source",
             "modules[3].source",
-            "modules[4].hotkeys[\"qordia.launcher.open\"]"
+            "modules[4].hotkeys[\"qordia.launcher.show\"]"
         ]
     );
     assert_eq!(found[0].problem, "`desk.inspect` is for modules only");

@@ -185,6 +185,8 @@ await commands.execute('acme.audit.show'); // From a dock, say.
 
 `execute` resolves once the command's module is told, and rejects with `unavailable` when it does
 not handle the command now, as before its page has loaded. Nothing runs while the desk is locked.
+A command with `"tray": true` is in the desk's tray menu, in the desk's order, above Sign out and
+Quit. Picked while nobody is signed in, it shows the sign-in page instead.
 `commands.list()` gives every module's commands, and `dock.items()` the dock items, lowest `order`
 first, for a dock to show. An item's `icon` is an SVG, PNG, WebP or ICO file of at most 64 KiB,
 which the desk reads as it loads the module and gives as a `data:` URL; an icon it cannot read is
@@ -233,14 +235,17 @@ it:
   the calls made while it ran, as when a page redraws after each event.
 - `onScaleChange(changed)` calls `changed` when the page's scale changes, as when its window moves
   to another monitor.
+- `failures(who)` answers how to log what `who` could not do: `failures('the dock')('hide')` is an
+  error handler that logs "Qordia: the dock could not hide" and the error.
 
 Its colours, font and corners follow the system unless the page sets the `--q-*` CSS variables,
 such as `--q-accent`.
 
 ## Qordia's own modules
 
-The runtime comes with Qordia's own modules, so a desk lists `@qordia/intent-resolver`,
-`@qordia/notification-center` or `@qordia/dock` with nothing installed. A package of the same name
+The runtime comes with Qordia's own modules, so a desk lists `@qordia/launcher`,
+`@qordia/intent-resolver`, `@qordia/notification-center` or `@qordia/dock` with nothing
+installed. A package of the same name
 in a `node_modules` folder above the desk's manifest comes first. A desk that lists the modules it
 wants and leaves one out runs without it; none of them needs another.
 
@@ -259,6 +264,12 @@ load. It has no taskbar button: its command `qordia.dock.show` puts it back afte
 or minimises it.
 Any module with the same permissions (`apps.launch`, `windows.manage` and `channels.manage`) can
 be the desk's dock in its place.
+
+`@qordia/launcher` is a search box near the top of the primary monitor. As the user types, it lists
+the desk's apps, the user's saved workspaces and the other modules' commands whose names hold what
+they typed. Enter opens or runs the first, the arrow keys move between them, and Escape, or going
+to another window, hides it. Its command `qordia.launcher.show`, first in the tray menu, shows it.
+It needs `apps.launch` and `workspaces.manage`.
 
 ## Testing
 
