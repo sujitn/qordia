@@ -14,6 +14,7 @@
   },
   "files": [
     "qordia-module.json",
+    "bell.svg",
     "dist"
   ],
   "scripts": {

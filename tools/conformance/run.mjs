@@ -78,13 +78,13 @@ try {
  */
 async function runAll(port) {
   const app = await page(port, CONFORMANCE_APP, 60_000);
-  await until(app, LOADED, 30_000);
+  await ready(app);
   const results = await runPack(app, '#testSuite', '#runButton', 'All', PACK_TIMEOUT);
   /** @param {string} test */
   const manual = async (test) => {
     // The conformance app runs a pack only once per load.
     await evaluate(app, 'window.__stale = true; location.reload()');
-    await until(app, LOADED, 30_000);
+    await ready(app);
     return runPack(app, '#manualTests', '#manualTestsRunButton', test, TEST_TIMEOUT);
   };
   for (const test of RESOLVER_TESTS) {
@@ -93,6 +93,17 @@ async function runAll(port) {
   }
   results.push(...(await pickChannels(port, manual(CHANNEL_TEST))));
   return results;
+}
+
+/**
+ * Waits until the conformance app has loaded and joined the desktop agent. Its manual tests add
+ * their test only once `getAgent()` resolves, which is once it has joined, inside an async
+ * `describe` that mocha does not wait for: run before then, a pack has no tests.
+ * @param {Page} app
+ */
+async function ready(app) {
+  await until(app, LOADED, 30_000);
+  await evaluate(app, 'fdc3.getInfo().then(() => true)');
 }
 
 /**

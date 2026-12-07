@@ -1,4 +1,4 @@
-import { button } from './button';
+import { button, closeButton } from './button';
 
 /** A button on a toast. */
 export interface ToastAction {
@@ -24,8 +24,7 @@ export function toast(content: ToastContent, onClose: () => void): HTMLElement {
   const from = document.createElement('span');
   from.className = 'q-toast-from';
   from.textContent = content.from;
-  const close = button('×', 'q-toast-close', onClose);
-  close.setAttribute('aria-label', 'Close');
+  const close = closeButton(onClose);
   const header = document.createElement('header');
   header.append(from, close);
   const title = document.createElement('h2');

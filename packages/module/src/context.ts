@@ -68,6 +68,12 @@ export interface ThisWindow {
   setBounds(bounds: Placement): Promise<void>;
   /** The monitors, the primary one first, in the pixels `setBounds` takes now. */
   monitors(): Promise<Monitor[]>;
+  /**
+   * Puts the window where `where` says, given the monitors. It moves there first, then asks
+   * `where` again: a move to a monitor of another scale changes the pixels the monitors are in.
+   * Call it on the window, as `window.place(…)`: it uses the window's `monitors` and `setBounds`.
+   */
+  place(where: (monitors: Monitor[]) => Required<Placement> | undefined): Promise<void>;
 }
 
 /** The context of the module `module`, whose page has `connection` and `fdc3`. */
@@ -92,6 +98,17 @@ export function createContext(
         }
       },
       monitors: () => connection.invoke('list_monitors'),
+      async place(where) {
+        const moving = where(await this.monitors());
+        if (moving === undefined) {
+          return;
+        }
+        await this.setBounds({ position: moving.position });
+        const there = where(await this.monitors());
+        if (there !== undefined) {
+          await this.setBounds(there);
+        }
+      },
     },
     windows,
     events,

@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "engine": "~0.0.0",
   "title": "Notification center",
-  "description": "Shows the desk's notifications, whose buttons raise intents.",
+  "description": "Shows the desk's notifications, whose buttons raise intents, and the session's in a history panel.",
   "main": "dist/index.js",
   "permissions": ["notifications.manage"],
   "window": {
@@ -15,5 +15,35 @@
     "alwaysOnTop": true,
     "taskbar": false,
     "focusable": false
+  },
+  "contributes": {
+    "commands": [
+      { "id": "qordia.notification-center.history", "title": "Show notifications", "tray": true }
+    ],
+    "dockItems": [
+      {
+        "id": "qordia.notification-center.dock",
+        "title": "Notifications",
+        "icon": "bell.svg",
+        "command": "qordia.notification-center.history"
+      }
+    ],
+    "settings": {
+      "durationSeconds": {
+        "type": "integer",
+        "default": 8,
+        "minimum": 1,
+        "maximum": 3600,
+        "title": "Toast duration",
+        "description": "How many seconds each new notification shows in the corner."
+      },
+      "toasts": {
+        "type": "string",
+        "default": "desk",
+        "enum": ["desk", "os"],
+        "title": "Toasts",
+        "description": "Where new notifications show: in the desk's corner, or as the operating system's. The history keeps them either way."
+      }
+    }
   }
 }

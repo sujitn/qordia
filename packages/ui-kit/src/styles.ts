@@ -45,7 +45,7 @@ body { margin: 0; }
   font: inherit;
   cursor: pointer;
 }
-.q-button:focus-visible, .q-toast-close:focus-visible {
+.q-button:focus-visible, .q-close:focus-visible {
   outline: 2px solid var(--q-accent, Highlight);
   outline-offset: 1px;
 }
@@ -57,7 +57,7 @@ body { margin: 0; }
 }
 .q-toast header { display: flex; align-items: baseline; gap: 8px; }
 .q-toast-from { flex: 1; font-size: 0.85em; opacity: 0.7; }
-.q-toast-close {
+.q-close {
   padding: 0 4px;
   border: 0;
   background: none;

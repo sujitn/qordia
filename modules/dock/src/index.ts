@@ -9,9 +9,9 @@ import type { AppMetadata, Channel } from '@finos/fdc3-standard';
 import {
   type DockItemInfo,
   type ModuleContext,
+  type Monitor,
   type Placement,
   type SettingValue,
-  type ThisWindow,
   type WindowInfo,
   defineModule,
 } from '@qordia/module';
@@ -32,34 +32,15 @@ function failed(doing: string): (error: unknown) => void {
   };
 }
 
-/** Where `window` lies all along `edge` of the primary monitor's work area, in its pixels now. */
-async function bounds(
-  window: ThisWindow,
-  edge: SettingValue,
-): Promise<Required<Placement> | undefined> {
-  const [primary] = await window.monitors();
+/** Where the dock lies all along `edge` of the primary monitor's work area. */
+function bounds(monitors: Monitor[], edge: SettingValue): Required<Placement> | undefined {
+  const [primary] = monitors;
   if (primary === undefined) {
     return undefined;
   }
   const { x, y, width, height } = primary.work;
   const size = edge === 'left' ? { width: THICKNESS, height } : { width, height: THICKNESS };
   return { position: { x, y: edge === 'bottom' ? y + height - THICKNESS : y }, size };
-}
-
-/**
- * Puts `window` all along `edge` of the primary monitor's work area: `left`, `top` or `bottom`.
- * It moves there first, which may change its scale, and so the pixels the monitors are in.
- */
-async function place(window: ThisWindow, edge: SettingValue): Promise<void> {
-  const moving = await bounds(window, edge);
-  if (moving === undefined) {
-    return;
-  }
-  await window.setBounds({ position: moving.position });
-  const there = await bounds(window, edge);
-  if (there !== undefined) {
-    await window.setBounds(there);
-  }
 }
 
 /**
@@ -169,7 +150,7 @@ export default defineModule({
     const arrange = serially(async () => {
       const edge = await settings.get('position');
       bar.classList.toggle('q-dock-side', edge === 'left');
-      await place(window, edge);
+      await window.place((monitors) => bounds(monitors, edge));
       await window.show();
     }, failed('take its place'));
     arrange();

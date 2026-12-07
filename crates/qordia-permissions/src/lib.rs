@@ -110,7 +110,9 @@ const fn grant(command: Command) -> Grant {
         | Command::DeleteWorkspace
         | Command::SetDefaultWorkspace => Grant::Listed(Permission::WorkspacesManage),
         Command::AnswerChoice | Command::ListenChoices => Grant::Listed(Permission::IntentsResolve),
-        Command::ListenNotifications => Grant::Listed(Permission::NotificationsManage),
+        Command::ListenNotifications | Command::ShowOnSystem => {
+            Grant::Listed(Permission::NotificationsManage)
+        }
         Command::GetSession | Command::SignIn | Command::CancelSignIn => Grant::BuiltIn,
         Command::CurrentWindow
         | Command::DeleteState

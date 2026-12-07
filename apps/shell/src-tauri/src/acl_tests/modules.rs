@@ -5,8 +5,8 @@ use serde_json::{Value, json};
 
 use super::{
     ANSWER, CHART, COMMANDS, DOCK, DOCK_ITEMS, GET_SETTING, JOIN, LIST, LISTEN, MODULE, MONITORS,
-    NEWS, POST, SET_SETTING, SHOW, TOKEN, WATCH, assert_denied, desk, dock_label, invoke, label,
-    module_page,
+    NEWS, ON_SYSTEM, POST, SET_SETTING, SHOW, TOKEN, WATCH, assert_denied, desk, dock_label,
+    invoke, label, module_page,
 };
 
 #[test]
@@ -67,6 +67,10 @@ fn a_module_calls_from_its_own_page_and_hears_what_permission_it_lacks() {
     let listened = invoke(&desk, &dock, module_page(), LISTEN, listening).unwrap_err();
     let needs = "module `acme.dock` needs the `notifications.manage` permission";
     assert!(listened.contains(needs), "{listened}");
+    let created = json!({ "created": { "id": "1", "app": { "appId": "news", "title": "News" },
+        "title": "Filled", "actions": [] } });
+    let shown = invoke(&desk, &dock, module_page(), ON_SYSTEM, created).unwrap_err();
+    assert!(shown.contains(needs), "{shown}");
     let joining = json!({ "instanceId": "x", "channelId": null });
     let joined = invoke(&desk, &dock, module_page(), JOIN, joining).unwrap_err();
     assert!(

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import type { Context, ContextMetadata } from '@finos/fdc3-standard';
-import { type ModuleManifest, defineModule } from '@qordia/module';
+import { type ModuleContext, type ModuleManifest, defineModule } from '@qordia/module';
 import { createDesk } from '@qordia/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -43,12 +43,33 @@ const charts: ModuleManifest = {
 const instrument = { type: 'fdc3.instrument', id: { ticker: 'AAPL' } };
 const metadata = { traceId: 'order-7', custom: { desk: 'rates' } };
 
-/** A desk with the center, where blotter is open. `handled` lists each intent an app handled. */
+/**
+ * A desk with the center, where blotter is open. `handled` lists each intent an app handled,
+ * `context` is the center's, `shows` what it showed its window with and `fits` how many times it
+ * placed it.
+ */
 async function centered() {
   const handled: { intent: string; context: Context; metadata?: ContextMetadata }[] = [];
+  const shows: ({ focus?: boolean } | undefined)[] = [];
+  const fits = { count: 0 };
+  let context: ModuleContext | undefined;
+  const watched = defineModule({
+    activate(ctx) {
+      context = ctx;
+      const show = (options?: { focus?: boolean }) => {
+        shows.push(options);
+        return ctx.window.show(options);
+      };
+      const setBounds: ModuleContext['window']['setBounds'] = (bounds) => {
+        fits.count += 1;
+        return ctx.window.setBounds(bounds);
+      };
+      return center.activate({ ...ctx, window: { ...ctx.window, show, setBounds } });
+    },
+  });
   const started = await createDesk(desk, {
     modules: [
-      { manifest: manifest as ModuleManifest, definition: center },
+      { manifest: manifest as ModuleManifest, definition: watched },
       { manifest: charts, definition: defineModule({ activate: () => Promise.resolve() }) },
     ],
     onLaunch: async (appId, { fdc3 }) => {
@@ -59,14 +80,15 @@ async function centered() {
     },
   });
   const { notifications } = await started.connect('blotter');
-  return { desk: started, notifications, handled };
+  if (!context) throw new Error('the center has not activated');
+  return { desk: started, notifications, handled, context, shows, fits };
 }
 
 /** The toasts shown, newest first, once there are `count`. */
 async function toasts(count: number): Promise<HTMLElement[]> {
   let shown: HTMLElement[] = [];
   await vi.waitFor(() => {
-    shown = [...document.querySelectorAll<HTMLElement>('.q-toast')];
+    shown = [...document.querySelectorAll<HTMLElement>('main > .q-toast')];
     expect(shown).toHaveLength(count);
   });
   return shown;
@@ -130,5 +152,129 @@ describe('the notification center', () => {
     ]);
     press(shown[0], '×');
     await toasts(2);
+  });
+});
+
+const panel = () => document.querySelector<HTMLElement>('.q-history');
+
+/** The titles of the history's entries, newest first. */
+function entries(): (string | null)[] {
+  return [...document.querySelectorAll('.q-history li h2')].map((title) => title.textContent);
+}
+
+/** Opens the history panel, as the center's dock item does, and waits for the keyboard. */
+async function openHistory(context: ModuleContext): Promise<void> {
+  await context.commands.execute('qordia.notification-center.history');
+  await vi.waitFor(() => {
+    expect(document.activeElement).toBe(panel());
+  });
+}
+
+describe("the notification center's history", () => {
+  it('keeps the notifications, which its command shows in place of the toasts, with the keyboard', async () => {
+    const { notifications, context, shows } = await centered();
+    await notifications.create({ title: 'Filled', context: instrument });
+    await notifications.create({ title: 'Rejected' });
+    await toasts(2);
+    expect(panel()?.hidden).toBe(true);
+
+    await openHistory(context);
+    expect(entries()).toEqual(['Rejected', 'Filled']);
+    expect(shows).toContainEqual({ focus: true });
+    await toasts(0);
+    await notifications.create({ title: 'Cancelled' });
+    await vi.waitFor(() => {
+      expect(entries()).toEqual(['Cancelled', 'Rejected', 'Filled']);
+    });
+    await toasts(0);
+    // Like a flyout, it closes once the user goes to another window.
+    globalThis.dispatchEvent(new Event('blur'));
+    expect(panel()?.hidden).toBe(true);
+  });
+
+  it('closes with Escape, and forgets one with its close button and all with Clear all', async () => {
+    const { notifications, context, fits } = await centered();
+    await notifications.create({ title: 'Filled' });
+    await notifications.create({ title: 'Rejected' });
+    await openHistory(context);
+    panel()?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(panel()?.hidden).toBe(true);
+
+    await openHistory(context);
+    const [rejected, filled] = document.querySelectorAll<HTMLElement>('.q-history li');
+    rejected?.querySelector('button')?.focus();
+    press(rejected, '×');
+    expect(entries()).toEqual(['Filled']);
+    expect(document.activeElement).toBe(filled?.querySelector('button'));
+    const before = fits.count;
+    press(panel()?.querySelector('header') as HTMLElement, 'Clear all');
+    expect(entries()).toEqual([]);
+    // The window fits what is left.
+    await vi.waitFor(() => {
+      expect(fits.count).toBeGreaterThan(before);
+    });
+    expect(panel()?.querySelector('p')?.hidden).toBe(false);
+    expect(document.activeElement).toBe(panel());
+  });
+
+  it("raises a button's intent with the metadata, forgets the notification and closes", async () => {
+    const { notifications, context, handled } = await centered();
+    await notifications.create({ title: 'Filled', context: instrument, metadata });
+    await openHistory(context);
+    press(document.querySelector<HTMLElement>('.q-history li') ?? undefined, 'Chart it');
+    expect(panel()?.hidden).toBe(true);
+    expect(entries()).toEqual([]);
+    await vi.waitFor(() => {
+      expect(handled).toHaveLength(1);
+    });
+    expect(handled[0]?.metadata).toMatchObject(metadata);
+  });
+});
+
+describe("the notification center's settings", () => {
+  it('shows each toast for durationSeconds, and after that only in the history', async () => {
+    const { notifications, context } = await centered();
+    await context.settings.set('durationSeconds', 1);
+    await notifications.create({ title: 'Filled' });
+    await toasts(1);
+    await vi.waitFor(
+      async () => {
+        await toasts(0);
+      },
+      { timeout: 3000 },
+    );
+    await openHistory(context);
+    expect(entries()).toEqual(['Filled']);
+  });
+
+  it('has the system show new notifications when toasts is os, and toasts those it cannot', async () => {
+    const { desk: started, notifications, context } = await centered();
+    await context.settings.set('toasts', 'os');
+    for (const n of [1, 2, 3, 4, 5, 6]) {
+      await notifications.create({ title: `n${String(n)}`, body: 'at 189.20' });
+    }
+    const shown = await toasts(1);
+    expect(shown[0]?.querySelector('h2')?.textContent).toBe('n6');
+    expect(started.systemNotifications).toHaveLength(5);
+    expect(started.systemNotifications[0]).toEqual({ title: 'Blotter: n1', body: 'at 189.20' });
+    await openHistory(context);
+    expect(entries()).toHaveLength(6);
+  });
+
+  it('toasts a notification the system refuses, as one too large once it has its buttons', async () => {
+    const { desk: started, notifications, context } = await centered();
+    await context.settings.set('toasts', 'os');
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    // Within 64 KiB as asked for, and past it with its id, sender and contributed button.
+    await notifications.create({ title: 'Big', body: 'x'.repeat(65_420), context: instrument });
+    const shown = await toasts(1);
+    expect(shown[0]?.querySelector('h2')?.textContent).toBe('Big');
+    expect(started.systemNotifications).toEqual([]);
+    const refused = 'Qordia: the notification center could not have the system show a notification';
+    expect(logged).toHaveBeenCalledWith(
+      refused,
+      expect.objectContaining({ code: 'limit_exceeded' }),
+    );
+    logged.mockRestore();
   });
 });

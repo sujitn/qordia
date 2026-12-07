@@ -178,6 +178,7 @@ const WATCH: &str = "plugin:qordia|watch_events";
 const MODULE: &str = "plugin:qordia|current_module";
 const NOTIFY: &str = "plugin:qordia|create_notification";
 const LISTEN: &str = "plugin:qordia|listen_notifications";
+const ON_SYSTEM: &str = "plugin:qordia|show_on_system";
 const COMMANDS: &str = "plugin:qordia|list_commands";
 const DOCK_ITEMS: &str = "plugin:qordia|list_dock_items";
 const RUN: &str = "plugin:qordia|run_command";
@@ -238,16 +239,6 @@ fn every_other_call_is_denied() {
     let cases = [
         ("an app without the permission", news.as_str(), NEWS, LIST),
         ("an app without the permission", &news, NEWS, LAUNCH),
-        ("an app, for a module's command", &news, NEWS, MONITORS),
-        ("an app, for a module's command", &news, NEWS, LISTEN),
-        ("an app, for a module's command", &news, NEWS, COMMANDS),
-        ("an app, for a module's command", &news, NEWS, SHOW),
-        ("an app, for a module's command", &news, NEWS, RUN),
-        ("an app, for a module's command", &news, NEWS, HANDLE),
-        ("an app, for a module's command", &news, NEWS, CHOICES),
-        ("an app, for a module's command", &news, NEWS, DOCK_ITEMS),
-        ("an app, for a module's command", &news, NEWS, GET_SETTING),
-        ("an app, for a module's command", &news, NEWS, SET_SETTING),
         ("an app without the permission", &news, NEWS, JOIN),
         ("Tauri's own commands", &chart, CHART, "plugin:window|close"),
         ("Tauri's own commands", &chart, CHART, "plugin:event|emit"),
@@ -288,6 +279,34 @@ fn every_other_call_is_denied() {
             LIST,
         ),
     ];
+    assert_denied(&desk, &cases);
+}
+
+#[test]
+fn an_app_is_denied_the_module_commands() {
+    let desk = desk();
+    let news = label(&desk, "news");
+    let commands = [
+        MONITORS,
+        LISTEN,
+        ON_SYSTEM,
+        COMMANDS,
+        SHOW,
+        RUN,
+        HANDLE,
+        CHOICES,
+        DOCK_ITEMS,
+        GET_SETTING,
+        SET_SETTING,
+    ];
+    let cases = commands.map(|command| {
+        (
+            "an app, for a module's command",
+            news.as_str(),
+            NEWS,
+            command,
+        )
+    });
     assert_denied(&desk, &cases);
 }
 

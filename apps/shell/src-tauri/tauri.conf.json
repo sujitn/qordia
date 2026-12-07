@@ -20,6 +20,7 @@
       "../../../modules/intent-resolver/dist/index.js": "modules/@qordia/intent-resolver/dist/index.js",
       "../../../modules/notification-center/qordia-module.json": "modules/@qordia/notification-center/qordia-module.json",
       "../../../modules/notification-center/dist/index.js": "modules/@qordia/notification-center/dist/index.js",
+      "../../../modules/notification-center/bell.svg": "modules/@qordia/notification-center/bell.svg",
       "../../../modules/dock/qordia-module.json": "modules/@qordia/dock/qordia-module.json",
       "../../../modules/dock/dist/index.js": "modules/@qordia/dock/dist/index.js"
     },

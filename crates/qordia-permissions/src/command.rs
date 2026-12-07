@@ -42,6 +42,8 @@ pub enum Command {
     CreateNotification,
     /// Start or stop hearing of the notifications to show, as the desk's notification center.
     ListenNotifications,
+    /// Show a notification the desk's notification center was given as the operating system's.
+    ShowOnSystem,
     /// Describe the calling module, or answer `null` to an app.
     CurrentModule,
     /// List the commands the desk's modules contribute.
@@ -94,7 +96,7 @@ pub enum Command {
 
 impl Command {
     /// Every command.
-    pub const ALL: [Self; 43] = [
+    pub const ALL: [Self; 44] = [
         Self::ListApps,
         Self::LaunchApp,
         Self::Fdc3Connect,
@@ -114,6 +116,7 @@ impl Command {
         Self::ListMonitors,
         Self::CreateNotification,
         Self::ListenNotifications,
+        Self::ShowOnSystem,
         Self::CurrentModule,
         Self::ListCommands,
         Self::ListenCommand,
@@ -163,6 +166,7 @@ impl Command {
             Self::ListMonitors => "list_monitors",
             Self::CreateNotification => "create_notification",
             Self::ListenNotifications => "listen_notifications",
+            Self::ShowOnSystem => "show_on_system",
             Self::CurrentModule => "current_module",
             Self::ListCommands => "list_commands",
             Self::ListenCommand => "listen_command",

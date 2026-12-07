@@ -123,6 +123,17 @@ impl Runtime {
         }
     }
 
+    /// `show_on_system`: the notification center has the operating system show `notification`,
+    /// under the sender it names. Answers whether it does.
+    ///
+    /// # Errors
+    ///
+    /// [`RuntimeError`] when it is larger than a notification may be.
+    pub(super) fn show_created(&self, notification: &Notification) -> Result<bool, RuntimeError> {
+        Limit::NotificationBytes.check(json_length(notification))?;
+        Ok(self.show_on_system(notification))
+    }
+
     /// The operating system shows the notifications that have waited [`LISTEN_WAIT`].
     pub(super) fn notifications_tick(&self) {
         let now = self.ports.clock.now();
@@ -197,12 +208,12 @@ impl Runtime {
     /// Shows `notification` as the operating system's, under its sender's name and without its
     /// buttons, which only a notification center has. While nobody is signed in, as when the
     /// desk is locked, it shows only who sent one. Past [`Limit::SystemNotifications`] in ten
-    /// seconds, it is only logged.
-    fn show_on_system(&self, notification: &Notification) {
+    /// seconds, it is only logged. Answers whether the system shows it.
+    fn show_on_system(&self, notification: &Notification) -> bool {
         if !self.notifying().system_room(self.ports.clock.now()) {
             let id = &notification.id;
             tracing::warn!(id, "too many notifications for the system to show this one");
-            return;
+            return false;
         }
         let sender = &notification.app.title;
         let (title, body) = if self.user().is_ok() {
@@ -215,6 +226,7 @@ impl Runtime {
         let title: String = title.chars().take(title_chars).collect();
         let body: String = body.chars().take(body_chars).collect();
         self.ports.notifier.notify(&title, &body);
+        true
     }
 
     /// Whether the notification center's module is up: its window opens or is open.

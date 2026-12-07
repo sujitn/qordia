@@ -222,3 +222,52 @@ fn the_modules_left_out_are_named_in_one_system_notification() {
     );
     assert_eq!(desk.notifier.take(), [both]);
 }
+
+/// The module window `from` has the system show `notification`.
+fn show_on_system(desk: &Desk, from: &InstanceId, notification: &Value) -> Answered {
+    let args = json!({ "created": notification });
+    desk.call_module(from, Command::ShowOnSystem, &args)
+}
+
+#[test]
+fn the_center_has_the_system_show_a_notification_it_was_given_five_in_ten_seconds() {
+    let (desk, center, blotter) = listening();
+    create(
+        &desk,
+        &blotter,
+        &json!({ "title": "Filled", "body": "100 AAPL" }),
+    )
+    .ok();
+    let [filled] = <[Value; 1]>::try_from(given(&desk, &center)).unwrap();
+    assert_eq!(show_on_system(&desk, &center, &filled).ok(), true);
+    let shown = ("Blotter: Filled".to_owned(), "100 AAPL".to_owned());
+    assert_eq!(desk.notifier.take(), [shown]);
+    for _ in 1..=4 {
+        assert_eq!(show_on_system(&desk, &center, &filled).ok(), true);
+    }
+    assert_eq!(show_on_system(&desk, &center, &filled).ok(), false);
+    assert_eq!(on_system(&desk).len(), 4);
+}
+
+#[test]
+fn only_the_center_shows_a_notification_on_the_system_and_no_larger_than_64_kib() {
+    let (desk, opened) = started(&[center("acme.center"), center("acme.other")]);
+    let (center, blotter) = (window(&opened, "acme.center"), window(&opened, "blotter"));
+    let notification = json!({ "id": "1", "app": { "appId": "blotter", "title": "Blotter" },
+        "title": "Filled", "actions": [] });
+    let (_, message) = show_on_system(&desk, &window(&opened, "acme.other"), &notification).error();
+    assert!(
+        message.starts_with("only module `acme.center`"),
+        "{message}"
+    );
+    let args = json!({ "created": notification });
+    let (_, message) = desk.call(&blotter, Command::ShowOnSystem, &args).error();
+    assert_eq!(message, "`show_on_system` is for modules, not apps");
+    let mut long = notification.clone();
+    long["body"] = json!("x".repeat(64 * 1024));
+    let (code, _) = show_on_system(&desk, &center, &long).error();
+    assert_eq!(code, ErrorCode::LimitExceeded);
+    let (code, _) = show_on_system(&desk, &center, &json!({ "title": "Filled" })).error();
+    assert_eq!(code, ErrorCode::InvalidInput);
+    assert_eq!(on_system(&desk), Vec::<String>::new());
+}

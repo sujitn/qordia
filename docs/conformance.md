@@ -24,6 +24,11 @@ The manual tests are those a person must answer:
   channel. The harness changes it a few times a second in the window of the desk's dock module, by
   pressing the swatches of the app's window, as a user would.
 
+The conformance app runs one pack per load, so the harness reloads it before each manual test and
+waits until it has joined the desktop agent. Each manual test adds its test only once
+`getAgent()` resolves, inside an async `describe` that mocha does not wait for, so a pack run
+sooner has no tests.
+
 ## Running it
 
 ```sh

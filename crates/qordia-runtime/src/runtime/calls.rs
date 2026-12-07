@@ -5,6 +5,7 @@ use qordia_core::{AppId, InstanceId};
 use qordia_manifest::App;
 use qordia_permissions::{Command, Principal, check_command, check_window, listed_permission};
 use qordia_types::fdc3::AppIntent;
+use qordia_types::notification_created_v1::Notification;
 use qordia_types::windows_v1 as wire;
 use qordia_types::{ModuleInfo, NotificationRequest};
 use qordia_windows::{Kind, Position, Size, Spot, WindowError};
@@ -55,6 +56,12 @@ struct Args {
 #[derive(Deserialize)]
 struct Kept {
     state: Value,
+}
+
+/// The argument of `show_on_system`: the notification to show, in the shape the center is given.
+#[derive(Deserialize)]
+struct Created {
+    created: Notification,
 }
 
 /// Reads what a call has in `args`.
@@ -190,9 +197,10 @@ impl Runtime {
                 Command::Fdc3ChooseIntent | Command::ListenChoices | Command::AnswerChoice,
                 Some((me, who)),
             ) => self.run_choices(me, who, command, args),
-            (Command::CreateNotification | Command::ListenNotifications, Some((me, who))) => {
-                self.run_notifications(me, who, command, args)
-            }
+            (
+                Command::CreateNotification | Command::ListenNotifications | Command::ShowOnSystem,
+                Some((me, who)),
+            ) => self.run_notifications(me, who, command, args, all),
             (
                 Command::ListCommands
                 | Command::ListenCommand
@@ -244,11 +252,16 @@ impl Runtime {
         who: Principal<'_>,
         command: Command,
         args: Args,
+        all: &Value,
     ) -> Result<Next, RuntimeError> {
         match (command, who) {
             (Command::CreateNotification, _) => {
                 let id = self.notify(who, need(args.notification, "notification")?)?;
                 return Ok(Next::Answer(Answer::Notification(id)));
+            }
+            (Command::ShowOnSystem, Principal::Module(_)) => {
+                let shown = self.show_created(&read::<Created>(all)?.created)?;
+                return Ok(Next::Answer(Answer::Shown(shown)));
             }
             (Command::ListenNotifications, Principal::Module(_)) => {
                 self.listen_notifications(me, need(args.listening, "listening")?);

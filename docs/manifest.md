@@ -115,7 +115,7 @@ the modules listed, so `"modules": []` gives none. A desk lists at most 16.
 
 Four permissions are for modules only, and a manifest that gives one to an app is rejected:
 - `intents.resolve`: answer the user's intent choices. Only the first module granted it does.
-- `notifications.manage`: receive the desk's notifications. Only the first module granted it does.
+- `notifications.manage`: receive the desk's notifications, and have the operating system show them. Only the first module granted it does.
 - `broadcasts.intercept`: see each context apps broadcast before it is delivered, and stop it.
 - `desk.inspect`: see the desk's windows, channels, contexts, listeners and modules, on a desk
   started with `--dev` only.

@@ -70,13 +70,17 @@ window, which is how `window.setBounds({ position, size })` reads a position, so
 window has moved to a monitor that scales differently. `setBounds` moves the window's top left
 corner, resizes its content, or both, rounding to whole pixels. A module's window without a frame
 has no shadow, so its content starts at its corner, and may be as small as 32 by 32, so a bar or a
-one-line toast fits; an app's window is at least 200 by 150. This puts the window in the middle of the primary monitor:
+one-line toast fits; an app's window is at least 200 by 150.
+
+`window.place(where)` does both: it moves the window where `where(monitors)` says, then sets its
+bounds where `where` says with the monitors as they are then. This puts a 360 by 200 window in the
+middle of the primary monitor:
 
 ```ts
-const [primary] = await window.monitors();
-const { x, y, width, height } = primary.work;
-await window.setBounds({
-  position: { x: x + (width - innerWidth) / 2, y: y + (height - innerHeight) / 2 },
+await window.place(([primary]) => {
+  const { x, y, width, height } = primary.work;
+  const size = { width: 360, height: 200 };
+  return { position: { x: x + (width - 360) / 2, y: y + (height - 200) / 2 }, size };
 });
 ```
 
@@ -88,7 +92,8 @@ window, such as in a test, it only returns `definition`. The context has:
 
 - `module`: the module's `id`, `version` and `title`.
 - `fdc3`: the module's own `window.fdc3`.
-- `window`: `show({ focus })`, `hide()`, `setBounds()` and `monitors()`, for its own window.
+- `window`: `show({ focus })`, `hide()`, `setBounds()`, `monitors()` and `place()`, for its own
+  window.
 - `windows`, `events` and `workspaces`: as in [`@qordia/platform`](platform.md), for app windows.
   Opening one needs `apps.launch`, controlling any app's needs `windows.manage`, and workspaces
   need `workspaces.manage`.
@@ -138,10 +143,26 @@ await notifications.onCreated(({ app, title, body, context, actions, metadata })
 
 `actions` are the buttons the notification asked for, then those that modules contribute in
 `notificationActions` for its context's type. Until the center listens, each notification waits
-up to ten seconds, and sixteen at most, before the operating system shows it. Qordia's own center,
-`@qordia/notification-center`, shows up to three in the corner of the primary monitor for eight
-seconds each. A button raises its intent with the notification's metadata, so the handler's
+up to ten seconds, and sixteen at most, before the operating system shows it.
+
+`notifications.showOnSystem(notification)` has the operating system show a notification, such as
+one the center was given, without its buttons and under the sender's name it gives, or only that
+name while the desk is locked. It
+resolves with whether the system shows it, as it shows five in ten seconds at most. The center
+chooses that text, so `notifications.manage` lets a module put any text, under any sender's name,
+in a system notification: grant it only to a module you trust as much as the desk.
+
+Qordia's own center, `@qordia/notification-center`, shows up to three in the corner of the primary
+monitor. A button raises its intent with the notification's metadata, so the handler's
 `metadata.source` is the center module, and its `traceId` and `custom` are the notification's.
+Its dock item and its command `qordia.notification-center.history` show the history panel: the
+session's last fifty notifications, less those the user closed or acted on. The panel takes the
+keyboard, and closes with Escape or once the user goes to another window. Its settings:
+
+| Setting | Values | Default | What it does |
+|---|---|---|---|
+| `durationSeconds` | 1 to 3600 | 8 | How long each notification shows in the corner. |
+| `toasts` | `desk`, `os` | `desk` | Where new notifications show. With `os`, the operating system shows them, and the corner the ones it cannot. The history keeps them either way. |
 
 ## Commands and dock items
 
@@ -207,6 +228,7 @@ it:
 - `toast({ from, title, body, actions }, onClose)` is a notification's card.
 - `button(text, className, onClick)` is a button. The class `q-flat` gives it no border, and a
   background on hover and focus.
+- `closeButton(onClose)` is a ×, named Close for screen readers.
 - `serially(task, onError)` answers a function that runs `task` once at a time, and once more for
   the calls made while it ran, as when a page redraws after each event.
 - `onScaleChange(changed)` calls `changed` when the page's scale changes, as when its window moves

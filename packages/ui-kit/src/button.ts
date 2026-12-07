@@ -7,3 +7,10 @@ export function button(text: string, className: string, onClick: () => void): HT
   made.addEventListener('click', onClick);
   return made;
 }
+
+/** A × button, named Close for screen readers, that calls `onClose`. */
+export function closeButton(onClose: () => void): HTMLButtonElement {
+  const made = button('×', 'q-close', onClose);
+  made.setAttribute('aria-label', 'Close');
+  return made;
+}

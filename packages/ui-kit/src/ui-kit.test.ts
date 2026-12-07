@@ -60,7 +60,7 @@ describe('toast', () => {
     expect(parts).toEqual(['Blotter', 'Filled', '100 AAPL', 'Ticket']);
     card.querySelector<HTMLButtonElement>('.q-button')?.click();
     expect(pressed).toHaveBeenCalledOnce();
-    const close = card.querySelector<HTMLButtonElement>('.q-toast-close');
+    const close = card.querySelector<HTMLButtonElement>('.q-close');
     expect(close?.getAttribute('aria-label')).toBe('Close');
     close?.click();
     expect(closed).toHaveBeenCalledOnce();

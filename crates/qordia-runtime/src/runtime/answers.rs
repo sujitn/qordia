@@ -45,6 +45,8 @@ pub enum Answer {
     Choice(Option<Chosen>),
     /// `create_notification`: the notification's id.
     Notification(String),
+    /// `show_on_system`: whether the operating system shows it.
+    Shown(bool),
     /// `list_commands`.
     Commands(Vec<CommandInfo>),
     /// `list_dock_items`.

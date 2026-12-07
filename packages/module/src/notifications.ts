@@ -21,6 +21,13 @@ export interface ModuleNotifications extends Notifications {
    * listens, each waits up to ten seconds, and then the operating system shows it.
    */
   onCreated(handler: (notification: ShownNotification) => void): Promise<Listener>;
+  /**
+   * Has the operating system show `notification`, such as one `onCreated` gave: without its
+   * buttons, under the sender's name it gives, and while the desk is locked with only that name.
+   * Resolves with whether it does, as it shows five in ten seconds at most. Only the module
+   * `onCreated` gives notifications may call it.
+   */
+  showOnSystem(notification: ShownNotification): Promise<boolean>;
 }
 
 /** The module's notifications over `connection`, creating them with `notifications`. */
@@ -38,5 +45,6 @@ export function createModuleNotifications(
           handler(event.notification as unknown as ShownNotification);
         }
       }),
+    showOnSystem: (notification) => connection.invoke('show_on_system', { created: notification }),
   };
 }
