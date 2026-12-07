@@ -21,7 +21,7 @@ use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
 use url::Url;
 
-use crate::{client, read};
+use crate::{Connections, client, read};
 
 /// How long one request may take. A document can be large, and the connection slow.
 const TIMEOUT: Duration = Duration::from_secs(60);
@@ -66,8 +66,8 @@ impl HttpStateService {
     pub fn new(url: Url, tasks: Handle) -> Result<Self, StoreError> {
         check_network(&url).map_err(|refusal| StoreError::Denied(refusal.to_string()))?;
         // A redirect could take the access token elsewhere.
-        let client =
-            client(Policy::none(), TIMEOUT).map_err(|error| StoreError::unavailable(&error))?;
+        let client = client(Policy::none(), TIMEOUT, Connections::Kept)
+            .map_err(|error| StoreError::unavailable(&error))?;
         Ok(Self {
             client,
             tasks,

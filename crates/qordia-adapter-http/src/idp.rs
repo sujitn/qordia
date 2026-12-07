@@ -19,7 +19,7 @@ use url::Url;
 use url::form_urlencoded::Serializer;
 
 use crate::token::verify;
-use crate::{FETCH_TIMEOUT, client, read, tell};
+use crate::{Connections, FETCH_TIMEOUT, client, read, tell};
 
 /// How long all the requests for one answer may take.
 const DEADLINE: Duration = Duration::from_secs(50);
@@ -54,8 +54,11 @@ impl HttpIdp {
     ///
     /// When the TLS stack cannot be set up.
     pub fn new(tasks: Handle, reports: SyncSender<Report>) -> Result<Self, IdpError> {
-        // A redirect could take the code or the refresh token elsewhere.
-        let client = client(Policy::none(), FETCH_TIMEOUT).map_err(|error| unreachable(&error))?;
+        // A redirect could take the code or the refresh token elsewhere. Requests come seconds or
+        // hours apart, so a connection kept between them may be closing at the provider, and a
+        // token request is not safe to send again.
+        let client = client(Policy::none(), FETCH_TIMEOUT, Connections::EachRequest)
+            .map_err(|error| unreachable(&error))?;
         Ok(Self {
             client,
             tasks,
