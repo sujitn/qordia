@@ -88,8 +88,9 @@ await window.place(([primary]) => {
 along `edge` (`left`, `top`, `right` or `bottom`) of the primary monitor, `thickness` logical
 pixels deep and at most 400, for the window while it shows, and puts the window there. Windows
 then leave the strip out of every program's work area, so other windows maximise beside it, as
-beside the taskbar. The desk gives the strip back while the window hides, and as it closes or
-its page reloads; `reserveEdge(null)` gives it back for good. It resolves with whether the desk keeps strips at all,
+beside the taskbar. The window stays in its strip: the desk puts it back if it moves. The desk
+gives the strip back while the window hides, and as it closes or its page reloads;
+`reserveEdge(null)` gives it back for good. It resolves with whether the desk keeps strips at all,
 which only Windows does, so elsewhere place the window yourself:
 
 ```ts

@@ -43,16 +43,11 @@ impl Runtime {
         Ok(self.ports.host.keeps_edges())
     }
 
-    /// Shows or hides the module window `me`. It keeps its strip before it shows, so it shows in
-    /// place, and gives it back once it has hidden, or failed to.
+    /// Shows or hides the module window `me`, and then has it keep its strip or give it back,
+    /// even if that failed.
     pub(super) fn show_module(&self, me: &InstanceId, shown: bool) -> Result<(), HostError> {
-        if shown {
-            self.recheck_strip(me);
-        }
         let showing = self.ports.host.show(me, shown);
-        if !shown {
-            self.recheck_strip(me);
-        }
+        self.recheck_strip(me);
         showing
     }
 

@@ -65,19 +65,18 @@ fn a_module_window_keeps_its_strip_only_while_it_shows() {
     // Hidden, it only notes the strip. This host keeps none, as off Windows.
     assert_eq!(reserve(&desk, &dock, Some(&left())), json!(false));
     assert_eq!(asked(&desk), []);
-    // It keeps the strip before it shows, so it shows in place.
     show(&desk, &dock, true);
-    assert_eq!(asked(&desk), [kept.clone(), shown.clone()]);
+    assert_eq!(asked(&desk), [shown.clone(), kept.clone()]);
     show(&desk, &dock, false);
     assert_eq!(asked(&desk), [hidden.clone(), given_back.clone()]);
     show(&desk, &dock, true);
-    assert_eq!(asked(&desk), [kept.clone(), shown.clone()]);
+    assert_eq!(asked(&desk), [shown.clone(), kept.clone()]);
 
     // Locking the desk hides it, and signing in again shows it.
     desk.idle();
     assert_eq!(asked(&desk), [hidden.clone(), given_back.clone()]);
     desk.come_back();
-    assert_eq!(asked(&desk), [kept, shown.clone()]);
+    assert_eq!(asked(&desk), [shown.clone(), kept]);
 
     // Once given back, it keeps nothing as it hides and shows.
     assert_eq!(reserve(&desk, &dock, None), json!(false));

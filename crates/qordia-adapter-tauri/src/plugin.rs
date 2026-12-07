@@ -71,7 +71,14 @@ fn window_event<R: Runtime>(app: &AppHandle<R>, label: &str, event: &WindowEvent
             api.prevent_close();
             reports.add(instance, News::CloseRequested);
         }
-        WindowEvent::Moved(_) | WindowEvent::Resized(_) => reports.add(instance, News::Changed),
+        WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
+            if let Some(window) = app.get_webview_window(label)
+                && kind == Kind::Module
+            {
+                edges::hold(&window, &instance);
+            }
+            reports.add(instance, News::Changed);
+        }
         WindowEvent::Focused(focused) => reports.focus(instance, *focused),
         WindowEvent::Destroyed => {
             edges::release(app, &instance);

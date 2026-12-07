@@ -61,7 +61,7 @@ forgotten, so the only sign that it forgot is that it takes a second registratio
   sign-out and quit, gives its strip back with it. One lock holds what each page asked for while
   the runtime decides, from whether the window shows now, and asks the host to keep or give back
   a strip, which waits for nothing, so a window that hides as the desk locks cannot be left keeping
-  a strip. A window keeps its strip before it shows, so it shows in place. Once a page has asked
+  a strip. A window goes to its strip once it shows. Once a page has asked
   to keep or give back a strip, the runtime looks at the monitors again, so the module places its
   window in the work area as it is now.
 - The Tauri adapter notes the strip each window is to keep as it is asked, and applies the latest
@@ -72,6 +72,10 @@ forgotten, so the only sign that it forgot is that it takes a second registratio
   where the shell put it, and puts the window where the shell grants. It does not use the work
   area, which already leaves out a strip the window holds. It registers a bar it holds again
   before each claim, which the shell refuses unless it has forgotten the bar.
+- Once the shell grants a new strip, the system moves a window lying in it into the work area,
+  after the claim has returned. So while a window keeps a strip, the adapter puts it back there
+  as it moves or resizes, at most three times for each claim, so it cannot fight another program
+  for ever. In the probe the dock went back once for each claim and stayed.
 - If the runtime dies without giving the edge back, the shell gives it back: in a test, the work
   area was whole again within a second of the process being killed.
 - With no notifications, the module claims its edge again whenever it arranges itself. The dock
