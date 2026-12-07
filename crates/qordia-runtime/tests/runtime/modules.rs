@@ -99,7 +99,8 @@ fn a_module_calls_with_its_own_permissions() {
     let me = desk
         .call_as(&module, Command::CurrentModule, &json!({}))
         .ok();
-    let described = json!({ "id": "acme.audit", "version": "1.2.0", "title": "Audit log" });
+    let described = json!({ "id": "acme.audit", "version": "1.2.0", "title": "Audit log",
+        "permissions": ["apps.launch", "windows.manage"] });
     assert_eq!(me, described);
     let apps = desk.call_as(&module, Command::ListApps, &json!({})).ok();
     assert_eq!(apps[0]["appId"], "blotter");

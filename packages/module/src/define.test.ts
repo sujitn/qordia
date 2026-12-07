@@ -3,9 +3,8 @@ import { type ModuleInfo, QordiaError } from '@qordia/protocol';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { defineModule, runModule } from './define';
-import { fakePage } from './page.fixture';
+import { audit, fakePage } from './page.fixture';
 
-const audit: ModuleInfo = { id: 'acme.audit', version: '1.0.0', title: 'Audit log' };
 const fdc3 = {} as DesktopAgent;
 
 /** The page of `module`, or of an app: its connection, and the user signing out. */

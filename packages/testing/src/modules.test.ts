@@ -46,7 +46,12 @@ describe('modules', () => {
     const desk = await createDesk(manifest, { modules: [module] });
     const ctx = module.context();
 
-    expect(ctx.module).toEqual({ id: 'acme.audit', version: '1.2.0', title: 'Audit log' });
+    expect(ctx.module).toEqual({
+      id: 'acme.audit',
+      version: '1.2.0',
+      title: 'Audit log',
+      permissions: ['apps.launch', 'auth.signOut'],
+    });
     expect((await ctx.fdc3.getInfo()).appMetadata.appId).toBe('acme.audit');
     await ctx.window.show({ focus: true });
     await ctx.window.hide();

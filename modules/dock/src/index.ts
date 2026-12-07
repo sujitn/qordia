@@ -151,7 +151,7 @@ export default defineModule({
     const shown = openWindows(ctx, apps, channels);
     const bar = document.createElement('main');
     bar.append(appTiles(ctx, apps), shown.element, itemTiles(ctx, items));
-    if (session !== null) {
+    if (session !== null && module.permissions.includes('auth.signOut')) {
       bar.append(
         signOutTile(() => {
           auth.signOut().catch(failed('sign out'));

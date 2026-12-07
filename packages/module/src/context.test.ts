@@ -3,9 +3,8 @@ import type { Monitor } from '@qordia/protocol';
 import { describe, expect, it } from 'vitest';
 
 import { createContext } from './context';
-import { fakePage } from './page.fixture';
+import { audit, fakePage } from './page.fixture';
 
-const audit = { id: 'acme.audit', version: '1.0.0', title: 'Audit log' };
 const area = { x: 0, y: 0, width: 1920, height: 1080 };
 const main: Monitor = { name: 'main', area, work: { ...area, height: 1040 }, dpi: 96 };
 

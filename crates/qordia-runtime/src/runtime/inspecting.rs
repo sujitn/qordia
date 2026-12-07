@@ -3,10 +3,12 @@
 
 use qordia_core::{InstanceId, lock};
 use qordia_fdc3::{Agent, Input, Rejection, summary};
+use qordia_types::ModuleInfo;
 use qordia_types::desk_snapshot_v1::{DeskSnapshot, InspectedModule};
 use qordia_windows::Window;
 
 use super::Runtime;
+use super::modules::module_info;
 use crate::activity::Activity;
 use crate::error::RuntimeError;
 use crate::events::Event;
@@ -49,13 +51,19 @@ impl Runtime {
         let (channels, instances) = (agent.inspect_channels(), agent.inspect_instances());
         drop(agent);
         let modules = self.modules.modules().iter().map(|loaded| {
-            let id = &loaded.module.id;
-            let instance = self.module_instances(|other| other.module.id == *id).pop();
+            let me = &loaded.module.id;
+            let instance = self.module_instances(|other| other.module.id == *me).pop();
+            let ModuleInfo {
+                id,
+                version,
+                title,
+                permissions,
+            } = module_info(loaded);
             InspectedModule {
-                id: id.to_string(),
-                version: loaded.module.version.to_string(),
-                title: loaded.module.title.clone(),
-                permissions: loaded.granted.iter().copied().collect(),
+                id,
+                version,
+                title,
+                permissions,
                 shown: instance.as_ref().is_some_and(|i| self.module_shows(i)),
                 instance_id: instance.map(|instance| instance.to_string()),
             }

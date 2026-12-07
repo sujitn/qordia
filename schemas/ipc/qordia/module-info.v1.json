@@ -2,10 +2,10 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://qordia.dev/schemas/ipc/qordia/module-info.v1.json",
   "title": "ModuleInfo",
-  "description": "The module whose window calls, as its `qordia-module.json` describes it.",
+  "description": "The module whose window calls: its id, version and title from its `qordia-module.json`, and the permissions the desk granted it.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["id", "version", "title"],
+  "required": ["id", "version", "title", "permissions"],
   "properties": {
     "id": {
       "description": "Its id, which FDC3 knows it by as its `appId`.",
@@ -18,6 +18,12 @@
     "title": {
       "description": "Its name for people.",
       "type": "string"
+    },
+    "permissions": {
+      "description": "The permissions it was granted: those its `qordia-module.json` asks for that the desk allows it.",
+      "type": "array",
+      "items": { "$ref": "../../platform-manifest.v1.json#/definitions/Permission" }
     }
-  }
+  },
+  "definitions": {}
 }

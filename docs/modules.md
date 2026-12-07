@@ -90,7 +90,8 @@ await window.place(([primary]) => {
 `definition.deactivate()` once, when the user signs out or the page goes away. Outside a module's
 window, such as in a test, it only returns `definition`. The context has:
 
-- `module`: the module's `id`, `version` and `title`.
+- `module`: the module's `id`, `version` and `title`, and the `permissions` it was
+  [granted](manifest.md#modules).
 - `fdc3`: the module's own `window.fdc3`.
 - `window`: `show({ focus })`, `hide()`, `setBounds()`, `monitors()` and `place()`, for its own
   window.
@@ -331,13 +332,13 @@ in a `node_modules` folder above the desk's manifest comes first. A desk that li
 wants and leaves one out runs without it; none of them needs another. Only the inspector comes
 unlisted, on a desk started with `--dev`.
 
-`@qordia/dock` is a bar along an edge of the primary monitor, over other windows. It has a tile
-for each of the desk's apps, which opens a window of it, then each open app window, which it
-brings to the front, with a swatch of its user channel. Pressing the swatch shows the channels to
-put the window on, and Escape hides them. Then come the desk's dock items, and last, on a desk
-users sign in to, a power tile. Pressing it shows a Sign out button, which signs the user out;
-Escape, pressing the tile again, or going to another window hides it. Its `position` setting is `left` (the default), `top`
-or `bottom`:
+`@qordia/dock` is a bar along an edge of the primary monitor, over other windows. It has a tile for
+each of the desk's apps, which opens a window of it, then each open app window, which it brings to
+the front, with a swatch of its user channel. Pressing the swatch shows the channels to put the
+window on, and Escape hides them. Then come the desk's dock items, and last, on a desk users sign in
+to, a power tile if the dock is granted `auth.signOut`. Pressing it shows a Sign out button, which
+signs the user out; Escape, pressing the tile again, or going to another window hides it. Its
+`position` setting is `left` (the default), `top` or `bottom`:
 
 ```json
 { "source": "@qordia/dock", "settings": { "position": "top" } }

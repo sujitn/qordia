@@ -1,5 +1,13 @@
-import type { Connection, DeskEvent } from '@qordia/protocol';
+import type { Connection, DeskEvent, ModuleInfo } from '@qordia/protocol';
 import { vi } from 'vitest';
+
+/** A module, as the runtime describes it to its page. */
+export const audit: ModuleInfo = {
+  id: 'acme.audit',
+  version: '1.0.0',
+  title: 'Audit log',
+  permissions: [],
+};
 
 /**
  * A page's connection to a fake runtime, which answers each command with its entry in `answers`,

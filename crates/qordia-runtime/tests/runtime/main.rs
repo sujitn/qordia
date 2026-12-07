@@ -7,6 +7,7 @@ mod choices;
 mod choosing;
 mod commands;
 mod fdc3;
+mod granting;
 mod hotkeys;
 mod inspecting;
 mod intercepting;

@@ -221,6 +221,17 @@ describe("the dock's sign-out", () => {
     await found('[aria-label="Apps"]');
     expect(document.querySelector('[aria-label="Sign out…"]')).toBeNull();
   });
+
+  it('offers none when the dock is not granted auth.signOut', async () => {
+    const own = manifest as ModuleManifest;
+    const permissions = (own.permissions ?? []).filter(
+      (permission) => permission !== 'auth.signOut',
+    );
+    const capped = { ...own, permissions };
+    await createDesk(signedIn, { modules: [{ manifest: capped, definition: dock }] });
+    await found('[aria-label="Apps"]');
+    expect(document.querySelector('[aria-label="Sign out…"]')).toBeNull();
+  });
 });
 
 describe('the dock, as any module', () => {

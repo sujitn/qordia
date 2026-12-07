@@ -228,7 +228,7 @@ pub struct InspectedModule {
         deserialize_with = "::std::option::Option::deserialize"
     )]
     pub instance_id: ::std::option::Option<::std::string::String>,
-    ///The permissions it was granted.
+    ///The permissions it was granted: those its `qordia-module.json` asks for that the desk allows it.
     pub permissions: ::std::vec::Vec<super::platform_manifest_v1::Permission>,
     ///Whether its window shows.
     pub shown: bool,

@@ -30,7 +30,10 @@ import { type Settings, createSettings } from './settings';
  * to.
  */
 export interface ModuleContext {
-  /** The module, as its `qordia-module.json` describes it. */
+  /**
+   * The module: its id, version and title from its `qordia-module.json`, and the permissions the
+   * desk granted it.
+   */
   readonly module: ModuleInfo;
   /** The module's own `window.fdc3`. FDC3 knows the module by its id, as its `appId`. */
   readonly fdc3: DesktopAgent;

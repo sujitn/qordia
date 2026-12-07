@@ -51,7 +51,7 @@ export interface InspectedModule {
    */
   title: string;
   /**
-   * The permissions it was granted.
+   * The permissions it was granted: those its `qordia-module.json` asks for that the desk allows it.
    */
   permissions: Permission[];
   /**

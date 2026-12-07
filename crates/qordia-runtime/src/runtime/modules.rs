@@ -292,6 +292,7 @@ pub(super) fn module_info(loaded: &Loaded) -> ModuleInfo {
         id: module.id.to_string(),
         version: module.version.to_string(),
         title: module.title.clone(),
+        permissions: loaded.granted.iter().copied().collect(),
     }
 }
 

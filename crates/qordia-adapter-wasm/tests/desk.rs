@@ -173,7 +173,8 @@ fn a_modules_window_is_reported_as_the_desk_starts_and_calls_as_the_module() {
     let me = call(audit, "current_module")["answers"][0][1].take();
     assert_eq!(
         me["Ok"],
-        json!({"id": "acme.audit", "version": "1.2.0", "title": "Audit log"})
+        json!({"id": "acme.audit", "version": "1.2.0", "title": "Audit log",
+            "permissions": ["apps.launch"]})
     );
     let apps = call(audit, "list_apps")["answers"][0][1].take();
     assert_eq!(apps["Ok"][0]["appId"], "blotter");

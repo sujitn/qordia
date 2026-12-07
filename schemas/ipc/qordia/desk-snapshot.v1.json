@@ -50,7 +50,7 @@
         "version": { "description": "Its version.", "type": "string" },
         "title": { "description": "Its name for people.", "type": "string" },
         "permissions": {
-          "description": "The permissions it was granted.",
+          "description": "The permissions it was granted: those its `qordia-module.json` asks for that the desk allows it.",
           "type": "array",
           "items": { "$ref": "../../platform-manifest.v1.json#/definitions/Permission" }
         },
