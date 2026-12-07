@@ -722,10 +722,10 @@ Tasks:
 - Replaceability: setting `modules.dock` to another package swaps the dock with no kernel change.
 
 Acceptance:
-- [ ] The dock, notifications and launcher work as modules. Removing one from the manifest removes it cleanly.
-- [ ] A sample third-party module (`examples/modules/audit-log`) logs every broadcast through an interceptor.
-- [ ] Each module that is denied a permission gets a clear error.
-- [ ] No first-party module imports anything that is not public, and jscpd finds no duplication across modules.
+- [x] The dock, notifications and launcher work as modules. Removing one from the manifest removes it cleanly.
+- [x] A sample third-party module (`examples/modules/audit-log`) logs every broadcast through an interceptor.
+- [x] Each module that is denied a permission gets a clear error.
+- [x] No first-party module imports anything that is not public, and jscpd finds no duplication across modules.
 
 Prompt:
 ```
