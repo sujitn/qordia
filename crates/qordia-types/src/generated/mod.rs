@@ -8,6 +8,7 @@ pub mod ipc_qordia_choice_cancelled_v1;
 pub mod ipc_qordia_choice_requested_v1;
 pub mod ipc_qordia_command_info_v1;
 pub mod ipc_qordia_command_run_v1;
+pub mod ipc_qordia_desk_snapshot_v1;
 pub mod ipc_qordia_dock_item_info_v1;
 pub mod ipc_qordia_module_info_v1;
 pub mod ipc_qordia_monitor_v1;

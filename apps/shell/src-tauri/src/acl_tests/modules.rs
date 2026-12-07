@@ -4,9 +4,9 @@
 use serde_json::{Value, json};
 
 use super::{
-    ANSWER, CHART, COMMANDS, DOCK, DOCK_ITEMS, GET_SETTING, JOIN, LIST, LISTEN, MODULE, MONITORS,
-    NEWS, ON_SYSTEM, POST, SET_SETTING, SHORTCUT, SHOW, TOKEN, WATCH, assert_denied, desk,
-    dock_label, invoke, label, module_page,
+    ANSWER, CHART, COMMANDS, DOCK, DOCK_ITEMS, GET_SETTING, INSPECT, JOIN, LIST, LISTEN, MODULE,
+    MONITORS, NEWS, ON_SYSTEM, POST, SET_SETTING, SHORTCUT, SHOW, TOKEN, WATCH, assert_denied,
+    desk, dock_label, invoke, label, module_page,
 };
 
 #[test]
@@ -76,6 +76,11 @@ fn a_module_calls_from_its_own_page_and_hears_what_permission_it_lacks() {
     assert!(
         joined.contains("needs the `channels.manage` permission"),
         "{joined}"
+    );
+    let inspected = invoke(&desk, &dock, module_page(), INSPECT, json!({})).unwrap_err();
+    assert!(
+        inspected.contains("needs the `desk.inspect` permission"),
+        "{inspected}"
     );
 }
 

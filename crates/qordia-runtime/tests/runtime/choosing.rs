@@ -63,8 +63,17 @@ pub(crate) fn signed_in_with(modules: &[Value]) -> (Desk, Vec<(String, InstanceI
 
 /// A started desk with `modules`: the instances of its windows, by app or module id.
 pub(crate) fn started(modules: &[Value]) -> (Desk, Vec<(String, InstanceId)>) {
+    start(desk_of(modules))
+}
+
+/// The desk of the fixture `qordia.json` with `modules`, not yet started.
+pub(crate) fn desk_of(modules: &[Value]) -> Desk {
     let manifest = now(load_manifest(&fixture("qordia.json"), &no_fetch())).unwrap();
-    let desk = desk_with_modules(manifest, modules);
+    desk_with_modules(manifest, modules)
+}
+
+/// Starts `desk`: the instances of its windows, by app or module id.
+pub(crate) fn start(desk: Desk) -> (Desk, Vec<(String, InstanceId)>) {
     desk.runtime.start();
     let opened = desk
         .serve()

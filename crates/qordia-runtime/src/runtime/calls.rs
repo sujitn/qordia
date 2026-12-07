@@ -217,6 +217,9 @@ impl Runtime {
             (Command::GetSetting | Command::SetSetting, Principal::Module(loaded)) => {
                 self.run_settings(loaded, command, all).map(Next::Answer)
             }
+            (Command::InspectDesk, _) => {
+                Ok(Next::Answer(Answer::Desk(Box::new(self.inspect_desk()?))))
+            }
             _ => self.run_for(me, who, command, args, all).map(Next::Answer),
         }
     }
@@ -339,23 +342,6 @@ impl Runtime {
             Command::GetSavedState => Ok(self.saved_state(me)),
             other => self.run_workspaces(other, name),
         }
-    }
-
-    /// The calls about workspaces, most of them about `name`.
-    fn run_workspaces(&self, command: Command, name: Option<Key>) -> Result<Answer, RuntimeError> {
-        match command {
-            Command::ListWorkspaces => {
-                return Ok(Answer::Workspaces(self.layouts(self.user()?).list()?));
-            }
-            Command::RestoreWorkspace => self.restore_workspace(&need(name, "name")?)?,
-            Command::DeleteWorkspace => self.layouts(self.user()?).remove(&need(name, "name")?)?,
-            Command::SetDefaultWorkspace => self.set_default_workspace(name.as_ref())?,
-            other => {
-                let why = format!("`{}` is not a call", other.name());
-                return Err(RuntimeError::BadCall(why));
-            }
-        }
-        Ok(Answer::Passed)
     }
 
     /// Whether `who` may use the permission `command` needs, when only one module uses it: the

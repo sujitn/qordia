@@ -75,7 +75,7 @@ impl Runtime {
         let event = Event::Workspace(WorkspaceEvent {
             type_: WorkspaceEventType::WorkspaceSaving,
         });
-        self.ports.events.publish(&event, &audience);
+        self.announce(&event, &audience);
     }
 
     /// Whether the desk is being saved.

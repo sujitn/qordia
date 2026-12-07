@@ -19,6 +19,7 @@ use qordia_types::state_event_v1::StateScope;
 
 pub use bundle::{PathRejection, bundle_file};
 pub use command::Command;
+use command::Grant;
 
 /// Who calls: one of the desk's apps, or one of its modules.
 #[derive(Clone, Copy, Debug)]
@@ -84,74 +85,10 @@ impl Classify for Denied {
     }
 }
 
-/// Who may call a command.
-enum Grant {
-    /// Every app and module: the FDC3 API, the standard contract between a desktop agent and
-    /// its apps, and the windows [`check_window`] allows.
-    Everyone,
-    /// Every app, but no module: what concerns an app's own window and manifest entry, the
-    /// app's state, the user and access tokens. Modules keep only their settings, and learn
-    /// nothing of the user.
-    Apps,
-    /// Every module, but no app: what concerns a module's own window and settings, and the
-    /// commands and dock items the desk's modules contribute.
-    Modules,
-    /// Apps and modules granted this permission.
-    Listed(Permission),
-    /// The runtime's own pages.
-    BuiltIn,
-}
-
-const fn grant(command: Command) -> Grant {
-    match command {
-        Command::ListApps | Command::LaunchApp => Grant::Listed(Permission::AppsLaunch),
-        Command::SignOut => Grant::Listed(Permission::AuthSignOut),
-        Command::JoinChannel => Grant::Listed(Permission::ChannelsManage),
-        Command::SaveWorkspace
-        | Command::RestoreWorkspace
-        | Command::ListWorkspaces
-        | Command::DeleteWorkspace
-        | Command::SetDefaultWorkspace => Grant::Listed(Permission::WorkspacesManage),
-        Command::AnswerChoice | Command::ListenChoices => Grant::Listed(Permission::IntentsResolve),
-        Command::ListenNotifications | Command::ShowOnSystem => {
-            Grant::Listed(Permission::NotificationsManage)
-        }
-        Command::GetSession | Command::SignIn | Command::CancelSignIn => Grant::BuiltIn,
-        Command::CurrentWindow
-        | Command::DeleteState
-        | Command::GetManifest
-        | Command::GetSavedState
-        | Command::GetState
-        | Command::GetToken
-        | Command::GetUser
-        | Command::SaveAppState
-        | Command::SetState => Grant::Apps,
-        Command::ShowWindow
-        | Command::ListMonitors
-        | Command::ListCommands
-        | Command::ListenCommand
-        | Command::RunCommand
-        | Command::ListDockItems
-        | Command::GetSetting
-        | Command::SetSetting => Grant::Modules,
-        Command::CreateNotification
-        | Command::CurrentModule
-        | Command::Fdc3Connect
-        | Command::Fdc3Post
-        | Command::Fdc3ChooseIntent
-        | Command::CloseWindow
-        | Command::FocusWindow
-        | Command::ListWindows
-        | Command::MoveWindow
-        | Command::ResizeWindow
-        | Command::WatchEvents => Grant::Everyone,
-    }
-}
-
 /// The permission a manifest must list to call `command`, if one does.
 #[must_use]
 pub const fn listed_permission(command: Command) -> Option<Permission> {
-    match grant(command) {
+    match command.grant() {
         Grant::Listed(permission) => Some(permission),
         _ => None,
     }
@@ -164,7 +101,7 @@ pub const fn listed_permission(command: Command) -> Option<Permission> {
 ///
 /// [`Denied`] when it may not.
 pub fn check_command(who: Principal<'_>, command: Command) -> Result<(), Denied> {
-    match (grant(command), who) {
+    match (command.grant(), who) {
         (Grant::Everyone, _)
         | (Grant::Apps, Principal::App(_))
         | (Grant::Modules, Principal::Module(_)) => Ok(()),
@@ -232,7 +169,7 @@ fn listed(who: Principal<'_>, needs: Permission) -> Result<(), Denied> {
 ///
 /// [`Denied::NotForSignIn`] when it may not.
 pub fn check_sign_in(command: Command) -> Result<(), Denied> {
-    match (grant(command), command) {
+    match (command.grant(), command) {
         (Grant::BuiltIn, _) | (_, Command::SignOut) => Ok(()),
         _ => Err(Denied::NotForSignIn(command)),
     }
@@ -282,7 +219,7 @@ pub fn decide(who: Principal<'_>) -> Access {
         Principal::Module(loaded) => (loaded.module.id.key(), Origin::Local),
     };
     let commands = Command::ALL.into_iter();
-    let commands = commands.filter(|command| match (who, grant(*command)) {
+    let commands = commands.filter(|command| match (who, command.grant()) {
         (Principal::Module(_), Grant::Listed(_)) => true,
         _ => check_command(who, *command).is_ok(),
     });

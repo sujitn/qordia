@@ -95,18 +95,24 @@ impl Runtime {
 
     /// The open app windows `who` may control.
     pub(super) fn windows_for(&self, who: Principal<'_>) -> Result<Vec<WindowInfo>, RuntimeError> {
-        let windows: Vec<Window> = self.registry().open_windows().collect();
-        let mine: Vec<&Window> = windows
-            .iter()
+        let mine: Vec<Window> = self
+            .registry()
+            .open_windows()
             .filter(|w| check_window(who, &w.app).is_ok())
             .collect();
+        self.window_infos(&mine)
+    }
+
+    /// The windows as apps see them, each with its app's user channel. Takes the agent, so the
+    /// registry must not be held.
+    pub(super) fn window_infos(&self, windows: &[Window]) -> Result<Vec<WindowInfo>, RuntimeError> {
         let agent = self.agent();
-        let channels: Vec<Option<String>> = mine
+        let channels: Vec<Option<String>> = windows
             .iter()
             .map(|w| agent.user_channel(&w.instance).map(str::to_owned))
             .collect();
         drop(agent);
-        let described = mine.into_iter().zip(channels);
+        let described = windows.iter().zip(channels);
         described
             .map(|(window, channel)| self.info(window, channel))
             .collect()
@@ -261,7 +267,7 @@ impl Runtime {
             window: self.info(window, channel)?,
         });
         let audience = self.audience(|who| check_window(who, &window.app).is_ok());
-        self.ports.events.publish(&event, &audience);
+        self.announce(&event, &audience);
         Ok(())
     }
 

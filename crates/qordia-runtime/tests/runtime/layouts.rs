@@ -48,7 +48,7 @@ fn joined(desk: &Desk, app_id: &str) -> InstanceId {
     instance
 }
 
-fn move_to(desk: &Desk, instance: &InstanceId, x: i32, y: i32) {
+pub(crate) fn move_to(desk: &Desk, instance: &InstanceId, x: i32, y: i32) {
     let moved = HostEvent::Moved {
         instance: instance.clone(),
         corner: Corner { x, y, dpi: 96 },
@@ -60,7 +60,7 @@ fn instrument(ticker: &str) -> Value {
     json!({ "type": "fdc3.instrument", "id": { "ticker": ticker } })
 }
 
-fn broadcast(desk: &Desk, from: &InstanceId, context: &Value) {
+pub(crate) fn broadcast(desk: &Desk, from: &InstanceId, context: &Value) {
     let payload = json!({ "channelId": CHANNEL, "context": context });
     desk.post(from, "broadcastRequest", &payload);
 }

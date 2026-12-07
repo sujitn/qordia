@@ -175,7 +175,7 @@ impl Runtime {
                 type_: SessionEventType::SessionChanged,
                 state,
             });
-            self.ports.events.publish(&event, &self.audience(|_| true));
+            self.announce(&event, &self.audience(|_| true));
             if state == SessionState::SignedOut {
                 let user = lock(&self.session).user.clone();
                 self.save(user, None);
@@ -257,6 +257,7 @@ impl Runtime {
             return host.show_sign_in(true);
         };
         if new {
+            self.forget_activity();
             self.open_modules();
             self.open_layout(user, None);
         }

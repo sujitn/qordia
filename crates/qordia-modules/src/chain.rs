@@ -117,10 +117,7 @@ impl Chain {
         }
         if let Verdict::Block(reason) = verdict {
             let by = self.stops.get(at)?.module.clone();
-            let reason = reason
-                .chars()
-                .take(Limit::ErrorMessageChars.max())
-                .collect();
+            let reason = Limit::ErrorMessageChars.cut(&reason);
             self.at = self.stops.len();
             return Some(Step::Done(Outcome::Blocked { by, reason }));
         }

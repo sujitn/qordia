@@ -39,6 +39,33 @@ pub(crate) fn decode(json: &str) -> Result<AppRequest, Rejection> {
     serde_json::from_str(json).map_err(|error| malformed(json, &error.to_string()))
 }
 
+/// What a message from an app is, for a developer: its type, and what it is about (its intent,
+/// context types and channel), as far as they can be read. `None` for a heartbeat's
+/// acknowledgement, and for a message too large or not JSON.
+#[must_use]
+pub fn summary(json: &str) -> Option<(String, String)> {
+    Limit::MessageBytes.check(json.len()).ok()?;
+    let message: Value = serde_json::from_str(json).ok()?;
+    let text = |at: &str| message.pointer(at).and_then(Value::as_str);
+    let kind = text("/type").unwrap_or_default();
+    if kind == "heartbeatAcknowledgementRequest" {
+        return None;
+    }
+    let listed = message
+        .pointer("/payload/contextTypes")
+        .and_then(Value::as_array);
+    let listed = listed.into_iter().flatten().filter_map(Value::as_str);
+    let about = [
+        "/payload/intent",
+        "/payload/context/type",
+        "/payload/contextType",
+    ]
+    .map(text);
+    let about = about.into_iter().flatten().chain(listed);
+    let about: Vec<&str> = about.chain(text("/payload/channelId")).collect();
+    Some((kind.to_owned(), about.join(" ")))
+}
+
 /// Rejects `json` for `reason`, naming its `type` and `requestUuid` when they can be read.
 pub(crate) fn malformed(json: &str, reason: &str) -> Rejection {
     #[derive(Deserialize)]
@@ -63,7 +90,7 @@ pub(crate) fn malformed(json: &str, reason: &str) -> Rejection {
 
 /// `text` cut to [`Limit::ErrorMessageChars`] characters, since it may echo a whole message.
 fn cut(text: &str) -> String {
-    text.chars().take(Limit::ErrorMessageChars.max()).collect()
+    Limit::ErrorMessageChars.cut(text)
 }
 
 /// The metadata of a context that `source` sent, with what the app `said` about it. FDC3 lets an
@@ -223,6 +250,23 @@ mod tests {
         assert_eq!(kind.map(|k| k.len()), Some(max));
         assert_eq!(request_uuid.map(|r| r.len()), Some(max));
         assert!(reason.chars().count() <= max);
+    }
+
+    #[test]
+    fn a_summary_names_a_message_and_what_it_is_about_as_far_as_it_can() {
+        let of = |payload: Value| summary(&json!({ "type": "t", "payload": payload }).to_string());
+        let said = |what: &str, about: &str| Some((what.to_owned(), about.to_owned()));
+        let broadcast = json!({ "channelId": "c", "context": { "type": "fdc3.instrument" } });
+        assert_eq!(of(broadcast), said("t", "fdc3.instrument c"));
+        let listen = json!({ "intent": "ViewChart", "contextTypes": ["a", "b"] });
+        assert_eq!(of(listen), said("t", "ViewChart a b"));
+        assert_eq!(of(json!({ "context": "AAPL", "intent": 7 })), said("t", ""));
+        assert_eq!(summary(r#"{ "payload": null }"#), said("", ""));
+        let heartbeat = r#"{ "type": "heartbeatAcknowledgementRequest", "payload": {} }"#;
+        assert_eq!(summary(heartbeat), None);
+        assert_eq!(summary("{"), None);
+        let padding = " ".repeat(Limit::MessageBytes.max());
+        assert_eq!(summary(&format!("{{}}{padding}")), None);
     }
 
     #[test]

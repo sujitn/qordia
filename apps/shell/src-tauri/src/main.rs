@@ -27,7 +27,7 @@ use qordia_core::Limit;
 use qordia_manifest::{LocalMode, Manifest};
 use qordia_modules::Registry;
 use qordia_runtime::{
-    ManifestSource, Ports, Runtime, StateSync, load_bytes, load_manifest, load_modules,
+    ManifestSource, Ports, Runtime, StateSync, dev_flag, load_bytes, load_manifest, load_modules,
     manifest_source, sign_in_link,
 };
 use tauri::image::Image;
@@ -60,6 +60,7 @@ fn start(args: &[String]) -> Result<(), String> {
         .and_then(|exe| exe.parent())
         .map_or_else(|| cwd.clone(), PathBuf::from);
     let source = manifest_source(args, &cwd, &exe_dir).map_err(|e| e.to_string())?;
+    let dev = dev_flag(args);
     let fetch = HttpFetch::new(FETCH_TIMEOUT).map_err(|e| e.to_string())?;
     let loaded = tauri::async_runtime::block_on(load_manifest(&source, &fetch));
     let manifest = loaded.map_err(|e| e.to_string())?;
@@ -103,7 +104,7 @@ fn start(args: &[String]) -> Result<(), String> {
         .map_err(|e| e.to_string())?
         .setup(move |app| {
             // Tauri panics on a setup error, so failures are reported and end the run here.
-            if let Err(error) = setup(app, manifest, modules, &left_out, icon) {
+            if let Err(error) = setup(app, manifest, modules, &left_out, icon, dev) {
                 report_failure(&error.to_string());
                 app.handle().exit(1);
             }
@@ -172,13 +173,15 @@ async fn desk_icon(manifest: &Manifest, fetch: &HttpFetch) -> Option<Image<'stat
     qordia_adapter_tauri::icon(&bytes.body)
 }
 
-/// Starts the desk of `manifest` with `modules`, telling the user of those `left_out`.
+/// Starts the desk of `manifest` with `modules`, telling the user of those `left_out`, and for a
+/// developer with `dev`.
 fn setup(
     app: &mut App,
     manifest: Manifest,
     modules: Registry,
     left_out: &[String],
     icon: Option<Image<'static>>,
+    dev: bool,
 ) -> Result<(), Box<dyn Error>> {
     let pages = manage_pages(app);
     let (reports, reported) = sync_channel(Limit::QueueDepth.max());
@@ -212,7 +215,7 @@ fn setup(
             due,
         }),
     };
-    let runtime = Arc::new(Runtime::new(manifest, modules, ports));
+    let runtime = Arc::new(Runtime::new(manifest, modules, ports).with_dev(dev));
     grant(app, &runtime.access(), &runtime.module_access())?;
     app.manage(Arc::clone(&runtime));
     tray(app, runtime.manifest(), &runtime.tray_commands(), icon)?;

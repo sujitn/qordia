@@ -108,6 +108,6 @@ impl Runtime {
             key: name.to_owned(),
             value,
         };
-        self.ports.events.publish(&Event::State(event), &audience);
+        self.announce(&Event::State(event), &audience);
     }
 }

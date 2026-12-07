@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use crate::support::{Desk, INSTRUMENT, NOBODY, Sent, instrument, kinds, metadata};
 
-fn join(desk: &mut Desk, instance: &InstanceId, channel: &str) -> Vec<Sent> {
+pub(crate) fn join(desk: &mut Desk, instance: &InstanceId, channel: &str) -> Vec<Sent> {
     desk.post(
         instance,
         "joinUserChannelRequest",

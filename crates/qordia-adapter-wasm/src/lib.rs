@@ -103,8 +103,8 @@ impl From<(Value, Vec<InstanceId>)> for Happened {
 #[wasm_bindgen]
 impl Desk {
     /// A desk for `manifest`, a platform manifest (`qordia.json`) as JSON, with the modules of
-    /// `modules`, a JSON array of module manifests (`qordia-module.json`), at `now`. [`start`]
-    /// starts it.
+    /// `modules`, a JSON array of module manifests (`qordia-module.json`), at `now`, and with
+    /// `dev` as `--dev` starts one. [`start`] starts it.
     ///
     /// [`start`]: Desk::start
     ///
@@ -113,7 +113,7 @@ impl Desk {
     /// The manifests' problems, each with its fix, or the problems of the modules when the desk
     /// would leave one out.
     #[wasm_bindgen(constructor)]
-    pub fn new(manifest: &str, modules: &str, now: u64) -> Result<Desk, String> {
+    pub fn new(manifest: &str, modules: &str, now: u64, dev: bool) -> Result<Desk, String> {
         let location = Url::parse(LOCATION).map_err(|e| e.to_string())?;
         let manifest =
             qordia_manifest::parse(manifest.as_bytes(), &location).map_err(|e| e.to_string())?;
@@ -141,7 +141,7 @@ impl Desk {
             hotkeys: Arc::new(NoHotkeys),
         };
         let desk = Self {
-            runtime: Runtime::new(manifest, modules, ports),
+            runtime: Runtime::new(manifest, modules, ports).with_dev(dev),
             host,
             sent,
             events,

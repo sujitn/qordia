@@ -8,6 +8,7 @@ mod choosing;
 mod commanding;
 mod fdc3;
 mod hotkeys;
+mod inspecting;
 mod layouts;
 mod modules;
 mod monitors;
@@ -37,6 +38,7 @@ pub use answers::{Answer, Reply};
 pub use calls::Caller;
 pub use choosing::Chosen;
 
+use crate::activity::Activity;
 use crate::error::RuntimeError;
 use crate::events::{EventSink, Hotkeys, SystemNotifier};
 use crate::state::StateSync;
@@ -121,6 +123,10 @@ pub struct Runtime {
     keyboard: Mutex<Option<InstanceId>>,
     /// Whether the secret store still has a session that is over. Changes with the broker held.
     uncleared: AtomicBool,
+    /// What happened lately, on a desk started with `--dev` only.
+    activity: Option<Activity>,
+    /// Why each module the desk lists but did not load was left out.
+    left_out: Mutex<Vec<String>>,
     /// Layouts and state.
     documents: Documents,
     ports: Ports,
@@ -158,6 +164,8 @@ impl Runtime {
             telling: Mutex::new(()),
             keyboard: Mutex::default(),
             uncleared: AtomicBool::new(false),
+            activity: None,
+            left_out: Mutex::default(),
             documents,
             ports,
         }

@@ -89,9 +89,7 @@ impl Runtime {
             setting: name.to_owned(),
             value,
         };
-        self.ports
-            .events
-            .publish(&Event::SettingChanged(event), &audience);
+        self.announce(&Event::SettingChanged(event), &audience);
     }
 
     /// Where the signed-in user's value of the setting `name` of `loaded` is, which the module

@@ -37,6 +37,24 @@ pub enum Event {
     SettingChanged(SettingChanged),
 }
 
+impl Event {
+    /// Its type, such as `notification.created`.
+    #[must_use]
+    pub(crate) fn kind(&self) -> String {
+        match self {
+            Self::Window(event) => event.type_.to_string(),
+            Self::Session(event) => event.type_.to_string(),
+            Self::State(event) => event.type_.to_string(),
+            Self::Workspace(event) => event.type_.to_string(),
+            Self::ChoiceRequested(event) => event.type_.to_string(),
+            Self::ChoiceCancelled(event) => event.type_.to_string(),
+            Self::NotificationCreated(event) => event.type_.to_string(),
+            Self::CommandRun(event) => event.type_.to_string(),
+            Self::SettingChanged(event) => event.type_.to_string(),
+        }
+    }
+}
+
 /// The `EventSink` port: where the runtime publishes events.
 pub trait EventSink: Send + Sync {
     /// Publishes one event to the pages of `audience`, the only instances that may hear of it.

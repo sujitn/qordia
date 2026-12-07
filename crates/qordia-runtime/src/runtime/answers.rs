@@ -1,6 +1,7 @@
 //! What calls answer with.
 
 use qordia_auth::AccessToken;
+use qordia_types::desk_snapshot_v1::DeskSnapshot;
 use qordia_types::fdc3::AppMetadata;
 use qordia_types::monitor_v1::Monitor;
 use qordia_types::session_v1::SessionState;
@@ -51,6 +52,8 @@ pub enum Answer {
     Commands(Vec<CommandInfo>),
     /// `list_dock_items`.
     DockItems(Vec<DockItemInfo>),
+    /// `inspect_desk`.
+    Desk(Box<DeskSnapshot>),
 }
 
 /// Writes a token, for the app that asked for it.

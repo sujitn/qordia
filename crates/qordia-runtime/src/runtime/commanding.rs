@@ -104,9 +104,7 @@ impl Runtime {
             type_: CommandRunType::CommandRun,
             command: id.to_owned(),
         });
-        self.ports
-            .events
-            .publish(&event, core::slice::from_ref(&page));
+        self.announce(&event, core::slice::from_ref(&page));
         Ok(())
     }
 

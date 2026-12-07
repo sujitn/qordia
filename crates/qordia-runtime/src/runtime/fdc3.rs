@@ -131,7 +131,10 @@ impl Runtime {
         input: Input<'_>,
         attach: impl FnOnce(),
     ) -> Result<Outbox, Rejection> {
-        let outbox = agent.handle(self.ports.clock.now(), &*self.ports.ids, input)?;
+        let noted = self.noted_input(&agent, &input);
+        let handled = agent.handle(self.ports.clock.now(), &*self.ports.ids, input);
+        self.record_input(noted, handled.as_ref().err());
+        let outbox = handled?;
         attach();
         outbox.deliver(&*self.ports.transport);
         drop(agent);

@@ -10,6 +10,7 @@ import {
 } from '@qordia/platform';
 import {
   type Connection,
+  type DeskSnapshot,
   type ModuleInfo,
   type Monitor,
   wholePosition,
@@ -56,6 +57,17 @@ export interface ModuleContext {
   readonly settings: Settings;
   /** Putting app windows on user channels, as a channel picker does. Needs `channels.manage`. */
   readonly channels: UserChannels;
+  /** What the desk is doing, for a developer. Needs `desk.inspect`, on a desk started with `--dev`. */
+  readonly inspector: Inspector;
+}
+
+/** What the desk is doing, for a developer. */
+export interface Inspector {
+  /**
+   * The desk as it is now. Rejects with `permission_denied` on a desk not started with `--dev`,
+   * and with `unauthenticated` while nobody is signed in.
+   */
+  snapshot(): Promise<DeskSnapshot>;
 }
 
 /** The module's own window. */
@@ -120,5 +132,6 @@ export function createContext(
     dock: createDock(connection),
     settings: createSettings(connection),
     channels,
+    inspector: { snapshot: () => connection.invoke('inspect_desk') },
   };
 }

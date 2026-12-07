@@ -105,6 +105,8 @@ window, such as in a test, it only returns `definition`. The context has:
 - `notifications`: see [below](#showing-notifications).
 - `commands` and `dock`: see [below](#commands-and-dock-items).
 - `settings`: see [below](#settings).
+- `inspector`: `snapshot()`, which needs `desk.inspect`, on a desk started with `--dev`: see
+  [below](#inspecting-the-desk).
 
 A module gets no access tokens and nothing of the user, and keeps nothing but the user's values of
 its settings. Every call rejects
@@ -233,6 +235,30 @@ A user's values are theirs alone, and follow them to other computers through the
 service. `onChange` hears of each new value, also one set on another computer. A module reads
 and sets only its own settings, and only while someone may use the desk.
 
+## Inspecting the desk
+
+On a desk started with `--dev`, `ctx.inspector.snapshot()` answers a module granted `desk.inspect`
+with what the desk is doing:
+
+- `windows`: the open app windows, as `windows.list()` gives them;
+- `modules`: the modules the desk loaded, each with the permissions it was granted, its window's
+  instance and whether it shows, and `leftOut`: why each one it could not load was left out;
+- `channels`: the user channels, then the app and private channels, each with the latest context
+  of each type on it and that context's metadata. The contexts in one snapshot add up to 1 MiB
+  at most: past that, a context is `null`, with its type and size kept, and its metadata keeps
+  only what the desk gave it, as what its app said about it counts towards its size;
+- `instances`: each app and module instance connected to FDC3, with its user channel and its
+  context, intent and event listeners;
+- `activity`: the last 64 things that happened, oldest first: each FDC3 message an instance sent
+  (its type, and its intent, context types and channel), with why the desk refused it if it did;
+  connections and their ends, and each reload as a new connection; user channels set for an
+  instance; and events, with whom they went to. The same thing again only counts on its entry, so
+  a window dragged across the screen takes one. A new session starts with none, and the desk
+  notes nothing without `--dev`.
+
+On any other desk it rejects with `permission_denied`, as no manifest grants what only a
+developer's desk allows, and while nobody is signed in it rejects with `unauthenticated`.
+
 ## Its look
 
 `@qordia/ui-kit` gives Qordia's own modules their look and controls, and any module or app may use
@@ -301,4 +327,4 @@ const { fdc3 } = await desk.connect('blotter');
 
 Each module is on the desk as if its package were installed, with no ceiling. Its window opens as
 the desk starts, and `createDesk` resolves once every module has activated, or rejects with the
-error of one that failed.
+error of one that failed. `{ dev: true }` starts the desk as `--dev` does.

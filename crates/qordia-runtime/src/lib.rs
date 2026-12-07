@@ -8,6 +8,7 @@
 //! manifest: those need files.
 #![forbid(unsafe_code)]
 
+mod activity;
 mod error;
 mod events;
 #[cfg(any(test, feature = "fakes"))]
@@ -30,5 +31,5 @@ pub use load::{
 };
 pub use runtime::{Answer, Caller, Chosen, Ports, Reply, Runtime, TICK};
 #[cfg(not(target_arch = "wasm32"))]
-pub use startup::{ManifestSource, StartupError, manifest_source, sign_in_link};
+pub use startup::{ManifestSource, StartupError, dev_flag, manifest_source, sign_in_link};
 pub use state::{StateService, StateSync};

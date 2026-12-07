@@ -1,4 +1,6 @@
-//! The IPC commands.
+//! The IPC commands, and who may call each.
+
+use qordia_manifest::Permission;
 
 /// An IPC command the platform exposes to apps: the one list of them. The Tauri adapter's
 /// build script generates an `allow-<command>` permission for each.
@@ -46,6 +48,8 @@ pub enum Command {
     ShowOnSystem,
     /// Describe the calling module, or answer `null` to an app.
     CurrentModule,
+    /// Describe what the desk is doing, for a developer, on a desk started with `--dev`.
+    InspectDesk,
     /// List the commands the desk's modules contribute.
     ListCommands,
     /// Start or stop handling one of the calling module's commands.
@@ -96,7 +100,7 @@ pub enum Command {
 
 impl Command {
     /// Every command.
-    pub const ALL: [Self; 44] = [
+    pub const ALL: [Self; 45] = [
         Self::ListApps,
         Self::LaunchApp,
         Self::Fdc3Connect,
@@ -118,6 +122,7 @@ impl Command {
         Self::ListenNotifications,
         Self::ShowOnSystem,
         Self::CurrentModule,
+        Self::InspectDesk,
         Self::ListCommands,
         Self::ListenCommand,
         Self::RunCommand,
@@ -168,6 +173,7 @@ impl Command {
             Self::ListenNotifications => "listen_notifications",
             Self::ShowOnSystem => "show_on_system",
             Self::CurrentModule => "current_module",
+            Self::InspectDesk => "inspect_desk",
             Self::ListCommands => "list_commands",
             Self::ListenCommand => "listen_command",
             Self::RunCommand => "run_command",
@@ -198,6 +204,74 @@ impl Command {
     #[must_use]
     pub fn named(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|command| command.name() == name)
+    }
+}
+
+/// Who may call a command.
+pub(crate) enum Grant {
+    /// Every app and module: the FDC3 API, the standard contract between a desktop agent and
+    /// its apps, and the windows [`check_window`](crate::check_window) allows.
+    Everyone,
+    /// Every app, but no module: what concerns an app's own window and manifest entry, the
+    /// app's state, the user and access tokens. Modules keep only their settings, and learn
+    /// nothing of the user.
+    Apps,
+    /// Every module, but no app: what concerns a module's own window and settings, and the
+    /// commands and dock items the desk's modules contribute.
+    Modules,
+    /// Apps and modules granted this permission.
+    Listed(Permission),
+    /// The runtime's own pages.
+    BuiltIn,
+}
+
+impl Command {
+    /// Who may call it.
+    pub(crate) const fn grant(self) -> Grant {
+        match self {
+            Self::ListApps | Self::LaunchApp => Grant::Listed(Permission::AppsLaunch),
+            Self::SignOut => Grant::Listed(Permission::AuthSignOut),
+            Self::JoinChannel => Grant::Listed(Permission::ChannelsManage),
+            Self::SaveWorkspace
+            | Self::RestoreWorkspace
+            | Self::ListWorkspaces
+            | Self::DeleteWorkspace
+            | Self::SetDefaultWorkspace => Grant::Listed(Permission::WorkspacesManage),
+            Self::AnswerChoice | Self::ListenChoices => Grant::Listed(Permission::IntentsResolve),
+            Self::ListenNotifications | Self::ShowOnSystem => {
+                Grant::Listed(Permission::NotificationsManage)
+            }
+            Self::InspectDesk => Grant::Listed(Permission::DeskInspect),
+            Self::GetSession | Self::SignIn | Self::CancelSignIn => Grant::BuiltIn,
+            Self::CurrentWindow
+            | Self::DeleteState
+            | Self::GetManifest
+            | Self::GetSavedState
+            | Self::GetState
+            | Self::GetToken
+            | Self::GetUser
+            | Self::SaveAppState
+            | Self::SetState => Grant::Apps,
+            Self::ShowWindow
+            | Self::ListMonitors
+            | Self::ListCommands
+            | Self::ListenCommand
+            | Self::RunCommand
+            | Self::ListDockItems
+            | Self::GetSetting
+            | Self::SetSetting => Grant::Modules,
+            Self::CreateNotification
+            | Self::CurrentModule
+            | Self::Fdc3Connect
+            | Self::Fdc3Post
+            | Self::Fdc3ChooseIntent
+            | Self::CloseWindow
+            | Self::FocusWindow
+            | Self::ListWindows
+            | Self::MoveWindow
+            | Self::ResizeWindow
+            | Self::WatchEvents => Grant::Everyone,
+        }
     }
 }
 

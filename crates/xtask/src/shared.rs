@@ -1,8 +1,9 @@
 //! Definitions one schema in `schemas/` takes from another, by a `$ref` such as
 //! `platform-manifest.v1.json#/definitions/Permission`, so that a concept has one type in each
-//! language. typify reads one schema at a time, so each such definition is copied in and then
-//! replaced by the type the other schema generates. `tools/codegen-ts.mjs` replaces each such
-//! `$ref`, at the pointers found here, with the other file's type, and imports it.
+//! language. typify reads one schema at a time, so each such definition is named in it, by an
+//! empty definition that the type the other schema generates replaces: typify never reads it.
+//! `tools/codegen-ts.mjs` replaces each such `$ref`, at the pointers found here, with the other
+//! file's type, and imports it.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -24,7 +25,7 @@ pub(crate) struct Shared {
 
 /// A schema made ready for the generators.
 pub(crate) struct Inlined {
-    /// For typify: each shared definition copied into `definitions`, and referred to there.
+    /// For typify: each shared definition named in `definitions`, and referred to there.
     pub(crate) rust: Value,
     /// The definitions it shares, each once.
     pub(crate) shared: Vec<Shared>,
@@ -72,7 +73,7 @@ pub(crate) fn inline(root: &Path, path: &str, schema: Value) -> Result<Inlined> 
             let source = serde_json::from_str(&text).context(format!("{other} is not JSON"))?;
             sources.insert(other.clone(), source);
         }
-        let definition = definition(sources.get(&other), path, &other, &name)?;
+        check_defined(sources.get(&other), path, &other, &name)?;
         let definitions = rust
             .get_mut("definitions")
             .and_then(Value::as_object_mut)
@@ -81,23 +82,18 @@ pub(crate) fn inline(root: &Path, path: &str, schema: Value) -> Result<Inlined> 
             let why = format!("it defines `{name}` and refers to {other}'s");
             return Err(Failure::new(format!("{path}: {why}")));
         }
-        definitions.insert(name.clone(), definition);
+        definitions.insert(name.clone(), serde_json::json!({}));
         shared.push(Shared { name, module });
     }
     Ok(Inlined { rust, shared, refs })
 }
 
-/// The definition `name` of the schema `other`, which `path` refers to.
-fn definition(source: Option<&Value>, path: &str, other: &str, name: &str) -> Result<Value> {
-    let definition = source
-        .and_then(|s| s.pointer(&format!("/definitions/{name}")))
-        .cloned()
-        .ok_or_else(|| Failure::new(format!("{path}: {other} has no definition `{name}`")))?;
-    if !refs(&definition)?.is_empty() {
-        let why = "a shared definition may not refer to others";
-        return Err(Failure::new(format!("{path}: `{name}` in {other}: {why}")));
-    }
-    Ok(definition)
+/// Fails unless the schema `other`, which `path` refers to, has the definition `name`.
+fn check_defined(source: Option<&Value>, path: &str, other: &str, name: &str) -> Result<()> {
+    let found = source.and_then(|s| s.pointer(&format!("/definitions/{name}")));
+    found
+        .map(drop)
+        .ok_or_else(|| Failure::new(format!("{path}: {other} has no definition `{name}`")))
 }
 
 /// `file`, relative to the folder `dir`, as a repo-relative path with no `.` or `..` in it.
@@ -192,7 +188,7 @@ mod tests {
         assert_eq!(rust["properties"]["permissions"]["items"], local);
         assert_eq!(rust["properties"]["again"], local);
         assert_eq!(rust["properties"]["own"]["$ref"], "#/definitions/Own");
-        assert_eq!(rust["definitions"]["Permission"]["title"], "Permission");
+        assert_eq!(rust["definitions"]["Permission"], json!({}));
         let mut pointers: Vec<&str> = refs.iter().map(|(at, _)| at.as_str()).collect();
         pointers.sort_unstable();
         assert_eq!(
@@ -201,6 +197,19 @@ mod tests {
         );
         let module = "platform_manifest_v1".to_owned();
         let name = "Permission".to_owned();
+        assert_eq!(shared, [Shared { name, module }]);
+    }
+
+    #[test]
+    fn a_shared_definition_may_refer_to_others_of_its_schema() {
+        let schema = json!({
+            "items": { "$ref": "ipc/qordia/windows.v1.json#/definitions/WindowInfo" },
+            "definitions": {}
+        });
+        let Inlined { rust, shared, .. } = inline(&repo_root(), "schemas/x.json", schema).unwrap();
+        assert_eq!(rust["definitions"], json!({ "WindowInfo": {} }));
+        let module = "ipc_qordia_windows_v1".to_owned();
+        let name = "WindowInfo".to_owned();
         assert_eq!(shared, [Shared { name, module }]);
     }
 

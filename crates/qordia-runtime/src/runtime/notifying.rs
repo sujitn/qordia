@@ -150,8 +150,9 @@ impl Runtime {
     }
 
     /// Tells the user, through the operating system, why the desk does without the modules of
-    /// `reasons`, in one notification.
+    /// `reasons`, in one notification, and keeps them for a developer to inspect.
     pub fn left_out(&self, reasons: &[String]) {
+        reasons.clone_into(&mut lock(&self.left_out));
         let Some(first) = reasons.first() else {
             return;
         };
@@ -200,9 +201,7 @@ impl Runtime {
             notification,
             type_: NotificationCreatedType::NotificationCreated,
         });
-        self.ports
-            .events
-            .publish(&event, core::slice::from_ref(center));
+        self.announce(&event, core::slice::from_ref(center));
     }
 
     /// Shows `notification` as the operating system's, under its sender's name and without its

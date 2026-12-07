@@ -120,7 +120,7 @@ impl Runtime {
         }
         if let Some((listener, request)) = asked {
             let event = Event::ChoiceRequested(request);
-            self.ports.events.publish(&event, &[listener]);
+            self.announce(&event, &[listener]);
         }
     }
 
@@ -144,7 +144,7 @@ impl Runtime {
         drop(choosing);
         for request in waiting {
             let event = Event::ChoiceRequested(request);
-            self.ports.events.publish(&event, core::slice::from_ref(me));
+            self.announce(&event, core::slice::from_ref(me));
         }
     }
 
@@ -218,9 +218,7 @@ impl Runtime {
                 id: pending.request.id,
                 type_: ChoiceCancelledType::ChoiceCancelled,
             });
-            self.ports
-                .events
-                .publish(&event, core::slice::from_ref(listener));
+            self.announce(&event, core::slice::from_ref(listener));
         }
         (pending.reply)(Ok(Answer::Choice(None)));
     }

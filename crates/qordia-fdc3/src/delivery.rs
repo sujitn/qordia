@@ -2,7 +2,7 @@
 
 use qordia_core::{InstanceId, Limit, json_length};
 use qordia_types::fdc3::{AppProvidableContextMetadata, ChannelError, Context, ContextMetadata};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::agent::Agent;
 use crate::codec;
@@ -69,6 +69,14 @@ impl Agent {
 /// # Errors
 ///
 /// `MalformedContext` when its `type` is not a non-empty string.
+/// `value` as a JSON object, or `None` when it is not one.
+pub(crate) fn object(value: Value) -> Option<Map<String, Value>> {
+    match value {
+        Value::Object(fields) => Some(fields),
+        _ => None,
+    }
+}
+
 pub(crate) fn context_type(context: &Context) -> Result<&str, ChannelError> {
     let context_type = context.0.get("type").and_then(Value::as_str);
     let context_type = context_type.filter(|t| !t.is_empty());

@@ -75,6 +75,8 @@ export interface DeskOptions {
    * session, and `createDesk` resolves once each has activated.
    */
   modules?: TestModule[];
+  /** Starts the desk as `--dev` does, so that a module granted `desk.inspect` may inspect it. */
+  dev?: boolean;
 }
 
 /** A module of a test desk. */
@@ -126,7 +128,7 @@ export async function createDesk(
   await loadRuntime();
   const modules = JSON.stringify((options.modules ?? []).map((module) => module.manifest));
   const desk = new WasmDesk(
-    deskCall(() => new Desk(JSON.stringify(manifest), modules, now())),
+    deskCall(() => new Desk(JSON.stringify(manifest), modules, now(), options.dev ?? false)),
     options,
   );
   await desk.start();

@@ -4,12 +4,14 @@ use core::time::Duration;
 use std::mem;
 
 use qordia_core::{AppId, InstanceId, Timestamp, lock};
+use qordia_permissions::Command;
 use qordia_types::workspace_v1::{SavedWindow, WorkspaceSnapshot};
 use qordia_windows::{Monitor, Spot, restore};
 use qordia_workspace::{Key, Layouts, UserKey};
 
 use super::Runtime;
 use super::answers::Answer;
+use super::calls::need;
 use super::saving::Save;
 use super::windows::Start;
 use crate::error::RuntimeError;
@@ -52,6 +54,27 @@ pub(super) struct Layout {
 }
 
 impl Runtime {
+    /// The calls about workspaces, most of them about `name`.
+    pub(super) fn run_workspaces(
+        &self,
+        command: Command,
+        name: Option<Key>,
+    ) -> Result<Answer, RuntimeError> {
+        match command {
+            Command::ListWorkspaces => {
+                return Ok(Answer::Workspaces(self.layouts(self.user()?).list()?));
+            }
+            Command::RestoreWorkspace => self.restore_workspace(&need(name, "name")?)?,
+            Command::DeleteWorkspace => self.layouts(self.user()?).remove(&need(name, "name")?)?,
+            Command::SetDefaultWorkspace => self.set_default_workspace(name.as_ref())?,
+            other => {
+                let why = format!("`{}` is not a call", other.name());
+                return Err(RuntimeError::BadCall(why));
+            }
+        }
+        Ok(Answer::Passed)
+    }
+
     /// `restore_workspace`: closes every window, and then opens the workspace `name`.
     pub(super) fn restore_workspace(&self, name: &Key) -> Result<(), RuntimeError> {
         let user = self.user()?;

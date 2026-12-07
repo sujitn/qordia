@@ -55,6 +55,9 @@ pub enum RuntimeError {
         /// The permission.
         permission: Permission,
     },
+    /// Only a desk started with `--dev` may be inspected.
+    #[error("`desk.inspect` works only on a desk started with `--dev`")]
+    NotDev,
     /// No module of the desk contributes a command with this id.
     #[error("no module of the desk contributes the command `{0}`")]
     NoCommand(String),
@@ -120,9 +123,10 @@ impl Classify for RuntimeError {
             }
             Self::Agent(rejection) => rejection.code(),
             Self::Denied(denied) => denied.code(),
-            Self::NotAnApp(_) | Self::NotTheHolder { .. } | Self::NotOwnCommand { .. } => {
-                ErrorCode::PermissionDenied
-            }
+            Self::NotAnApp(_)
+            | Self::NotTheHolder { .. }
+            | Self::NotOwnCommand { .. }
+            | Self::NotDev => ErrorCode::PermissionDenied,
             Self::BadCall(_) => ErrorCode::InvalidInput,
             Self::OpenTimeout => ErrorCode::Timeout,
         }
@@ -133,10 +137,9 @@ impl Classify for RuntimeError {
 /// [`Limit::ErrorMessageChars`] characters. Every error that crosses a boundary goes
 /// through here.
 pub fn to_platform_error(error: &(impl Classify + Display)) -> PlatformError {
-    let max = Limit::ErrorMessageChars.max();
     PlatformError {
         code: error.code(),
-        message: error.to_string().chars().take(max).collect(),
+        message: Limit::ErrorMessageChars.cut(&error.to_string()),
         details: serde_json::Map::new(),
     }
 }

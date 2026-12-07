@@ -5,6 +5,7 @@ mod apps;
 mod channels;
 mod connections;
 mod holding;
+mod inspect;
 mod intents;
 mod listeners;
 mod members;

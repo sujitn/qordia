@@ -125,11 +125,16 @@ pub enum Limit {
     PendingNotifications,
     /// Most notifications the operating system shows in ten seconds.
     SystemNotifications,
+    /// Most bytes of contexts in one snapshot of a desk started with `--dev` (1 MiB). Contexts
+    /// past it are left out.
+    InspectedContextBytes,
+    /// Most entries of what happened lately that a desk started with `--dev` keeps.
+    Activity,
 }
 
 impl Limit {
     /// Every limit, so tests can hit each one.
-    pub const ALL: [Self; 56] = [
+    pub const ALL: [Self; 58] = [
         Self::ContextPayloadBytes,
         Self::ListenersPerChannel,
         Self::WindowsPerApp,
@@ -186,6 +191,8 @@ impl Limit {
         Self::NotificationButtons,
         Self::PendingNotifications,
         Self::SystemNotifications,
+        Self::InspectedContextBytes,
+        Self::Activity,
     ];
 
     /// The largest allowed value.
@@ -194,6 +201,7 @@ impl Limit {
         match self {
             Self::ContextPayloadBytes
             | Self::ChannelContextBytes
+            | Self::InspectedContextBytes
             | Self::ManifestBytes
             | Self::IconBytes => 1024 * 1024,
             Self::BundleFileBytes => 32 * 1024 * 1024,
@@ -212,6 +220,7 @@ impl Limit {
             Self::Workspaces
             | Self::AppChannels
             | Self::PrivateChannels
+            | Self::Activity
             | Self::ContextTypesPerChannel
             | Self::IntentsPerApp
             | Self::PendingDeliveries
@@ -307,7 +316,15 @@ impl Limit {
             Self::NotificationButtons => "notification_buttons",
             Self::PendingNotifications => "pending_notifications",
             Self::SystemNotifications => "system_notifications",
+            Self::InspectedContextBytes => "inspected_context_bytes",
+            Self::Activity => "activity",
         }
+    }
+
+    /// `text` cut to the cap, in characters.
+    #[must_use]
+    pub fn cut(self, text: &str) -> String {
+        text.chars().take(self.max()).collect()
     }
 
     /// Checks `actual` against the cap. Reaching the cap exactly is allowed.

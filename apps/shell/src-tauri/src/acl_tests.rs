@@ -189,6 +189,7 @@ const GET_SETTING: &str = "plugin:qordia|get_setting";
 const SET_SETTING: &str = "plugin:qordia|set_setting";
 const JOIN: &str = "plugin:qordia|join_channel";
 const SESSION: &str = "plugin:qordia|get_session";
+const INSPECT: &str = "plugin:qordia|inspect_desk";
 const SHORTCUT: &str = "plugin:global-shortcut|register";
 
 #[test]
@@ -310,6 +311,7 @@ fn an_app_is_denied_the_module_commands() {
         DOCK_ITEMS,
         GET_SETTING,
         SET_SETTING,
+        INSPECT,
     ];
     let cases = commands.map(|command| {
         (
