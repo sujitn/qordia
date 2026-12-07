@@ -184,7 +184,9 @@ impl<R: Runtime> WindowHost for TauriWindowHost<R> {
 /// Shows `window` and leaves the keyboard where it is. tao gives the keyboard to each window it
 /// shows, so on Windows the system shows it, and tao counts it hidden until [`WindowHost::focus`].
 fn show_quietly<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
-    edges::look_later(window.app_handle());
+    if window.is_maximized()? {
+        edges::look_later(window.app_handle());
+    }
     #[cfg(windows)]
     if system_show(window, winsafe::co::SW::SHOWNOACTIVATE)? {
         return Ok(());

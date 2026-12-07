@@ -87,12 +87,12 @@ forgotten, so the only sign that it forgot is that it takes a second registratio
   back while its title bar lies on a monitor, even under a strip, only once it does not, as when
   its monitor has gone.
 - Not every display has the system fit maximised windows to the new work area (below), so the
-  adapter does it for the system. Two seconds after a strip is last kept or given back, or a window
-  of the desk shows, it fits each window of the desk that shows maximised, not full screen, and
-  does not fill the work area of its monitor as the system fills it, with its frame hanging evenly
-  over each edge (`qordia-windows` has the geometry). It moves the window as the system does, so
-  the window stays maximised, is not raised and does not get the keyboard, and still restores to
-  where it was. Other programs' windows are left to the system.
+  adapter does it for the system. Two seconds after a strip is last kept or given back, or a
+  maximised window of the desk shows, it fits each window of the desk that shows maximised, not
+  full screen, and does not fill the work area of its monitor as the system fills it, with its
+  frame hanging evenly over each edge (`qordia-windows` has the geometry). It moves the window as
+  the system does, so the window stays maximised, is not raised and does not get the keyboard,
+  and still restores to where it was. Other programs' windows are left to the system.
 - If the runtime dies without giving the edge back, the shell gives it back: in a test, the work
   area was whole again within a second of the process being killed.
 - With no notifications, the module claims its edge again whenever it arranges itself. The dock
@@ -117,7 +117,10 @@ forgotten, so the only sign that it forgot is that it takes a second registratio
   after an unlock and under a bottom strip, and the desk fitted none. A probe moved the app down out
   of place there without activating it, and it stayed maximised; the next claim fitted it, the
   keyboard stayed where it was, and the app restored to where it had been before it was maximised.
-  That display refused to move a maximised window into a strip that is held.
+  That display refused to move a maximised window into a strip that is held. With no strip kept,
+  an app moved out of place showed again after an unlock still out of place, and taller than the
+  monitor; the desk fitted it two seconds later. A window full screen is left alone; none is yet,
+  so that is untested.
 - The dock's position, size and auto-hide are E5 settings. A floating or auto-hiding dock will not
   reserve its edge.
 - A full-screen program opened over a reserved edge still has the dock on top of it, as now.

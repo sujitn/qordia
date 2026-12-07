@@ -27,8 +27,8 @@ pub(crate) struct Edges {
     /// The app bar of each window that keeps a strip. Only the main thread holds it.
     #[cfg(windows)]
     bars: Mutex<BTreeMap<InstanceId, Held>>,
-    /// When a strip was last kept or given back, or a window shown, until the desk looks at
-    /// maximised windows.
+    /// When a strip was last kept or given back, or a maximised window shown, until the desk looks
+    /// at maximised windows.
     #[cfg(windows)]
     changed: Mutex<Option<std::time::Instant>>,
 }
@@ -204,8 +204,8 @@ mod shell {
         *lock(&edges.changed) = Some(Instant::now());
     }
 
-    /// Has the desk look at maximised windows once [`SETTLING`] has passed, as a window shows: one
-    /// hidden as a strip was kept or given back still has the old work area.
+    /// Has the desk look at maximised windows once [`SETTLING`] has passed, as a maximised window
+    /// shows: one hidden as a strip was kept or given back may still fill the old work area.
     pub(crate) fn look_later<R: Runtime>(app: &AppHandle<R>) {
         changed(&app.state::<Edges>());
     }
