@@ -13,6 +13,7 @@ import {
   type DeskSnapshot,
   type ModuleInfo,
   type Monitor,
+  type SessionState,
   wholePosition,
   wholeSize,
 } from '@qordia/protocol';
@@ -45,7 +46,7 @@ export interface ModuleContext {
   /** The user's workspaces. Needs `workspaces.manage`. */
   readonly workspaces: Workspaces;
   /** The user's session. Signing out needs `auth.signOut`. */
-  readonly auth: Pick<Auth, 'signOut' | 'onSessionChange'>;
+  readonly auth: ModuleAuth;
   /** The choices the user makes when more than one app can handle an intent. */
   readonly intents: IntentChoices;
   /** Notifications for the user, and showing the desk's as its notification center. */
@@ -62,6 +63,12 @@ export interface ModuleContext {
   readonly channels: UserChannels;
   /** What the desk is doing, for a developer. Needs `desk.inspect`, on a desk started with `--dev`. */
   readonly inspector: Inspector;
+}
+
+/** The user's session. */
+export interface ModuleAuth extends Pick<Auth, 'signOut' | 'onSessionChange'> {
+  /** The session now, or `null` on a desk users do not sign in to. */
+  getSession(): Promise<SessionState | null>;
 }
 
 /** What the desk is doing, for a developer. */
@@ -128,7 +135,7 @@ export function createContext(
     windows,
     events,
     workspaces,
-    auth,
+    auth: { ...auth, getSession: () => connection.invoke('get_session') },
     intents: createIntents(connection),
     notifications: createModuleNotifications(connection, notifications),
     commands: createCommands(connection),

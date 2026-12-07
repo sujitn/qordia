@@ -99,7 +99,8 @@ window, such as in a test, it only returns `definition`. The context has:
   need `workspaces.manage`.
 - `channels`: `join(instanceId, channelId)`, which needs `channels.manage`, as in
   [`@qordia/platform`](platform.md).
-- `auth`: `signOut()`, which needs `auth.signOut`, and `onSessionChange(handler)`.
+- `auth`: `getSession()`, the session now, or `null` on a desk users do not sign in to;
+  `signOut()`, which needs `auth.signOut`; and `onSessionChange(handler)`.
 - `intents`: `onChoose(handler)`, which needs `intents.resolve`, makes the module the desk's
   intent resolver: see [below](#resolving-intents).
 - `notifications`: see [below](#showing-notifications).
@@ -333,8 +334,10 @@ unlisted, on a desk started with `--dev`.
 `@qordia/dock` is a bar along an edge of the primary monitor, over other windows. It has a tile
 for each of the desk's apps, which opens a window of it, then each open app window, which it
 brings to the front, with a swatch of its user channel. Pressing the swatch shows the channels to
-put the window on, and Escape hides them. Last come the desk's dock items. Its `position` setting
-is `left` (the default), `top` or `bottom`:
+put the window on, and Escape hides them. Then come the desk's dock items, and last, on a desk
+users sign in to, a power tile. Pressing it shows a Sign out button, which signs the user out;
+Escape, pressing the tile again, or going to another window hides it. Its `position` setting is `left` (the default), `top`
+or `bottom`:
 
 ```json
 { "source": "@qordia/dock", "settings": { "position": "top" } }
@@ -343,8 +346,8 @@ is `left` (the default), `top` or `bottom`:
 It shows an app's first icon, or the first letter of its title when it has none or it does not
 load. It has no taskbar button: its command `qordia.dock.show` puts it back after the user closes
 or minimises it.
-Any module with the same permissions (`apps.launch`, `windows.manage` and `channels.manage`) can
-be the desk's dock in its place.
+Any module with the same permissions (`apps.launch`, `windows.manage`, `channels.manage` and
+`auth.signOut`) can be the desk's dock in its place.
 
 `@qordia/launcher` is a search box near the top of the primary monitor. As the user types, it lists
 the desk's apps, the user's saved workspaces and the other modules' commands whose names hold what

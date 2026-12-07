@@ -224,8 +224,8 @@ pub(crate) enum Grant {
     /// app's state, the user and access tokens. Modules keep only their settings, and learn
     /// nothing of the user.
     Apps,
-    /// Every module, but no app: what concerns a module's own window and settings, and the
-    /// commands and dock items the desk's modules contribute.
+    /// Every module, but no app: what concerns a module's own window and settings, the session,
+    /// and the commands and dock items the desk's modules contribute.
     Modules,
     /// Apps and modules granted this permission.
     Listed(Permission),
@@ -253,7 +253,7 @@ impl Command {
                 Grant::Listed(Permission::NotificationsManage)
             }
             Self::InspectDesk => Grant::Listed(Permission::DeskInspect),
-            Self::GetSession | Self::SignIn | Self::CancelSignIn => Grant::BuiltIn,
+            Self::SignIn | Self::CancelSignIn => Grant::BuiltIn,
             Self::CurrentWindow
             | Self::DeleteState
             | Self::GetManifest
@@ -264,6 +264,7 @@ impl Command {
             | Self::SaveAppState
             | Self::SetState => Grant::Apps,
             Self::ShowWindow
+            | Self::GetSession
             | Self::ListMonitors
             | Self::ListCommands
             | Self::ListenCommand

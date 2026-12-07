@@ -1,5 +1,6 @@
 //! The user's session: what asks for it, what it does to the desk's windows, and the provider,
-//! browser and secret store behind it. A desk whose manifest has no `auth` is always active.
+//! browser and secret store behind it. A desk whose manifest has no `auth` is always active, and
+//! shows no session to its pages.
 
 use core::time::Duration;
 use std::sync::MutexGuard;
@@ -134,6 +135,11 @@ impl Runtime {
     /// The state of the session.
     pub(super) fn session(&self) -> SessionState {
         lock(&self.session).state
+    }
+
+    /// The session, or `None` on a desk users do not sign in to.
+    pub(super) fn session_if_any(&self) -> Option<SessionState> {
+        self.broker.as_ref().map(|_| self.session())
     }
 
     /// The user, whose apps may open.

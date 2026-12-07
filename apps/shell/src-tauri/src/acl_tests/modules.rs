@@ -5,8 +5,8 @@ use serde_json::{Value, json};
 
 use super::{
     ANSWER, CHART, COMMANDS, DOCK, DOCK_ITEMS, GET_SETTING, INSPECT, INTERCEPT, JOIN, LIST, LISTEN,
-    MODULE, MONITORS, NEWS, ON_SYSTEM, POST, SET_SETTING, SHORTCUT, SHOW, TOKEN, VERDICT, WATCH,
-    assert_denied, desk, dock_label, invoke, label, module_page,
+    MODULE, MONITORS, NEWS, ON_SYSTEM, POST, SESSION, SET_SETTING, SHORTCUT, SHOW, TOKEN, VERDICT,
+    WATCH, assert_denied, desk, dock_label, invoke, label, module_page,
 };
 
 #[test]
@@ -20,6 +20,13 @@ fn only_the_module_that_resolves_intents_answers_choices() {
     let needs =
         "module `acme.dock` needs the `intents.resolve` permission in its qordia-module.json";
     assert!(answered.contains(needs), "{answered}");
+}
+
+#[test]
+fn a_module_reads_the_session_which_is_null_on_a_desk_nobody_signs_in_to() {
+    let desk = desk();
+    let session = invoke(&desk, &dock_label(&desk), module_page(), SESSION, json!({}));
+    assert_eq!(session, Ok(Value::Null));
 }
 
 #[test]

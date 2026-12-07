@@ -68,8 +68,11 @@ async function signIn() {
  * @param {string} [problem] why the last sign-in failed, if it did
  */
 async function showSession(problem) {
-  const session = /** @type {'active' | keyof typeof REASONS} */ (await invoke('get_session'));
-  if (session === 'active') {
+  const session = /** @type {'active' | keyof typeof REASONS | null} */ (
+    await invoke('get_session')
+  );
+  // `null` is a desk nobody signs in to.
+  if (session === 'active' || session === null) {
     show([], 'You are signed in to the desk.');
     return;
   }

@@ -137,7 +137,7 @@ impl Runtime {
                 Ok(Next::Describe(self.launch(&app, start)?))
             }
             // The other session calls are for the sign-in page only.
-            Command::SignOut => self.run_session(command),
+            Command::GetSession | Command::SignOut => self.run_session(command),
             command => self.run_as(me, who, command, args, all),
         }
     }
@@ -146,7 +146,7 @@ impl Runtime {
     fn run_session(&self, command: Command) -> Result<Next, RuntimeError> {
         check_sign_in(command)?;
         match command {
-            Command::GetSession => Ok(Next::Answer(Answer::Session(self.session()))),
+            Command::GetSession => Ok(Next::Answer(Answer::Session(self.session_if_any()))),
             Command::SignIn => Ok(Next::SignIn),
             Command::CancelSignIn => {
                 self.cancel_sign_in();

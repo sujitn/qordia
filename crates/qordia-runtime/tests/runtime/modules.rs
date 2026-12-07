@@ -16,7 +16,7 @@ use qordia_windows::{
 use serde_json::{Value, json};
 use url::Url;
 
-use crate::choosing::desk_with_modules;
+use crate::choosing::{desk_with_modules, started};
 use crate::loading::{listing, load_listed};
 use crate::support::{
     CannedFetch, Desk, fixture, manifest_with_sign_in, no_fetch, now, sign_in, sign_in_page,
@@ -120,6 +120,19 @@ fn a_module_calls_with_its_own_permissions() {
     assert_eq!(app.error().1, "`show_window` is for modules, not apps");
     let app = desk.call(&dock, Command::CurrentModule, &json!({}));
     assert_eq!(app.ok(), Value::Null);
+}
+
+#[test]
+fn a_module_reads_the_session_which_is_null_on_a_desk_nobody_signs_in_to() {
+    let session = |desk: &Desk, module: &InstanceId| {
+        let module = Caller::Module(module.clone());
+        desk.call_as(&module, Command::GetSession, &json!({}))
+    };
+    let (desk, module) = signed_in();
+    assert_eq!(session(&desk, &module).ok(), "active");
+    let (desk, opened) = started(&[audit()]);
+    let (_, module) = opened.iter().find(|(id, _)| id == "acme.audit").unwrap();
+    assert_eq!(session(&desk, module).ok(), Value::Null);
 }
 
 #[test]

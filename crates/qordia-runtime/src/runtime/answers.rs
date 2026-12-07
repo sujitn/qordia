@@ -32,8 +32,8 @@ pub enum Answer {
     Token(#[serde(serialize_with = "expose")] AccessToken),
     /// `get_user`.
     User(User),
-    /// `get_session`.
-    Session(SessionState),
+    /// `get_session`: `null` on a desk users do not sign in to.
+    Session(Option<SessionState>),
     /// `get_state` and `get_saved_state`: `null` when there is none.
     Value(Option<Value>),
     /// `list_workspaces`.

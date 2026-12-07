@@ -35,10 +35,9 @@ fn apps_open_once_the_user_has_signed_in() {
 }
 
 #[test]
-fn a_desk_without_sign_in_is_active_from_the_start() {
+fn a_desk_without_sign_in_opens_its_apps_from_the_start() {
     let desk = desk();
     desk.runtime.start();
-    assert_eq!(sign_in_page(&desk, Command::GetSession).ok(), "active");
     let opened = desk.host.take();
     let keys = opened.iter().filter_map(|request| match request {
         Request::Open(spec) => Some(spec.key.as_str()),

@@ -23,6 +23,7 @@ export {
   type Position,
   QordiaError,
   type Rect,
+  type SessionState,
   type Size,
   type WindowInfo,
 } from '@qordia/protocol';
@@ -34,7 +35,7 @@ export type {
   UserChannels,
 } from '@qordia/platform';
 export type { Commands, Dock } from './commands';
-export type { Inspector, ModuleContext, ThisWindow } from './context';
+export type { Inspector, ModuleAuth, ModuleContext, ThisWindow } from './context';
 export { type ModuleDefinition, defineModule, runModule } from './define';
 export type { ChoiceRequest, IntentChoices } from './intents';
 export type { Broadcast, Interceptors, Verdict } from './interceptors';

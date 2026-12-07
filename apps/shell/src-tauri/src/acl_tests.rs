@@ -214,7 +214,8 @@ fn an_app_runs_the_commands_its_permissions_grant() {
 fn the_sign_in_page_signs_in_and_nothing_else() {
     let desk = desk();
     let session = invoke(&desk, SIGN_IN, local_page(), SESSION, json!({}));
-    assert_eq!(session.unwrap(), "active");
+    // The desk has no sign-in, so no session.
+    assert_eq!(session.unwrap(), Value::Null);
     let why = "the sign-in page, for another call";
     let cases = [LIST, LAUNCH, NOTIFY].map(|command| (why, SIGN_IN, local_page(), command));
     assert_denied(&desk, &cases);
@@ -316,6 +317,7 @@ fn an_app_is_denied_the_module_commands() {
         GET_SETTING,
         SET_SETTING,
         INSPECT,
+        SESSION,
     ];
     let cases = commands.map(|command| {
         (

@@ -181,6 +181,48 @@ describe("the dock's windows and place", () => {
   });
 });
 
+describe("the dock's sign-out", () => {
+  const signedIn = { ...desk, auth: { issuer: 'https://login.acme.example', clientId: 'q' } };
+
+  it('signs the user out once they confirm, and Escape or leaving takes the offer back', async () => {
+    const deactivate = vi.fn();
+    const definition = { ...dock, deactivate };
+    await createDesk(signedIn, { modules: [{ manifest: manifest as ModuleManifest, definition }] });
+    const offer = await found('[aria-label="Sign out…"]');
+    offer.focus();
+    offer.click();
+    const confirm = await found('.q-dock-confirm');
+    expect(offer.getAttribute('aria-expanded')).toBe('true');
+    // A held Enter that showed the button goes on to the tile, not to the button.
+    expect(document.activeElement).toBe(offer);
+
+    offer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(document.querySelector('.q-dock-confirm')).toBeNull();
+    for (const leave of [
+      () => document.body.dispatchEvent(new Event('pointerdown', { bubbles: true })),
+      () => window.dispatchEvent(new Event('blur')),
+    ]) {
+      offer.click();
+      await found('.q-dock-confirm');
+      leave();
+      expect(document.querySelector('.q-dock-confirm')).toBeNull();
+    }
+    expect(confirm.isConnected).toBe(false);
+    expect(deactivate).not.toHaveBeenCalled();
+    offer.click();
+    (await found('.q-dock-confirm')).click();
+    await vi.waitFor(() => {
+      expect(deactivate).toHaveBeenCalledOnce();
+    });
+  });
+
+  it('offers none on a desk nobody signs in to', async () => {
+    await docked();
+    await found('[aria-label="Apps"]');
+    expect(document.querySelector('[aria-label="Sign out…"]')).toBeNull();
+  });
+});
+
 describe('the dock, as any module', () => {
   it("runs the buttons the desk's modules contribute", async () => {
     const shown = vi.fn();

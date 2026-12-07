@@ -163,14 +163,14 @@ fn listed(who: Principal<'_>, needs: Permission) -> Result<(), Denied> {
 }
 
 /// Whether the runtime's own sign-in page may call `command`: those for the runtime's own pages,
-/// and signing out.
+/// reading the session and signing out.
 ///
 /// # Errors
 ///
 /// [`Denied::NotForSignIn`] when it may not.
 pub fn check_sign_in(command: Command) -> Result<(), Denied> {
     match (command.grant(), command) {
-        (Grant::BuiltIn, _) | (_, Command::SignOut) => Ok(()),
+        (Grant::BuiltIn, _) | (_, Command::GetSession | Command::SignOut) => Ok(()),
         _ => Err(Denied::NotForSignIn(command)),
     }
 }
@@ -259,6 +259,7 @@ mod tests {
             (Command::SignIn, false),
             (Command::ShowWindow, false),
             (Command::ListMonitors, false),
+            (Command::GetSession, false),
             (Command::CurrentModule, true),
         ] {
             assert_eq!(access.commands.contains(&command), allowed, "{command:?}");

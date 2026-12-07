@@ -39,6 +39,12 @@ main.q-dock-side .q-dock-group + .q-dock-group {
   font-weight: 600;
 }
 .q-dock-tile img { width: 24px; height: 24px; }
+.q-dock-tile svg { width: 20px; height: 20px; }
+.q-dock-confirm {
+  font-size: 10px;
+  line-height: 1.1;
+  box-shadow: inset 0 0 0 1px var(--q-border, GrayText);
+}
 .q-dock-swatch {
   flex: none;
   width: 14px;
@@ -180,6 +186,69 @@ function swatch(
 /** The channel's name for people. */
 function nameOf(channel: Channel): string {
   return channel.displayMetadata?.name ?? channel.id;
+}
+
+/**
+ * A tile that offers to sign the user out: it shows a Sign out button, which calls `signOut`.
+ * Pressing the tile again, Escape, a press or the keyboard going elsewhere in the dock, or going
+ * to another window hides the button. It leaves the keyboard on the tile, so a held key that
+ * shows the button does not press it.
+ */
+export function signOutTile(signOut: () => void): HTMLElement {
+  const part = group('Session');
+  const confirm = button('Sign out', 'q-flat q-dock-tile q-dock-confirm', signOut);
+  const expand = (expanded: boolean): void => {
+    if (expanded) {
+      part.append(confirm);
+    } else {
+      confirm.remove();
+    }
+    offer.setAttribute('aria-expanded', String(expanded));
+  };
+  // By what happens elsewhere, not by focus leaving the tile: WebKit does not focus a pressed
+  // button, so the button would go before the press reached it.
+  const elsewhere = (event: Event): void => {
+    if (confirm.isConnected && !(event.target instanceof Node && part.contains(event.target))) {
+      expand(false);
+    }
+  };
+  const offer = labelled('q-flat q-dock-tile', 'Sign out…', () => {
+    expand(!confirm.isConnected);
+  });
+  offer.append(powerIcon());
+  offer.setAttribute('aria-expanded', 'false');
+  part.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && confirm.isConnected) {
+      expand(false);
+      offer.focus();
+    }
+  });
+  document.addEventListener('pointerdown', elsewhere);
+  document.addEventListener('focusin', elsewhere);
+  window.addEventListener('blur', elsewhere);
+  part.append(offer);
+  return part;
+}
+
+/** A power symbol in the text's colour. */
+function powerIcon(): SVGSVGElement {
+  const SVG = 'http://www.w3.org/2000/svg';
+  const icon = document.createElementNS(SVG, 'svg');
+  const look = {
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    'stroke-width': '2',
+    'stroke-linecap': 'round',
+    'aria-hidden': 'true',
+  };
+  for (const [name, value] of Object.entries(look)) {
+    icon.setAttribute(name, value);
+  }
+  const path = document.createElementNS(SVG, 'path');
+  path.setAttribute('d', 'M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0');
+  icon.append(path);
+  return icon;
 }
 
 /**

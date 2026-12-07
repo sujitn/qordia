@@ -1,7 +1,7 @@
 /**
  * Qordia's dock: a bar along an edge of the primary monitor. It opens the desk's apps, shows each
- * open app window and the user channel it is on, puts windows on other channels, and runs the
- * buttons the desk's modules contribute.
+ * open app window and the user channel it is on, puts windows on other channels, runs the buttons
+ * the desk's modules contribute, and signs the user out on a desk they sign in to.
  *
  * @packageDocumentation
  */
@@ -18,7 +18,16 @@ import {
 import { adoptKit, failures, onScaleChange, serially } from '@qordia/ui-kit';
 
 import manifest from '../qordia-module.json';
-import { CSS, type WindowActions, focusKey, group, redraw, tile, windowEntry } from './parts';
+import {
+  CSS,
+  type WindowActions,
+  focusKey,
+  group,
+  redraw,
+  signOutTile,
+  tile,
+  windowEntry,
+} from './parts';
 
 /** How thick the dock is, in logical pixels: as wide as its manifest opens it. */
 const THICKNESS = manifest.window.width;
@@ -132,15 +141,23 @@ function openWindows(
 export default defineModule({
   async activate(ctx) {
     adoptKit(CSS);
-    const { module, fdc3, windows, dock, settings, events, window, commands } = ctx;
-    const [apps, channels, items] = await Promise.all([
+    const { module, fdc3, windows, dock, settings, events, window, commands, auth } = ctx;
+    const [apps, channels, items, session] = await Promise.all([
       windows.apps(),
       fdc3.getUserChannels(),
       dock.items(),
+      auth.getSession(),
     ]);
     const shown = openWindows(ctx, apps, channels);
     const bar = document.createElement('main');
     bar.append(appTiles(ctx, apps), shown.element, itemTiles(ctx, items));
+    if (session !== null) {
+      bar.append(
+        signOutTile(() => {
+          auth.signOut().catch(failed('sign out'));
+        }),
+      );
+    }
     document.body.replaceChildren(bar);
     const arrange = serially(async () => {
       const edge = await settings.get('position');

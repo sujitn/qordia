@@ -212,7 +212,7 @@ fn an_app_reads_its_own_manifest_entry() {
 fn the_sign_in_page_signs_in_and_out_and_nothing_else() {
     let desk = desk();
     let call = |command, args: &Value| desk.call_as(&Caller::SignIn, command, args);
-    assert_eq!(call(Command::GetSession, &json!({})).ok(), "active");
+    assert_eq!(call(Command::GetSession, &json!({})).ok(), Value::Null);
     for (command, args) in [
         (Command::ListApps, json!({})),
         (Command::LaunchApp, ladder()),
