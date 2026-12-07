@@ -14,8 +14,8 @@ use tauri::utils::acl::capability::{
 use tauri::utils::url::UrlPattern;
 use tauri::{Manager, Runtime};
 
-use crate::launcher::LAUNCHER;
 use crate::plugin::PLUGIN;
+use crate::sign_in::SIGN_IN;
 use crate::{AdapterError, bundle_scheme, window_pattern};
 
 struct Granted(Capability);
@@ -26,8 +26,8 @@ impl RuntimeCapability for Granted {
     }
 }
 
-/// Puts every app's and module's access in force, plus that of the built-in launcher, each from
-/// its own pages.
+/// Puts every app's and module's access in force, plus that of the sign-in page, each from its
+/// own pages.
 ///
 /// # Errors
 ///
@@ -37,8 +37,8 @@ pub fn grant<R: Runtime, M: Manager<R>>(
     apps: &[Access],
     modules: &[Access],
 ) -> Result<(), AdapterError> {
-    let commands = qordia_permissions::launcher_commands();
-    let launcher = capability(LAUNCHER, LAUNCHER.to_owned(), &Origin::Local, &commands);
+    let commands = qordia_permissions::sign_in_commands();
+    let sign_in = capability(SIGN_IN, SIGN_IN.to_owned(), &Origin::Local, &commands);
     let apps = apps.iter().map(|access| (Kind::App, access));
     let modules = modules.iter().map(|access| (Kind::Module, access));
     let pages = apps.chain(modules).map(|(kind, a)| {
@@ -50,7 +50,7 @@ pub fn grant<R: Runtime, M: Manager<R>>(
             &a.commands,
         )
     });
-    for granted in core::iter::once(launcher).chain(pages) {
+    for granted in core::iter::once(sign_in).chain(pages) {
         let granted = granted?;
         let key = granted.0.identifier.clone();
         manager

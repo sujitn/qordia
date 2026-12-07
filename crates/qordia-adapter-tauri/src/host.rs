@@ -11,8 +11,8 @@ use tauri::{
     WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 
-use crate::launcher::{LAUNCHER, show_launcher};
 use crate::reports::{News, Reports};
+use crate::sign_in::{SIGN_IN, raise};
 use crate::webview::{may_visit, origin, preload, webview_url};
 use crate::{page_of, window_label, window_of};
 
@@ -123,7 +123,7 @@ impl<R: Runtime> WindowHost for TauriWindowHost<R> {
         let mut hidden = lock(&hidden.0);
         *hidden = !shown;
         let mut windows = self.app.webview_windows();
-        windows.remove(LAUNCHER);
+        windows.remove(SIGN_IN);
         // Modules' windows show only when their modules want them shown.
         windows.retain(|label, _| !matches!(page_of(label), Some((Kind::Module, _))));
         for (label, window) in windows {
@@ -134,21 +134,21 @@ impl<R: Runtime> WindowHost for TauriWindowHost<R> {
         }
     }
 
-    fn show_launcher(&self, shown: bool) {
-        if let Some(launcher) = self.app.get_webview_window(LAUNCHER) {
+    fn show_sign_in(&self, shown: bool) {
+        if let Some(page) = self.app.get_webview_window(SIGN_IN) {
             // It reloads to show the session as it is now.
-            let done = if shown {
-                launcher.reload()
-            } else {
-                launcher.close()
-            };
+            let done = if shown { page.reload() } else { page.close() };
             if let Err(error) = done {
-                tracing::warn!(%error, "cannot reload or close the launcher");
+                tracing::warn!(%error, "cannot reload or close the sign-in page");
             }
         }
         if shown {
-            show_launcher(&self.app);
+            raise(&self.app);
         }
+    }
+
+    fn raise_sign_in(&self) {
+        raise(&self.app);
     }
 
     fn quit(&self) {

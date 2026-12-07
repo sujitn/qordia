@@ -25,7 +25,7 @@ pub(crate) fn webview_url(spec: &WindowSpec) -> Result<WebviewUrl, HostError> {
 
 /// Whether a window of `kind`, whose pages are at `home`, may go to `url`. Tauri gives a page on
 /// any of the runtime's schemes the window's local capability, so no window goes to another app's
-/// or module's page, or the launcher's. A module's window stays on its own page.
+/// or module's page, or the sign-in page. A module's window stays on its own page.
 pub(crate) fn may_visit(kind: Kind, home: &str, url: &Url) -> bool {
     let at_home = url.as_str().strip_prefix(home);
     at_home.is_some_and(|rest| rest.starts_with('/')) || (kind == Kind::App && !served_here(url))

@@ -510,9 +510,9 @@ pub struct Platform {
     pub icon: ::std::option::Option<::std::string::String>,
     ///Stable id of this desk: lowercase letters, digits and hyphens, such as `acme-trading`. Each desk keeps its own data, storage and single-instance lock under it.
     pub id: ::std::string::String,
-    ///Display name, shown in the tray, the launcher and the start-up prompt.
+    ///Display name, shown in the tray, the sign-in page and the start-up prompt.
     pub name: ::std::string::String,
-    ///The `id` of the workspace to open at start-up. Without it, only the launcher opens.
+    ///The `id` of the workspace to open at start-up. Without it, no app opens.
     #[serde(
         rename = "startWorkspace",
         skip_serializing_if = "::std::option::Option::is_none"

@@ -13,11 +13,11 @@ mod calls;
 mod capability;
 mod desk;
 mod host;
-mod launcher;
 mod notifier;
 mod pages;
 mod plugin;
 mod reports;
+mod sign_in;
 mod system;
 mod webview;
 
@@ -30,12 +30,12 @@ use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
 
 pub use bundle::{serve_bundles, serve_modules};
 pub use capability::grant;
-pub use desk::{confirm_link, icon, keep_running_in_tray, report_failure, tray};
+pub use desk::{confirm_link, icon, keep_running_in_tray, report_failure, tray, with_desk};
 pub use host::TauriWindowHost;
-pub use launcher::{LAUNCHER, show_launcher};
 pub use notifier::OsNotifier;
 pub use pages::{Pages, manage_pages};
 pub use plugin::plugin;
+pub use sign_in::SIGN_IN;
 pub use system::{OsPresence, OsRandom, SystemClock};
 
 /// What the labels, schemes and capabilities of windows of `kind` start with. An app and a module
@@ -136,7 +136,7 @@ mod tests {
         assert_eq!(page_of(&label), Some((Kind::Module, instance)));
         assert_eq!(window_pattern(Kind::Module, &key), "module:chart:*");
         assert_eq!(bundle_scheme(Kind::Module, &key), "module-chart");
-        for other in [LAUNCHER, "app:chart", "app:chart:", "main"] {
+        for other in [SIGN_IN, "app:chart", "app:chart:", "main"] {
             assert_eq!(page_of(other), None, "{other}");
         }
     }

@@ -1,4 +1,4 @@
-//! The `qordia` Tauri plugin: the IPC commands app and module pages and the built-in launcher
+//! The `qordia` Tauri plugin: the IPC commands app and module pages and the sign-in page
 //! call, each allowed per window by the capability `grant` adds, what happens to their windows,
 //! and the runtime's clock tick.
 //!

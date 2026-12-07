@@ -16,7 +16,7 @@ import { call, closed, evaluate, info, invoke, openApp, page, poll } from '../ru
 import { build, deskFolders, drive, forget, testApp, writeDesk } from '../runtime/launch.mjs';
 import { recordDesk } from '../runtime/record.mjs';
 import { AUDIENCE } from '../sign-in/provider.mjs';
-import { LAUNCHER, clickSignIn, serveSignIn } from '../sign-in/serve.mjs';
+import { SIGN_IN_PAGE, clickSignIn, serveSignIn } from '../sign-in/serve.mjs';
 import { signIn } from '../sign-in/user.mjs';
 import {
   DATABASES,
@@ -124,7 +124,7 @@ async function check(desk, service, signing) {
  * @param {Recorder} recorder
  */
 async function atHome(port, service, recorder) {
-  await clickSignIn(await page(port, LAUNCHER, 60_000));
+  await clickSignIn(await page(port, SIGN_IN_PAGE, 60_000));
   const chart = await openApp(port, 'app-chart');
   await recorder.watch(chart);
   await evaluate(chart, `localStorage.setItem('mark', '${MARKS.page}')`);
@@ -195,7 +195,7 @@ async function race(port, service, chart, instanceId) {
  * @param {number} port
  */
 async function atTheOffice(port) {
-  await clickSignIn(await page(port, LAUNCHER, 60_000));
+  await clickSignIn(await page(port, SIGN_IN_PAGE, 60_000));
   const chart = await openApp(port, 'app-chart');
   await movedTo(chart, { position: POSITION, size: SIZE });
   deepEqual(await call(chart, 'get_saved_state'), { zoom: 2 });

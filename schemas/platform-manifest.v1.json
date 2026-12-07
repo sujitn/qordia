@@ -51,7 +51,7 @@
           "type": "string"
         },
         "name": {
-          "description": "Display name, shown in the tray, the launcher and the start-up prompt.",
+          "description": "Display name, shown in the tray, the sign-in page and the start-up prompt.",
           "type": "string"
         },
         "icon": {
@@ -60,7 +60,7 @@
           "format": "uri-reference"
         },
         "startWorkspace": {
-          "description": "The `id` of the workspace to open at start-up. Without it, only the launcher opens.",
+          "description": "The `id` of the workspace to open at start-up. Without it, no app opens.",
           "type": "string"
         }
       }

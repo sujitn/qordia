@@ -329,9 +329,9 @@ pub(crate) fn desk_with(
     }
 }
 
-/// The launcher's page calls `command`.
-pub(crate) fn launcher(desk: &Desk, command: Command) -> Answered {
-    desk.call_as(&Caller::Launcher, command, &json!({}))
+/// The sign-in page calls `command`.
+pub(crate) fn sign_in_page(desk: &Desk, command: Command) -> Answered {
+    desk.call_as(&Caller::SignIn, command, &json!({}))
 }
 
 /// The provider and the browser do once what they were asked.
@@ -343,9 +343,9 @@ pub(crate) fn respond(desk: &Desk) {
     }
 }
 
-/// Signs the user in, and returns the answer the launcher got.
+/// Signs the user in, and returns the answer the sign-in page got.
 pub(crate) fn sign_in(desk: &Desk) -> Answered {
-    let answer = launcher(desk, Command::SignIn);
+    let answer = sign_in_page(desk, Command::SignIn);
     // The sign-in page's address, the page itself, and the code.
     for _ in 0..3 {
         respond(desk);

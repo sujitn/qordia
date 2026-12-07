@@ -68,8 +68,11 @@ pub trait WindowHost: Send + Sync {
     /// Shows or hides every app window, those that open from now on too.
     fn show_apps(&self, shown: bool);
 
-    /// Shows the launcher, with the session as it is now, or closes it.
-    fn show_launcher(&self, shown: bool);
+    /// Shows the sign-in page, with the session as it is now, or closes it.
+    fn show_sign_in(&self, shown: bool);
+
+    /// Brings the sign-in page to the front as it is, so a sign-in under way goes on, or opens it.
+    fn raise_sign_in(&self);
 
     /// Ends the desk.
     fn quit(&self);

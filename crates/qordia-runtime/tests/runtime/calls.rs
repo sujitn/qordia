@@ -209,14 +209,20 @@ fn an_app_reads_its_own_manifest_entry() {
 }
 
 #[test]
-fn the_launcher_lists_and_launches_apps_and_nothing_else() {
+fn the_sign_in_page_signs_in_and_out_and_nothing_else() {
     let desk = desk();
-    let call = |command, args: &Value| desk.call_as(&Caller::Launcher, command, args);
-    let apps = call(Command::ListApps, &json!({})).ok();
-    assert_eq!(apps[0], json!({ "appId": "blotter", "title": "Blotter" }));
-    assert!(call(Command::LaunchApp, &ladder()).is_waiting());
-    let refused = call(Command::ListWindows, &json!({})).error();
-    assert_eq!(refused.0, ErrorCode::PermissionDenied);
+    let call = |command, args: &Value| desk.call_as(&Caller::SignIn, command, args);
+    assert_eq!(call(Command::GetSession, &json!({})).ok(), "active");
+    for (command, args) in [
+        (Command::ListApps, json!({})),
+        (Command::LaunchApp, ladder()),
+        (Command::ListWindows, json!({})),
+    ] {
+        let (code, message) = call(command, &args).error();
+        assert_eq!(code, ErrorCode::PermissionDenied);
+        let name = command.name();
+        assert_eq!(message, format!("the sign-in page cannot call `{name}`"));
+    }
 }
 
 #[test]

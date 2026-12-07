@@ -186,7 +186,8 @@ await commands.execute('acme.audit.show'); // From a dock, say.
 `execute` resolves once the command's module is told, and rejects with `unavailable` when it does
 not handle the command now, as before its page has loaded. Nothing runs while the desk is locked.
 A command with `"tray": true` is in the desk's tray menu, in the desk's order, above Sign out and
-Quit. Picked while nobody is signed in, it shows the sign-in page instead.
+Quit. The first is the desk's [home](manifest.md#modules). Picked while nobody is signed in, one
+shows the sign-in page instead.
 `commands.list()` gives every module's commands, and `dock.items()` the dock items, lowest `order`
 first, for a dock to show. An item's `icon` is an SVG, PNG, WebP or ICO file of at most 64 KiB,
 which the desk reads as it loads the module and gives as a `data:` URL; an icon it cannot read is

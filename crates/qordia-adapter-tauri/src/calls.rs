@@ -14,7 +14,7 @@ use serde_json::Value;
 use tauri::ipc::{Invoke, InvokeBody, InvokeError, InvokeResolver};
 use tauri::{AppHandle, Manager, Runtime};
 
-use crate::launcher::LAUNCHER;
+use crate::sign_in::SIGN_IN;
 use crate::{desk, page_of};
 
 struct Call<R: Runtime> {
@@ -63,7 +63,7 @@ pub(crate) fn queue<R: Runtime>(command: Command, invoke: Invoke<R>) {
     } = invoke;
     let webview = message.webview();
     let caller = match (webview.label(), page_of(webview.label())) {
-        (LAUNCHER, _) => Caller::Launcher,
+        (SIGN_IN, _) => Caller::SignIn,
         (_, Some((Kind::App, instance))) => Caller::App(instance),
         (_, Some((Kind::Module, instance))) => Caller::Module(instance),
         (_, None) => {

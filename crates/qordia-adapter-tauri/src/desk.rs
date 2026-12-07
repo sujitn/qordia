@@ -3,7 +3,7 @@
 
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
-use tauri::tray::TrayIconBuilder;
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, RunEvent, Runtime};
 
 use qordia_manifest::Manifest;
@@ -18,7 +18,8 @@ const SIGN_OUT: &str = "sign-out";
 const QUIT: &str = "quit";
 
 /// Adds the tray icon of the desk `manifest` describes: its name, its `icon` (or the runtime's
-/// own), and a menu of the modules' `commands`, then Sign out if users sign in, then Quit.
+/// own), and a menu of the modules' `commands`, then Sign out if users sign in, then Quit. A
+/// click shows the desk's home, and a right-click the menu.
 ///
 /// # Errors
 ///
@@ -41,6 +42,17 @@ pub fn tray<R: Runtime, M: Manager<R>>(
     let mut tray = TrayIconBuilder::with_id("desk")
         .tooltip(&manifest.platform().name)
         .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                with_desk(tray.app_handle(), Desk::show_home);
+            }
+        })
         .on_menu_event(|app, event| match event.id().as_ref() {
             SIGN_OUT => with_desk(app, Desk::sign_out),
             QUIT => with_desk(app, Desk::quit),
@@ -83,7 +95,7 @@ fn command_of(id: &str) -> Option<&str> {
 }
 
 /// Has the runtime do `this`, off the event loop, which it may be waiting for.
-fn with_desk<R: Runtime>(app: &AppHandle<R>, this: impl FnOnce(&Desk) + Send + 'static) {
+pub fn with_desk<R: Runtime>(app: &AppHandle<R>, this: impl FnOnce(&Desk) + Send + 'static) {
     if let Some(desk) = desk(app) {
         tauri::async_runtime::spawn_blocking(move || this(&desk));
     }

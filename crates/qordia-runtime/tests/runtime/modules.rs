@@ -17,7 +17,7 @@ use url::Url;
 
 use crate::choosing::desk_with_modules;
 use crate::support::{
-    CannedFetch, Desk, fixture, launcher, manifest_with_sign_in, no_fetch, now, sign_in,
+    CannedFetch, Desk, fixture, manifest_with_sign_in, no_fetch, now, sign_in, sign_in_page,
     signed_in_on,
 };
 
@@ -133,7 +133,7 @@ fn a_module_hears_of_the_windows_it_may_control_and_of_the_session() {
             .collect::<Vec<_>>()
     };
     assert_eq!(heard(desk.events.take()), ["app.launched"]);
-    launcher(&desk, Command::SignOut);
+    sign_in_page(&desk, Command::SignOut);
     assert_eq!(heard(desk.events.take()), ["session.changed"]);
 }
 
@@ -195,7 +195,7 @@ fn a_module_places_its_own_window_on_the_monitors_there_are() {
 #[test]
 fn a_new_session_gets_module_windows_of_its_own() {
     let (desk, audit) = signed_in();
-    launcher(&desk, Command::SignOut);
+    sign_in_page(&desk, Command::SignOut);
     desk.host.take();
     sign_in(&desk);
     let requests = desk.host.take();
@@ -239,7 +239,7 @@ fn a_module_whose_window_fails_to_open_stays_down() {
 #[test]
 fn a_module_window_that_opens_after_sign_out_closes() {
     let (desk, audit) = module_opening();
-    launcher(&desk, Command::SignOut);
+    sign_in_page(&desk, Command::SignOut);
     desk.wait(Duration::from_secs(1));
     assert!(desk.host.take().contains(&Request::Close(audit.clone())));
     desk.opened(&audit);
@@ -266,18 +266,18 @@ fn a_module_window_shows_when_asked_hides_while_locked_and_closes_after_sign_out
     let hidden = [
         Request::ShowApps(false),
         Request::Show(audit.clone(), false),
-        Request::ShowLauncher(true),
+        Request::ShowSignIn(true),
     ];
     assert_eq!(desk.host.take(), hidden);
     desk.come_back();
     let back = [
         Request::ShowApps(true),
         Request::Show(audit.clone(), true),
-        Request::ShowLauncher(false),
+        Request::ShowSignIn(false),
     ];
     assert_eq!(desk.host.take(), back);
 
-    launcher(&desk, Command::SignOut);
+    sign_in_page(&desk, Command::SignOut);
     desk.host.take();
     desk.wait(Duration::from_secs(1));
     assert!(desk.serve().contains(&Request::Close(audit)));

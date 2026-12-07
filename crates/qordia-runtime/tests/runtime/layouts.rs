@@ -5,13 +5,13 @@ use std::sync::Arc;
 
 use qordia_core::{InstanceId, Limit};
 use qordia_permissions::Command;
-use qordia_runtime::Caller;
+use qordia_runtime::RuntimeError;
 use qordia_types::ErrorCode;
 use qordia_windows::fakes::{Request, monitor};
 use qordia_windows::{Area, Corner, HostEvent, Spot, WindowSpec};
 use serde_json::{Value, json};
 
-use crate::support::{Answered, Desk, app, desk, desk_for, launcher, sign_in, signed_in};
+use crate::support::{Answered, Desk, app, desk, desk_for, sign_in, sign_in_page, signed_in};
 
 const SAVED: Duration = Duration::from_millis(500);
 const CHANNEL: &str = "fdc3.channel.1";
@@ -235,7 +235,7 @@ fn each_user_gets_their_own_desk() {
     let chart = joined(&desk, "chart");
     broadcast(&desk, &chart, &instrument("IBM"));
     let sign_out = || {
-        launcher(&desk, Command::SignOut);
+        sign_in_page(&desk, Command::SignOut);
         desk.wait(Duration::from_secs(1));
         desk.serve()
     };
@@ -328,9 +328,11 @@ fn nothing_else_opens_while_a_layout_waits() {
         "openRequest",
         &json!({ "app": { "appId": "chart" } }),
     );
-    let chart = json!({ "appId": "chart" });
-    let refused = desk.call_as(&Caller::Launcher, Command::LaunchApp, &chart);
-    assert_eq!(refused.error().0, ErrorCode::Conflict);
+    let refused = desk.runtime.launch_app(&app("chart"));
+    assert!(
+        matches!(refused, Err(RuntimeError::Unsettled)),
+        "{refused:?}"
+    );
     assert_eq!(apps(&desk.host.take()), [""; 0]);
     for event in closing.iter().filter_map(Request::report) {
         desk.runtime.on_host_event(&event).unwrap();

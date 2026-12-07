@@ -41,9 +41,10 @@ not running, it says so and exits.
 
 ### What the user sees
 
-The launcher, which has "Sign in" when the desk is signed out, and "Sign in" or "Sign out" when it is
-locked. While the browser is open, it has "Cancel". Cancelling, or ten minutes without an answer, goes
-back to where it was. The tray gets "Sign out".
+The runtime's own sign-in page, which has "Sign in" when the desk is signed out, and "Sign in" or
+"Sign out" when it is locked. While the browser is open, it has "Cancel". Cancelling, or ten
+minutes without an answer, goes back to where it was. Clicking the tray icon or starting the desk
+again brings the page to the front as it is. The tray gets "Sign out".
 
 ## The session
 
@@ -59,8 +60,9 @@ Each state is a type with only these moves, and a move uses the state up. So ref
 once, or from a locked desk, does not compile. Providers that rotate refresh tokens end the session
 when one is used twice, so this is also what keeps users signed in.
 
-- **Locked** hides every window but the launcher. Apps keep running but get no tokens, and
-  nothing opens: not from the launcher, not for an app that calls `fdc3.open` or raises an intent.
+- **Locked** hides every window but the sign-in page. Apps keep running but get no tokens, and
+  nothing opens: not from the launcher module, not for an app that calls `fdc3.open` or raises an
+  intent.
   Only the same user can unlock it; someone else signs out first. Locking deletes and revokes the
   refresh token, so restarting the runtime does not get round it.
 - **Signed out** deletes and revokes the refresh token, tells every app, and closes every app window

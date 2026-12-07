@@ -14,6 +14,8 @@ use super::Runtime;
 use super::answers::{Answer, Reply};
 use crate::error::{RuntimeError, to_platform_error};
 use crate::events::Event;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::startup::sign_in_link;
 
 /// How long apps have to say goodbye once the user signs out.
 const GOODBYE: Duration = Duration::from_secs(1);
@@ -53,6 +55,16 @@ impl Runtime {
     /// Takes what the provider or the browser reports.
     pub fn on_auth_report(&self, report: Report) {
         self.tell(Input::Report(report));
+    }
+
+    /// The desk is started again with `args`: a sign-in link in them goes to the sign-in, and
+    /// otherwise the desk's home shows.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn on_second_start(&self, args: &[String]) {
+        match sign_in_link(args) {
+            Some(link) => self.on_auth_report(Report::Redirected(link)),
+            None => self.show_home(),
+        }
     }
 
     /// Signs the user out, if anyone is signed in.
@@ -234,15 +246,14 @@ impl Runtime {
         }
     }
 
-    /// Shows what the session lets the user see: the desk, or the launcher, which is where they
-    /// sign in. A `new` session opens the modules and a layout of its own, and nothing of the
-    /// one before stays.
+    /// Shows what the session lets the user see: the desk, or the sign-in page. A `new` session
+    /// opens the modules and a layout of its own, and nothing of the one before stays.
     fn arrange(&self, new: bool) {
         let host = &self.ports.host;
         let Ok(user) = self.user() else {
             host.show_apps(false);
             self.show_modules(false);
-            return host.show_launcher(true);
+            return host.show_sign_in(true);
         };
         if new {
             self.open_modules();
@@ -251,21 +262,18 @@ impl Runtime {
         host.show_apps(true);
         self.show_modules(true);
         if !new {
-            let empty = self.registry().is_empty();
-            host.show_launcher(empty);
+            host.show_sign_in(false);
         }
     }
 
-    /// Opens the start workspace. Returns whether any app opens.
-    pub(super) fn launch_start_workspace(&self) -> bool {
+    /// Opens the start workspace.
+    pub(super) fn launch_start_workspace(&self) {
         let apps = self.manifest.start_workspace().map(|space| &space.apps);
-        let launched = apps.into_iter().flatten().filter(|app| {
-            let launched = self.launch_app(app);
-            launched
-                .inspect_err(|error| tracing::warn!(%error, "cannot open a start-up app"))
-                .is_ok()
-        });
-        launched.count() > 0
+        for app in apps.into_iter().flatten() {
+            if let Err(error) = self.launch_app(app) {
+                tracing::warn!(%error, "cannot open a start-up app");
+            }
+        }
     }
 
     pub(super) fn close_apps(&self) {

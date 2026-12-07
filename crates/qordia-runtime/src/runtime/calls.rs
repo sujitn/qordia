@@ -3,7 +3,9 @@
 use qordia_auth::{AppScopes, check_scopes};
 use qordia_core::{AppId, InstanceId};
 use qordia_manifest::App;
-use qordia_permissions::{Command, Principal, check_command, check_window, listed_permission};
+use qordia_permissions::{
+    Command, Denied, Principal, check_command, check_sign_in, check_window, listed_permission,
+};
 use qordia_types::fdc3::AppIntent;
 use qordia_types::notification_created_v1::Notification;
 use qordia_types::windows_v1 as wire;
@@ -25,8 +27,8 @@ pub enum Caller {
     App(InstanceId),
     /// The page of a module.
     Module(InstanceId),
-    /// The built-in launcher, until it becomes a module in M6.
-    Launcher,
+    /// The runtime's own sign-in page, which only signs the user in or out.
+    SignIn,
 }
 
 /// The arguments of every call, except what apps keep. Each command needs some of them.
@@ -103,27 +105,25 @@ impl Runtime {
     }
 
     fn run(&self, caller: &Caller, command: Command, args: &Value) -> Result<Next, RuntimeError> {
-        let me = match caller {
-            Caller::App(me) => Some((me, self.app_of(me)?.into())),
+        let (me, who) = match caller {
+            Caller::App(me) => (me, self.app_of(me)?.into()),
             Caller::Module(me) => {
                 let loaded = self.module_of(me);
                 let loaded = loaded.ok_or_else(|| WindowError::UnknownInstance(me.clone()))?;
-                Some((me, Principal::Module(loaded)))
+                (me, Principal::Module(loaded))
             }
-            Caller::Launcher => None,
+            Caller::SignIn => return self.run_session(command),
         };
-        if let Some((_, who)) = me {
-            check_command(who, command)?;
-            self.check_role(who, command)?;
-        }
+        check_command(who, command)?;
+        self.check_role(who, command)?;
         let all = args;
         let args: Args = read(all)?;
-        match (command, me) {
-            (Command::ListApps, _) => {
+        match command {
+            Command::ListApps => {
                 let apps = self.manifest.apps().iter().map(qordia_fdc3::app_metadata);
                 Ok(Next::Answer(Answer::Apps(apps.collect())))
             }
-            (Command::LaunchApp, _) => {
+            Command::LaunchApp => {
                 let app = AppId::parse(&need(args.app_id, "appId")?)?;
                 let position = args.position.map(Position::try_from).transpose()?;
                 let start = Start {
@@ -133,44 +133,53 @@ impl Runtime {
                 };
                 Ok(Next::Describe(self.launch(&app, start)?))
             }
-            (Command::GetSession, _) => Ok(Next::Answer(Answer::Session(self.session()))),
-            (Command::SignIn, _) => Ok(Next::SignIn),
-            (Command::CancelSignIn, _) => {
+            // The other session calls are for the sign-in page only.
+            Command::SignOut => self.run_session(command),
+            command => self.run_as(me, who, command, args, all),
+        }
+    }
+
+    /// The calls about the user's session, the only ones the sign-in page may make.
+    fn run_session(&self, command: Command) -> Result<Next, RuntimeError> {
+        check_sign_in(command)?;
+        match command {
+            Command::GetSession => Ok(Next::Answer(Answer::Session(self.session()))),
+            Command::SignIn => Ok(Next::SignIn),
+            Command::CancelSignIn => {
                 self.cancel_sign_in();
                 Ok(Next::Answer(Answer::Passed))
             }
-            (Command::SignOut, _) => {
+            Command::SignOut => {
                 self.sign_out();
                 Ok(Next::Answer(Answer::Passed))
             }
-            (command, me) => self.run_as(me, command, args, all),
+            command => Err(Denied::NotForSignIn(command).into()),
         }
     }
 
     /// The calls that only the page of an app or a module makes.
     fn run_as(
         &self,
-        me: Option<(&InstanceId, Principal<'_>)>,
+        me: &InstanceId,
+        who: Principal<'_>,
         command: Command,
         args: Args,
         all: &Value,
     ) -> Result<Next, RuntimeError> {
-        match (command, me) {
-            (Command::GetToken, Some((_, Principal::App(app)))) => {
+        match (command, who) {
+            (Command::GetToken, Principal::App(app)) => {
                 let scopes = need(args.scopes, "scopes")?;
                 Ok(Next::Token(check_scopes(app, &scopes)?))
             }
-            (Command::GetUser, Some((_, Principal::App(app)))) => {
+            (Command::GetUser, Principal::App(app)) => {
                 Ok(Next::Answer(Answer::User(self.broker()?.user(app)?)))
             }
-            (Command::GetManifest, Some((_, Principal::App(app)))) => {
+            (Command::GetManifest, Principal::App(app)) => {
                 Ok(Next::Answer(Answer::Manifest(Box::new(app.record.clone()))))
             }
-            (Command::SaveWorkspace, Some(_)) => Ok(Next::Save(need(args.name, "name")?)),
-            (Command::CurrentWindow, Some((me, Principal::App(_)))) => {
-                Ok(Next::Describe(me.clone()))
-            }
-            (Command::CurrentModule, Some((_, Principal::Module(loaded)))) => {
+            (Command::SaveWorkspace, _) => Ok(Next::Save(need(args.name, "name")?)),
+            (Command::CurrentWindow, Principal::App(_)) => Ok(Next::Describe(me.clone())),
+            (Command::CurrentModule, Principal::Module(loaded)) => {
                 let module = &loaded.module;
                 Ok(Next::Answer(Answer::Module(Some(ModuleInfo {
                     id: module.id.to_string(),
@@ -178,43 +187,37 @@ impl Runtime {
                     title: module.title.clone(),
                 }))))
             }
-            (Command::CurrentModule, Some((_, Principal::App(_)))) => {
-                Ok(Next::Answer(Answer::Module(None)))
-            }
+            (Command::CurrentModule, Principal::App(_)) => Ok(Next::Answer(Answer::Module(None))),
             // A module's window hides rather than closes, so its module goes on.
-            (Command::CloseWindow, Some((me, Principal::Module(_))))
-                if args.instance_id.is_none() =>
-            {
+            (Command::CloseWindow, Principal::Module(_)) if args.instance_id.is_none() => {
                 self.show_window(me, false, false)?;
                 Ok(Next::Answer(Answer::Passed))
             }
-            (Command::ShowWindow, Some((me, Principal::Module(_)))) => {
+            (Command::ShowWindow, Principal::Module(_)) => {
                 let (shown, focus) = (need(args.shown, "shown")?, args.focus.unwrap_or(false));
                 self.show_window(me, shown, focus)?;
                 Ok(Next::Answer(Answer::Passed))
             }
-            (
-                Command::Fdc3ChooseIntent | Command::ListenChoices | Command::AnswerChoice,
-                Some((me, who)),
-            ) => self.run_choices(me, who, command, args),
+            (Command::Fdc3ChooseIntent | Command::ListenChoices | Command::AnswerChoice, _) => {
+                self.run_choices(me, who, command, args)
+            }
             (
                 Command::CreateNotification | Command::ListenNotifications | Command::ShowOnSystem,
-                Some((me, who)),
+                _,
             ) => self.run_notifications(me, who, command, args, all),
             (
                 Command::ListCommands
                 | Command::ListenCommand
                 | Command::RunCommand
                 | Command::ListDockItems,
-                Some((me, who)),
+                _,
             ) => self
                 .run_commands(me, who, command, args.command, args.listening)
                 .map(Next::Answer),
-            (Command::GetSetting | Command::SetSetting, Some((_, Principal::Module(loaded)))) => {
+            (Command::GetSetting | Command::SetSetting, Principal::Module(loaded)) => {
                 self.run_settings(loaded, command, all).map(Next::Answer)
             }
-            (_, Some((me, who))) => self.run_for(me, who, command, args, all).map(Next::Answer),
-            (_, None) => Err(RuntimeError::NotAnApp(command)),
+            _ => self.run_for(me, who, command, args, all).map(Next::Answer),
         }
     }
 

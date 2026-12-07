@@ -53,19 +53,40 @@ impl Runtime {
     /// The user runs the command `id` from the desk itself, such as from its tray menu. While
     /// nobody may use the desk, the sign-in page shows instead.
     pub fn run_for_user(&self, id: &str) {
+        self.for_user(Some(id));
+    }
+
+    /// Shows the desk's home, as for a click on the tray icon or a second start of the desk: the
+    /// sign-in page while nobody may use the desk, otherwise the first command of the tray menu,
+    /// such as the launcher's.
+    pub fn show_home(&self) {
+        self.for_user(self.tray().next().map(|c| c.item.id.as_str()));
+    }
+
+    /// Runs the command `id` for the user, and tells them if it does not run.
+    fn for_user(&self, id: Option<&str>) {
         if self.user().is_err() {
-            return self.ports.host.show_launcher(true);
+            return self.ports.host.raise_sign_in();
         }
+        let Some(id) = id else {
+            return;
+        };
         if let Err(error) = self.run_command(id) {
             tracing::warn!(%error, command = id, "the user's command did not run");
+            let title = self.command(id).map_or(id, |command| &command.item.title);
+            let body = format!("It did not run: {error}");
+            self.ports.notifier.notify(title, &body);
         }
     }
 
     /// The commands the desk's tray menu lists, in the desk's order.
     #[must_use]
     pub fn tray_commands(&self) -> Vec<CommandInfo> {
-        let commands = self.modules.commands().iter();
-        commands.filter(|c| c.item.tray).map(info).collect()
+        self.tray().map(info).collect()
+    }
+
+    fn tray(&self) -> impl Iterator<Item = &Contributed<qordia_modules::Command>> {
+        self.modules.commands().iter().filter(|c| c.item.tray)
     }
 
     /// Runs the command `id`: tells the page of its module that handles it. Nothing runs while

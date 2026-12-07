@@ -19,10 +19,10 @@ use qordia_adapter_keyring::OsKeyring;
 use qordia_adapter_sqlite::SqliteStore;
 use qordia_adapter_tauri::{
     OsNotifier, OsPresence, OsRandom, SystemClock, TauriWindowHost, confirm_link, grant,
-    keep_running_in_tray, manage_pages, plugin, report_failure, serve_bundles, serve_modules,
-    show_launcher, tray,
+    keep_running_in_tray, manage_pages, plugin, report_failure, serve_bundles, serve_modules, tray,
+    with_desk,
 };
-use qordia_auth::{Report, desk_of};
+use qordia_auth::desk_of;
 use qordia_core::Limit;
 use qordia_manifest::{LocalMode, Manifest};
 use qordia_modules::Registry;
@@ -128,19 +128,10 @@ fn own_modules<R: tauri::Runtime>(context: &tauri::Context<R>) -> Option<PathBuf
     }
 }
 
-/// Shows the launcher when the desk is started again, unless that brings a sign-in back.
+/// Hands what the desk is started again with to the desk that runs.
 fn single_instance<R: tauri::Runtime>() -> TauriPlugin<R> {
-    tauri_plugin_single_instance::init(|app, args, _cwd| match sign_in_link(&args) {
-        Some(link) => {
-            if let Some(runtime) = app.try_state::<Arc<Runtime>>() {
-                let runtime = Arc::clone(&runtime);
-                // Off the event loop, which the runtime may be waiting for.
-                tauri::async_runtime::spawn_blocking(move || {
-                    runtime.on_auth_report(Report::Redirected(link));
-                });
-            }
-        }
-        None => show_launcher(app),
+    tauri_plugin_single_instance::init(|app, args, _cwd| {
+        with_desk(app, move |desk| desk.on_second_start(&args));
     })
 }
 

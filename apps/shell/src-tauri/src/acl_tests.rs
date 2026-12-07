@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use qordia_adapter_tauri::{
-    LAUNCHER, SystemClock, grant, manage_pages, plugin, serve_modules, window_label,
+    SIGN_IN, SystemClock, grant, manage_pages, plugin, serve_modules, window_label,
 };
 use qordia_auth::fakes::{FakeBrowser, FakeEntropy, FakeIdp, FakePresence, MemorySecrets};
 use qordia_core::fakes::SequentialIdGen;
@@ -187,6 +187,7 @@ const CHOICES: &str = "plugin:qordia|listen_choices";
 const GET_SETTING: &str = "plugin:qordia|get_setting";
 const SET_SETTING: &str = "plugin:qordia|set_setting";
 const JOIN: &str = "plugin:qordia|join_channel";
+const SESSION: &str = "plugin:qordia|get_session";
 
 #[test]
 fn an_app_runs_the_commands_its_permissions_grant() {
@@ -202,8 +203,16 @@ fn an_app_runs_the_commands_its_permissions_grant() {
         let (window, page) = (label(&desk, app), format!("{origin}/x"));
         assert!(invoke(&desk, &window, &page, LIST, json!({})).is_ok());
     }
-    // The built-in launcher, on its own local page.
-    assert!(invoke(&desk, LAUNCHER, local_page(), LIST, json!({})).is_ok());
+}
+
+#[test]
+fn the_sign_in_page_signs_in_and_nothing_else() {
+    let desk = desk();
+    let session = invoke(&desk, SIGN_IN, local_page(), SESSION, json!({}));
+    assert_eq!(session.unwrap(), "active");
+    let why = "the sign-in page, for another call";
+    let cases = [LIST, LAUNCH, NOTIFY].map(|command| (why, SIGN_IN, local_page(), command));
+    assert_denied(&desk, &cases);
 }
 
 #[test]
@@ -255,10 +264,10 @@ fn every_other_call_is_denied() {
             LIST,
         ),
         (
-            "the launcher's label on a remote page",
-            LAUNCHER,
+            "the sign-in page's label on a remote page",
+            SIGN_IN,
             CHART,
-            LIST,
+            SESSION,
         ),
         (
             "another port on the same host",

@@ -73,6 +73,9 @@ pub enum Denied {
     /// Only the runtime's own windows may call the command.
     #[error("`{}` is for the runtime's own pages", .0.name())]
     Reserved(Command),
+    /// The runtime's sign-in page only signs the user in or out.
+    #[error("the sign-in page cannot call `{}`", .0.name())]
+    NotForSignIn(Command),
 }
 
 impl Classify for Denied {
@@ -222,18 +225,26 @@ fn listed(who: Principal<'_>, needs: Permission) -> Result<(), Denied> {
     }
 }
 
-/// The commands the built-in launcher page gets: it signs the user in, lists the desk's apps and
-/// launches them. Until M6 the launcher is part of the runtime, not an app.
+/// Whether the runtime's own sign-in page may call `command`: those for the runtime's own pages,
+/// and signing out.
+///
+/// # Errors
+///
+/// [`Denied::NotForSignIn`] when it may not.
+pub fn check_sign_in(command: Command) -> Result<(), Denied> {
+    match (grant(command), command) {
+        (Grant::BuiltIn, _) | (_, Command::SignOut) => Ok(()),
+        _ => Err(Denied::NotForSignIn(command)),
+    }
+}
+
+/// The commands [`check_sign_in`] allows.
 #[must_use]
-pub fn launcher_commands() -> BTreeSet<Command> {
-    BTreeSet::from([
-        Command::ListApps,
-        Command::LaunchApp,
-        Command::GetSession,
-        Command::SignIn,
-        Command::CancelSignIn,
-        Command::SignOut,
-    ])
+pub fn sign_in_commands() -> BTreeSet<Command> {
+    let commands = Command::ALL.into_iter();
+    commands
+        .filter(|&command| check_sign_in(command).is_ok())
+        .collect()
 }
 
 /// Where an app's commands may be called from.
@@ -369,5 +380,21 @@ mod tests {
         assert_eq!(check_window(chart, &other), Err(denied));
         let dock = app("chart/index.html", r#""windows.manage""#);
         assert_eq!(check_window((&dock).into(), &other), Ok(()));
+    }
+
+    #[test]
+    fn the_sign_in_page_gets_the_session_calls_only() {
+        let session = [
+            Command::GetSession,
+            Command::SignIn,
+            Command::CancelSignIn,
+            Command::SignOut,
+        ];
+        assert_eq!(sign_in_commands(), BTreeSet::from(session));
+        let refused = check_sign_in(Command::ListApps).unwrap_err();
+        assert_eq!(
+            refused.to_string(),
+            "the sign-in page cannot call `list_apps`"
+        );
     }
 }

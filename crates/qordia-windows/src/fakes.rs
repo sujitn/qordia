@@ -27,8 +27,10 @@ pub enum Request {
     Show(InstanceId, bool),
     /// `WindowHost::show_apps`.
     ShowApps(bool),
-    /// `WindowHost::show_launcher`.
-    ShowLauncher(bool),
+    /// `WindowHost::show_sign_in`.
+    ShowSignIn(bool),
+    /// `WindowHost::raise_sign_in`.
+    RaiseSignIn,
     /// `WindowHost::quit`.
     Quit,
 }
@@ -59,7 +61,11 @@ impl Request {
                 instance,
                 focused: true,
             },
-            Self::Show(..) | Self::ShowApps(_) | Self::ShowLauncher(_) | Self::Quit => return None,
+            Self::Show(..)
+            | Self::ShowApps(_)
+            | Self::ShowSignIn(_)
+            | Self::RaiseSignIn
+            | Self::Quit => return None,
         })
     }
 }
@@ -178,8 +184,12 @@ impl WindowHost for FakeWindowHost {
         lock(&self.requests).push(Request::ShowApps(shown));
     }
 
-    fn show_launcher(&self, shown: bool) {
-        lock(&self.requests).push(Request::ShowLauncher(shown));
+    fn show_sign_in(&self, shown: bool) {
+        lock(&self.requests).push(Request::ShowSignIn(shown));
+    }
+
+    fn raise_sign_in(&self) {
+        lock(&self.requests).push(Request::RaiseSignIn);
     }
 
     fn quit(&self) {

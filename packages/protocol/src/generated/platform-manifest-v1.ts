@@ -79,7 +79,7 @@ export interface Platform {
    */
   id: string;
   /**
-   * Display name, shown in the tray, the launcher and the start-up prompt.
+   * Display name, shown in the tray, the sign-in page and the start-up prompt.
    */
   name: string;
   /**
@@ -87,7 +87,7 @@ export interface Platform {
    */
   icon?: string;
   /**
-   * The `id` of the workspace to open at start-up. Without it, only the launcher opens.
+   * The `id` of the workspace to open at start-up. Without it, no app opens.
    */
   startWorkspace?: string;
 }

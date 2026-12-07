@@ -9,8 +9,7 @@ use std::thread;
 use qordia_auth::{AccessToken, IdpError, Report};
 use qordia_core::{InstanceId, lock};
 use qordia_permissions::Command;
-use qordia_runtime::{Caller, StateService};
-use qordia_types::ErrorCode;
+use qordia_runtime::{RuntimeError, StateService};
 use qordia_types::state_v1::{Capabilities, StateDocument};
 use qordia_workspace::fakes::{MemoryStore, document, documents};
 use qordia_workspace::{
@@ -23,7 +22,7 @@ use crate::choosing::registry_of;
 use crate::layouts::{apps, open, save};
 use crate::modules::module_window;
 use crate::settings::{changed, set as set_setting, toasts};
-use crate::support::{Desk, ISSUER, desk_with, manifest_with_sign_in, respond, sign_in};
+use crate::support::{Desk, ISSUER, app, desk_with, manifest_with_sign_in, respond, sign_in};
 
 const THEME: &str = "shared/theme";
 
@@ -208,9 +207,11 @@ fn a_layout_follows_the_user_to_a_new_computer() {
     let office = computer(&service);
     office.wait(Duration::from_millis(4999));
     assert_eq!(apps(&office.serve()), [""; 0], "it waits for the service");
-    let chart = json!({ "appId": "chart" });
-    let refused = office.call_as(&Caller::Launcher, Command::LaunchApp, &chart);
-    assert_eq!(refused.error().0, ErrorCode::Conflict);
+    let refused = office.runtime.launch_app(&app("chart"));
+    assert!(
+        matches!(refused, Err(RuntimeError::Unsettled)),
+        "{refused:?}"
+    );
     sync(&office).unwrap();
     assert_eq!(apps(&office.serve()), ["blotter", "chart", "dock"]);
 }

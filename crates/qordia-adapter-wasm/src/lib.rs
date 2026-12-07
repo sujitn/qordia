@@ -155,7 +155,7 @@ impl Desk {
     /// When a window could not open or close.
     pub fn start(&self) -> Result<String, String> {
         self.runtime.start();
-        let (user, sign_in) = (Caller::Launcher, Command::SignIn);
+        let (user, sign_in) = (Caller::SignIn, Command::SignIn);
         self.runtime
             .call(&user, sign_in, &json!({}), Box::new(drop));
         let (modules, apps): (Vec<_>, Vec<_>) =

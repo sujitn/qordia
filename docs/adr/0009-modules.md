@@ -3,8 +3,9 @@
 - Status: accepted
 - Date: 2026-12-05
 - Milestone: M6
-- Changes: ADR 0002, where only an app's own origin gets its capability and the built-in launcher
-  waits for M6, and ADR 0003, where the resolver's waiting lives in the Tauri adapter
+- Changes: ADR 0002, where only an app's own origin gets its capability, the built-in launcher
+  waits for M6, and starting the desk again shows the launcher; and ADR 0003, where the resolver's
+  waiting lives in the Tauri adapter
 
 ## Context
 
@@ -32,14 +33,14 @@ permissions it asks for, an optional window, and what it contributes.
 - Each instance runs in its own window, labelled `module:<key>:<instance>`, on its own origin: the
   scheme `module-<key>` (`http://module-<key>.localhost` on Windows). Its capability is bound to
   `module:<key>:*`. Windows of modules have a registry of their own, apart from the apps', so
-  they are not in `windows.list`, window events, workspaces or the launcher's list.
+  they are not in `windows.list`, window events, workspaces or the app list.
 - A module's window opens hidden when someone signs in, or as a desk without sign-in starts. It
   shows when its module calls `show_window`, hides while the desk is locked, and closes once the
   user has signed out. `window.close()` hides it. A module whose window closes or fails to open
   stays down until the next sign-in, and each session gets new module windows. When the user
   closes it, the host keeps it open and tells the runtime, which hides it: only the runtime closes
   it. It stays on its own page. No window, an app's included, goes to a page on another of the
-  runtime's schemes (another app's or module's, or the launcher's): Tauri gives such a page the
+  runtime's schemes (another app's or module's, or the sign-in page's): Tauri gives such a page the
   window's local capability, and the ACL cannot narrow that to one scheme.
 - The runtime loads every module before it starts the desk's windows, since each module's scheme
   must exist by then: from the nearest `node_modules/<name>` above a local `qordia.json` (never
@@ -107,6 +108,12 @@ notification when no module receives notifications, and `UserCancelledResolution
 answers intent choices. The runtime shows system notifications with `notify-rust`, not Tauri's
 notification plugin, because the plugin replaces `window.Notification` in every page, an app's
 too, with one that calls a command apps are not granted.
+
+The runtime's own page only signs the user in or out: the runtime refuses it every other call, and
+our launcher module lists and opens the apps. The first command in the tray menu is the desk's
+home, which a click on the tray icon or starting the desk again runs (docs/manifest.md says the
+whole rule). The runtime makes no other choice for the user: an empty layout opens nothing, so a
+desk without a start workspace shows only its modules' windows, such as the dock.
 
 ### Contributions are merged in the desk's order
 

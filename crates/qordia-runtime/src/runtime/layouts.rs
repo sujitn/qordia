@@ -111,17 +111,19 @@ impl Runtime {
         let Some(next) = self.take_next(&user, now) else {
             return;
         };
-        let opened = match next.snapshot {
-            Some(snapshot) => self.restore(snapshot),
+        match next.snapshot {
+            Some(snapshot) => {
+                self.restore(snapshot);
+            }
             None => self.open_first(user),
-        };
+        }
         let mut layout = lock(&self.layout);
         // Another may wait by now.
         if matches!(layout.phase, Phase::Opening) {
             layout.phase = Phase::Open(now);
         }
         drop(layout);
-        self.ports.host.show_launcher(!opened);
+        self.ports.host.show_sign_in(false);
     }
 
     fn take_next(&self, user: &UserKey, now: Timestamp) -> Option<Next> {
@@ -154,8 +156,9 @@ impl Runtime {
         self.open_next();
     }
 
-    /// Opens what a new session of `user` starts with. Returns whether any window opens.
-    fn open_first(&self, user: UserKey) -> bool {
+    /// Opens what a new session of `user` starts with: the first saved layout that opens a
+    /// window, otherwise the start workspace.
+    fn open_first(&self, user: UserKey) {
         let team = self.manifest.state().workspace.as_ref();
         let failed = |error| tracing::warn!(%error, "cannot read a saved layout");
         let layouts = self.layouts(user);
@@ -163,10 +166,10 @@ impl Runtime {
             .choices(team, failed)
             .any(|snapshot| self.restore(snapshot))
         {
-            return true;
+            return;
         }
         self.agent().restore(Vec::new(), &[]);
-        self.launch_start_workspace()
+        self.launch_start_workspace();
     }
 
     /// Opens the windows in `snapshot`, with what their channels held. Returns whether any opens.

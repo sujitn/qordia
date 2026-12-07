@@ -39,9 +39,9 @@ A URL must be https, or http on `localhost`, `127.0.0.1` or `[::1]` for local de
 | Field | Required | What it is |
 |---|---|---|
 | `platform.id` | yes | The desk's id: lowercase letters, digits and hyphens, starting and ending with a letter or digit. Each desk keeps its own data and storage under it. For a manifest loaded from a URL, the desk is named after this id and the manifest's origin, and the two together are at most 100 characters. |
-| `platform.name` | yes | Display name for the tray, the launcher and prompts. |
+| `platform.name` | yes | Display name for the tray, the sign-in page and prompts. |
 | `platform.icon` | no | PNG icon for the tray and windows: a path relative to the manifest, or an https URL. |
-| `platform.startWorkspace` | no | The workspace to open at start-up. Without it, the launcher opens. |
+| `platform.startWorkspace` | no | The workspace to open at start-up. Without it, no app opens, and the user opens apps from the dock or the launcher. |
 | `apps` | yes | The desk's apps, as FDC3 App Directory v2 records (below). |
 | `workspaces` | no | Named sets of apps to open together: `{ "id", "title", "apps": [{ "appId" }] }`. |
 | `auth` | no | How users sign in ([below](#sign-in)). Without it, nobody does. |
@@ -93,8 +93,15 @@ Qordia adds three fields:
 
 Modules add to the desk: its dock, launcher, notification center and intent resolver are modules,
 and so is anything a company adds. Without a `modules` list, the desk gets Qordia's own, which come
-with the runtime: its launcher, intent resolver, notification center and dock. With one, it gets exactly
-the modules listed, so `"modules": []` gives none. A desk lists at most 16.
+with the runtime: its launcher, intent resolver, notification center and dock. With one, it gets
+exactly the modules listed, so `"modules": []` gives none. A desk lists at most 16.
+
+The first command a module puts in the tray menu (`"tray": true`) is the desk's home: the menu
+leads with it, and a click on the tray icon or starting the desk again runs it. Qordia's own
+modules make the launcher the home. While nobody is signed in, both show the sign-in page instead.
+If the home does not run, as before the launcher's page has loaded, a system notification says
+why. A desk whose modules put no command in the tray has no home, so while someone is signed in
+those do nothing. On Linux the tray icon takes no clicks, so only the menu and a second start do.
 
 ```json
 "modules": [
