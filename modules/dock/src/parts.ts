@@ -40,6 +40,9 @@ main.q-dock-side .q-dock-group + .q-dock-group {
 }
 .q-dock-tile img { width: 24px; height: 24px; }
 .q-dock-tile svg { width: 20px; height: 20px; }
+/* The Sign out button opens on the dock's inner side, so the tile stays under the pointer. */
+.q-dock-session { flex-direction: row-reverse; }
+main.q-dock-side .q-dock-session { flex-direction: column-reverse; }
 .q-dock-confirm {
   font-size: 10px;
   line-height: 1.1;
@@ -195,7 +198,7 @@ function nameOf(channel: Channel): string {
  * shows the button does not press it.
  */
 export function signOutTile(signOut: () => void): HTMLElement {
-  const part = group('Session');
+  const part = group('Session', 'q-dock-session');
   const confirm = button('Sign out', 'q-flat q-dock-tile q-dock-confirm', signOut);
   const expand = (expanded: boolean): void => {
     if (expanded) {
