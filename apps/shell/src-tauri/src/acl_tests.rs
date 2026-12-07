@@ -13,7 +13,7 @@ use qordia_core::fakes::SequentialIdGen;
 use qordia_core::{AppId, AppKey};
 use qordia_modules::Registry;
 use qordia_modules::fakes::listed;
-use qordia_runtime::fakes::RecordingNotifier;
+use qordia_runtime::fakes::{RecordingHotkeys, RecordingNotifier};
 use qordia_runtime::{ManifestSource, Ports, Runtime, manifest_source};
 use qordia_windows::Kind;
 use qordia_windows::fakes::{FakeWindowHost, Request};
@@ -101,6 +101,7 @@ fn desk() -> App<MockRuntime> {
         ids: Arc::new(SequentialIdGen::new()),
         events: pages.clone(),
         notifier: Arc::new(RecordingNotifier::default()),
+        hotkeys: Arc::new(RecordingHotkeys::default()),
         transport: pages,
         clock: Arc::new(SystemClock),
         idp: Arc::new(FakeIdp::default()),
@@ -188,6 +189,7 @@ const GET_SETTING: &str = "plugin:qordia|get_setting";
 const SET_SETTING: &str = "plugin:qordia|set_setting";
 const JOIN: &str = "plugin:qordia|join_channel";
 const SESSION: &str = "plugin:qordia|get_session";
+const SHORTCUT: &str = "plugin:global-shortcut|register";
 
 #[test]
 fn an_app_runs_the_commands_its_permissions_grant() {
@@ -251,6 +253,7 @@ fn every_other_call_is_denied() {
         ("an app without the permission", &news, NEWS, JOIN),
         ("Tauri's own commands", &chart, CHART, "plugin:window|close"),
         ("Tauri's own commands", &chart, CHART, "plugin:event|emit"),
+        ("the desk's hotkeys", &chart, CHART, SHORTCUT),
         (
             "the right origin in another app's window",
             &news,

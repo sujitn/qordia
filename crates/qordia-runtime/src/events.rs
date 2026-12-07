@@ -1,6 +1,7 @@
 //! What the runtime announces to apps and modules.
 
 use qordia_core::InstanceId;
+use qordia_manifest::Hotkey;
 use qordia_types::choice_cancelled_v1::ChoiceCancelled;
 use qordia_types::choice_requested_v1::ChoiceRequested;
 use qordia_types::command_run_v1::CommandRun;
@@ -48,4 +49,13 @@ pub trait EventSink: Send + Sync {
 pub trait SystemNotifier: Send + Sync {
     /// Shows the user a notification. It must not block or call back into the runtime.
     fn notify(&self, title: &str, body: &str);
+}
+
+/// The `Hotkeys` port: keys the operating system gives the desk, whichever window has the
+/// keyboard. The runtime asks for them only while one of the desk's windows has it.
+pub trait Hotkeys: Send + Sync {
+    /// Makes `keys` the desk's hotkeys, in place of those before: none for an empty list. It
+    /// returns at once and must not call back into the runtime. A press comes back through
+    /// [`Runtime::press`](crate::Runtime::press).
+    fn set(&self, keys: &[Hotkey]);
 }

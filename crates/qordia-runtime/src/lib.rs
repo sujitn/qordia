@@ -22,7 +22,7 @@ mod startup;
 mod state;
 
 pub use error::{RuntimeError, to_platform_error};
-pub use events::{Event, EventSink, SystemNotifier};
+pub use events::{Event, EventSink, Hotkeys, SystemNotifier};
 #[cfg(not(target_arch = "wasm32"))]
 pub use load::{
     Fetch, FetchError, Fetched, LoadError, ReadError, inside, load_bytes, load_manifest,

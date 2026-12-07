@@ -27,7 +27,7 @@ pub use check::{fdc3_name, is_lowercase_name, not_blank, within};
 pub use decode::decode;
 pub use desk_id::is_desk_id;
 pub use error::{Issue, Issues, ManifestError};
-pub use hotkey::Hotkey;
+pub use hotkey::{Hotkey, hotkey_keys};
 pub use intents::{check_contexts, check_intents};
 pub use location::{Base, NetworkRefusal, check_network};
 pub use model::{

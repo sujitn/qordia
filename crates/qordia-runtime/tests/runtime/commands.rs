@@ -18,7 +18,7 @@ use crate::choosing::{heard, heard_by, signed_in_with, started, window};
 use crate::support::{Answered, Desk, no_fetch, now};
 
 /// A module with a command that the user may run from a dock.
-fn audit() -> Value {
+pub(crate) fn audit() -> Value {
     json!({"id": "acme.audit", "version": "1.0.0", "engine": "*", "title": "Audit log",
         "main": "index.js", "contributes": {
             "commands": [{"id": "acme.audit.show", "title": "Show audit log", "hotkey": "ctrl+shift+a"}],
@@ -34,7 +34,7 @@ fn tools() -> Value {
 }
 
 /// What the page of a command is told when it runs.
-fn told(command: &str) -> Value {
+pub(crate) fn told(command: &str) -> Value {
     json!({ "type": "command.run", "command": command })
 }
 
@@ -44,7 +44,7 @@ fn dock() -> Value {
         "main": "index.js"})
 }
 
-fn handle(desk: &Desk, from: &InstanceId, command: &str, listening: bool) -> Answered {
+pub(crate) fn handle(desk: &Desk, from: &InstanceId, command: &str, listening: bool) -> Answered {
     let args = json!({ "command": command, "listening": listening });
     desk.call_module(from, Command::ListenCommand, &args)
 }

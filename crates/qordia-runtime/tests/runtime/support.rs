@@ -17,7 +17,7 @@ use qordia_fdc3::fakes::RecordingTransport;
 use qordia_manifest::Manifest;
 use qordia_modules::Registry;
 use qordia_permissions::Command;
-use qordia_runtime::fakes::{RecordingEvents, RecordingNotifier};
+use qordia_runtime::fakes::{RecordingEvents, RecordingHotkeys, RecordingNotifier};
 use qordia_runtime::{
     Caller, Fetch, FetchError, Fetched, ManifestSource, Ports, Runtime, StateService, StateSync,
     load_manifest,
@@ -104,6 +104,7 @@ pub(crate) struct Desk {
     pub(crate) host: Arc<FakeWindowHost>,
     pub(crate) events: Arc<RecordingEvents>,
     pub(crate) notifier: Arc<RecordingNotifier>,
+    pub(crate) hotkeys: Arc<RecordingHotkeys>,
     pub(crate) sent: Arc<RecordingTransport>,
     pub(crate) clock: Arc<FakeClock>,
     pub(crate) idp: Arc<FakeIdp>,
@@ -283,7 +284,10 @@ pub(crate) fn desk_with(
         Arc::new(RecordingEvents::default()),
         Arc::new(RecordingNotifier::default()),
     );
-    let sent = Arc::new(RecordingTransport::new());
+    let (sent, hotkeys) = (
+        Arc::new(RecordingTransport::new()),
+        Arc::new(RecordingHotkeys::default()),
+    );
     let clock = Arc::new(FakeClock::new(Timestamp::from_millis(1_796_211_045_123)));
     let (idp, browser) = (
         Arc::new(FakeIdp::default()),
@@ -300,6 +304,7 @@ pub(crate) fn desk_with(
         ids: Arc::new(SequentialIdGen::new()),
         events: events.clone(),
         notifier: notifier.clone(),
+        hotkeys: hotkeys.clone(),
         transport: sent.clone(),
         clock: clock.clone(),
         idp: idp.clone(),
@@ -315,6 +320,7 @@ pub(crate) fn desk_with(
         host,
         events,
         notifier,
+        hotkeys,
         sent,
         clock,
         idp,

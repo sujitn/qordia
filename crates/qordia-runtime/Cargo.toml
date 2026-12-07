@@ -9,7 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
-# Recording fakes of the runtime's own ports: its event sink and the system notifier.
+# Recording fakes of the runtime's own ports: its event sink, the system notifier and hotkeys.
 fakes = []
 
 [dependencies]

@@ -118,7 +118,8 @@ those do nothing. On Linux the tray icon takes no clicks, so only the menu and a
   asks for that are also listed here, so `[]` gives it none. A module from a URL other than
   localhost must have this list, because its manifest could change after the desk listed it.
 - `settings`: values for the settings the module declares, by name.
-- `hotkeys`: keys for the module's commands, by command id, in place of the module's own.
+- `hotkeys`: keys for the module's commands, by command id, in place of the module's own. They
+  work while a window of the desk has the keyboard; see [hotkeys](modules.md#commands-and-dock-items).
 
 Four permissions are for modules only, and a manifest that gives one to an app is rejected:
 - `intents.resolve`: answer the user's intent choices. Only the first module granted it does.

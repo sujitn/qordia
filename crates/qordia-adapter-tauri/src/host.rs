@@ -261,8 +261,9 @@ fn build<R: Runtime>(
         .on_navigation(move |url| may_visit(kind, &home, url));
     if kind == Kind::Module {
         // With a shadow, Windows puts an invisible frame around a frameless window, and its
-        // content would not be where its module puts it.
-        builder = builder.visible(false).shadow(false);
+        // content would not be where its module puts it. Its webview would take the keyboard as
+        // it is made, though hidden: the window gets it when its module asks.
+        builder = builder.visible(false).shadow(false).focused(false);
     }
     match spec.spot {
         Some(Spot::Position(Position { x, y })) => builder = builder.position(x.into(), y.into()),

@@ -253,6 +253,7 @@ impl Runtime {
         let Ok(user) = self.user() else {
             host.show_apps(false);
             self.show_modules(false);
+            self.recheck_keyboard();
             return host.show_sign_in(true);
         };
         if new {

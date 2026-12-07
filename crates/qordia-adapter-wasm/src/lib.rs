@@ -12,12 +12,12 @@ use qordia_auth::fakes::{FakeEntropy, FakePresence, MemorySecrets};
 use qordia_core::fakes::{FakeClock, SequentialIdGen};
 use qordia_core::{AppId, Clock, InstanceId, Limit, Timestamp, lock};
 use qordia_fdc3::fakes::RecordingTransport;
-use qordia_manifest::Manifest;
+use qordia_manifest::{Hotkey, Manifest};
 use qordia_modules::Registry;
 use qordia_modules::fakes::listed;
 use qordia_permissions::Command;
 use qordia_runtime::fakes::{RecordingEvents, RecordingNotifier};
-use qordia_runtime::{Answer, Caller, Ports, Runtime};
+use qordia_runtime::{Answer, Caller, Hotkeys, Ports, Runtime};
 use qordia_types::PlatformError;
 use qordia_windows::fakes::{FakeWindowHost, Request};
 use qordia_windows::{HostEvent, Kind, WindowSpec};
@@ -50,6 +50,13 @@ pub struct Desk {
 
 /// The number of a call, and its answer as `{ "Ok" }` or `{ "Err" }`.
 type Answered = (u32, Result<Answer, PlatformError>);
+
+/// A test desk has no hotkeys: a test runs a command itself.
+struct NoHotkeys;
+
+impl Hotkeys for NoHotkeys {
+    fn set(&self, _: &[Hotkey]) {}
+}
 
 /// What the runtime did with one input, as JSON for the test kit.
 #[derive(Default, Serialize)]
@@ -131,6 +138,7 @@ impl Desk {
             state: Arc::new(MemoryStore::new()),
             sync: None,
             notifier: notifier.clone(),
+            hotkeys: Arc::new(NoHotkeys),
         };
         let desk = Self {
             runtime: Runtime::new(manifest, modules, ports),

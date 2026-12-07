@@ -7,6 +7,7 @@ mod choices;
 mod choosing;
 mod commanding;
 mod fdc3;
+mod hotkeys;
 mod layouts;
 mod modules;
 mod monitors;
@@ -37,7 +38,7 @@ pub use calls::Caller;
 pub use choosing::Chosen;
 
 use crate::error::RuntimeError;
-use crate::events::{EventSink, SystemNotifier};
+use crate::events::{EventSink, Hotkeys, SystemNotifier};
 use crate::state::StateSync;
 use choosing::Choosing;
 use layouts::Layout;
@@ -65,6 +66,8 @@ pub struct Ports {
     pub events: Arc<dyn EventSink>,
     /// The operating system's notifications.
     pub notifier: Arc<dyn SystemNotifier>,
+    /// The keys the operating system gives the desk.
+    pub hotkeys: Arc<dyn Hotkeys>,
     /// Carries the desktop agent's messages to app instances.
     pub transport: Arc<dyn Transport>,
     /// The time.
@@ -112,6 +115,10 @@ pub struct Runtime {
     monitors: Mutex<Monitors>,
     /// Held while apps hear what a state key has become.
     telling: Mutex<()>,
+    /// Which desk window has the keyboard. Held while the hotkeys port is told, so the system
+    /// hears of each change in order; taken before the session and the window registries, never
+    /// after.
+    keyboard: Mutex<Option<InstanceId>>,
     /// Whether the secret store still has a session that is over. Changes with the broker held.
     uncleared: AtomicBool,
     /// Layouts and state.
@@ -149,6 +156,7 @@ impl Runtime {
             layout: Mutex::new(Layout::default()),
             monitors: Mutex::new(Monitors::default()),
             telling: Mutex::new(()),
+            keyboard: Mutex::default(),
             uncleared: AtomicBool::new(false),
             documents,
             ports,

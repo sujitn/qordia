@@ -11,6 +11,9 @@ const FIX: &str = "use modifiers and one key joined by `+`, such as `Ctrl+Shift+
 /// Longest hotkey text accepted, in bytes: room for every modifier and the longest key.
 const MAX_BYTES: usize = 64;
 
+/// The function keys a hotkey can use.
+const FUNCTION_KEYS: core::ops::RangeInclusive<u8> = 1..=24;
+
 /// Keys with names, as a hotkey spells them. Letters, digits and `F1` to `F24` are keys too.
 const NAMED: [&str; 15] = [
     "Space",
@@ -160,23 +163,26 @@ impl fmt::Display for Hotkey {
     }
 }
 
-/// The key named `raw`, spelled as a hotkey spells it.
-fn key(raw: &str) -> Option<String> {
-    if let [byte] = raw.as_bytes()
-        && byte.is_ascii_alphanumeric()
-    {
-        return Some(raw.to_ascii_uppercase());
-    }
-    if let Some(named) = NAMED.iter().find(|n| n.eq_ignore_ascii_case(raw)) {
-        return Some((*named).to_owned());
-    }
-    let upper = raw.to_ascii_uppercase();
-    is_function_key(&upper).then_some(upper)
+/// Every key a hotkey can end with, as a hotkey spells it: a name such as `Space`, `A` to `Z`,
+/// `0` to `9`, and `F1` to `F24`.
+pub fn hotkey_keys() -> impl Iterator<Item = String> {
+    let named = NAMED.iter().map(|&name| name.to_owned());
+    let characters = (b'A'..=b'Z').chain(b'0'..=b'9');
+    let characters = characters.map(|byte| char::from(byte).to_string());
+    named
+        .chain(characters)
+        .chain(FUNCTION_KEYS.map(|n| format!("F{n}")))
 }
 
+/// The key named `raw`, spelled as a hotkey spells it.
+fn key(raw: &str) -> Option<String> {
+    hotkey_keys().find(|key| key.eq_ignore_ascii_case(raw))
+}
+
+/// Whether `key`, as a hotkey spells it, is `F1` to `F24`.
 fn is_function_key(key: &str) -> bool {
     let number = key.strip_prefix('F').and_then(|n| n.parse::<u8>().ok());
-    number.is_some_and(|n| (1..=24).contains(&n)) && !key.starts_with("F0")
+    number.is_some_and(|n| FUNCTION_KEYS.contains(&n))
 }
 
 #[cfg(test)]

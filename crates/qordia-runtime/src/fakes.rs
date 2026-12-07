@@ -3,9 +3,10 @@
 use std::sync::Mutex;
 
 use qordia_core::{InstanceId, lock};
+use qordia_manifest::Hotkey;
 use serde_json::Value;
 
-use crate::events::{Event, EventSink, SystemNotifier};
+use crate::events::{Event, EventSink, Hotkeys, SystemNotifier};
 
 /// Records every event, as pages get it, with the instances that may hear of it.
 #[derive(Debug, Default)]
@@ -39,5 +40,22 @@ impl RecordingNotifier {
 impl SystemNotifier for RecordingNotifier {
     fn notify(&self, title: &str, body: &str) {
         lock(&self.0).push((title.to_owned(), body.to_owned()));
+    }
+}
+
+/// Records each set of hotkeys the operating system is asked for, as text.
+#[derive(Debug, Default)]
+pub struct RecordingHotkeys(Mutex<Vec<Vec<String>>>);
+
+impl RecordingHotkeys {
+    /// The sets asked for since the last look.
+    pub fn take(&self) -> Vec<Vec<String>> {
+        core::mem::take(&mut *lock(&self.0))
+    }
+}
+
+impl Hotkeys for RecordingHotkeys {
+    fn set(&self, keys: &[Hotkey]) {
+        lock(&self.0).push(keys.iter().map(ToString::to_string).collect());
     }
 }

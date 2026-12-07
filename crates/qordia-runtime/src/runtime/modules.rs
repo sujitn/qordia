@@ -88,6 +88,9 @@ impl Runtime {
             windows.shown.remove(me);
         }
         drop(windows);
+        if !shown {
+            self.recheck_keyboard();
+        }
         if self.user().is_err() {
             return Ok(());
         }
@@ -181,6 +184,11 @@ impl Runtime {
             _ => {}
         }
         Ok(true)
+    }
+
+    /// Whether the window of `instance` is a module's, which its module shows.
+    pub(super) fn module_shows(&self, instance: &InstanceId) -> bool {
+        self.module_windows().shown.contains(instance)
     }
 
     /// The monitors as the module window `me` sees them, at its own scale, or at the primary

@@ -5,8 +5,8 @@ use serde_json::{Value, json};
 
 use super::{
     ANSWER, CHART, COMMANDS, DOCK, DOCK_ITEMS, GET_SETTING, JOIN, LIST, LISTEN, MODULE, MONITORS,
-    NEWS, ON_SYSTEM, POST, SET_SETTING, SHOW, TOKEN, WATCH, assert_denied, desk, dock_label,
-    invoke, label, module_page,
+    NEWS, ON_SYSTEM, POST, SET_SETTING, SHORTCUT, SHOW, TOKEN, WATCH, assert_denied, desk,
+    dock_label, invoke, label, module_page,
 };
 
 #[test]
@@ -85,6 +85,7 @@ fn a_module_page_is_its_own() {
     let (dock, app) = (dock_label(&desk), label(&desk, "acme-dock"));
     let cases = [
         ("an app's command", dock.as_str(), module_page(), TOKEN),
+        ("the desk's hotkeys", &dock, module_page(), SHORTCUT),
         ("the module's label on a remote page", &dock, CHART, SHOW),
         ("the app that shares the module's key", &app, DOCK, SHOW),
         (

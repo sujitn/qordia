@@ -128,7 +128,18 @@ A setting's value is the user's, when the setting allows it, else the desk's
 (`modules[].hotkeys`).
 
 Hotkeys work only while a window of the desk has the focus. A global Ctrl+Space would take Excel's
-select-column key and the Chinese and Japanese input switch.
+select-column key and the Chinese and Japanese input switch. The system has no hotkey for one
+program's windows, so the desk registers its hotkeys globally while someone is signed in and one of
+its windows has the keyboard, and unregisters them when that ends. When in doubt it lets them go:
+a module window its module hides counts as without the keyboard, and after a lock the desk waits
+for a window to get the keyboard again. The runtime decides when; the adapter registers the keys on
+a thread of its own, latest wish first, since the system takes them on the event loop. It keeps
+them a tenth of a second before it lets them go, as the keyboard moving between two desk windows
+turns them off and on, and asks again for a while for a key another desk has not yet let go.
+
+Hotkeys, like the tray, live in `qordia-adapter-tauri` behind a port of the runtime (`Hotkeys`),
+not in a `qordia-plugin-*` crate as CLAUDE.md first planned: pages never call them, so they need
+no commands or permissions of their own, and the runtime, not a plugin, decides when they apply.
 
 ### Interceptors see broadcasts, and may stop them
 

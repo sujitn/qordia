@@ -197,13 +197,26 @@ impl Runtime {
     }
 
     /// Applies a host report. The apps that may control the window hear of it, calls that
-    /// waited for it go on, and a window that closed or failed to open leaves the desktop
-    /// agent.
+    /// waited for it go on, a window that closed or failed to open leaves the desktop agent,
+    /// and the desk has its hotkeys while one of its windows has the keyboard.
     ///
     /// # Errors
     ///
     /// [`RuntimeError::Window`] for a report that contradicts the registry.
     pub fn on_host_event(&self, event: &HostEvent) -> Result<(), RuntimeError> {
+        let applied = self.apply(event);
+        match event {
+            HostEvent::Focused { instance, focused } => self.keyboard_moved(instance, *focused),
+            HostEvent::Opened { instance, state } if state.focused => {
+                self.keyboard_moved(instance, true);
+            }
+            HostEvent::Closed(instance) => self.keyboard_moved(instance, false),
+            _ => {}
+        }
+        applied
+    }
+
+    fn apply(&self, event: &HostEvent) -> Result<(), RuntimeError> {
         if self.on_module_event(event)? {
             return Ok(());
         }

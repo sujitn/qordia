@@ -7,6 +7,7 @@ mod choices;
 mod choosing;
 mod commands;
 mod fdc3;
+mod hotkeys;
 mod launching;
 mod layouts;
 mod modules;

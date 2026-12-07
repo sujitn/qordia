@@ -18,7 +18,7 @@ use qordia_adapter_http::{FETCH_TIMEOUT, HttpFetch, HttpIdp, HttpStateService, S
 use qordia_adapter_keyring::OsKeyring;
 use qordia_adapter_sqlite::SqliteStore;
 use qordia_adapter_tauri::{
-    OsNotifier, OsPresence, OsRandom, SystemClock, TauriWindowHost, confirm_link, grant,
+    OsNotifier, OsPresence, OsRandom, SystemClock, TauriWindowHost, confirm_link, grant, hotkeys,
     keep_running_in_tray, manage_pages, plugin, report_failure, serve_bundles, serve_modules, tray,
     with_desk,
 };
@@ -198,6 +198,7 @@ fn setup(
         ids: random.clone(),
         events: pages.clone(),
         notifier: Arc::new(OsNotifier::new(&app.config().identifier)),
+        hotkeys: hotkeys(app.handle()),
         transport: pages,
         clock: Arc::new(SystemClock),
         idp: Arc::new(HttpIdp::new(tasks.clone(), reports.clone())?),

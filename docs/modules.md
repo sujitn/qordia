@@ -188,6 +188,17 @@ not handle the command now, as before its page has loaded. Nothing runs while th
 A command with `"tray": true` is in the desk's tray menu, in the desk's order, above Sign out and
 Quit. The first is the desk's [home](manifest.md#modules). Picked while nobody is signed in, one
 shows the sign-in page instead.
+
+A command's `hotkey` runs it while someone is signed in and one of the desk's windows has the
+keyboard. Only then does the desk take the key from the system, and it gives the key back a tenth
+of a second after the keyboard goes to another program, where the key then does what it always
+does. Inside the desk the key is the command's, so the apps in its windows do not get it: where
+people need Ctrl+Space to switch their input method or for an editor's completion, the desk gives
+the command another key (`modules[].hotkeys` in its manifest). A key the system refuses, as when
+another program or desk has it, is logged once, and the desk asks for it again for two seconds and
+each time it gets the keyboard. macOS has no F21 to F24, and on Linux without X11 there are no
+hotkeys.
+
 `commands.list()` gives every module's commands, and `dock.items()` the dock items, lowest `order`
 first, for a dock to show. An item's `icon` is an SVG, PNG, WebP or ICO file of at most 64 KiB,
 which the desk reads as it loads the module and gives as a `data:` URL; an icon it cannot read is
@@ -269,7 +280,8 @@ be the desk's dock in its place.
 `@qordia/launcher` is a search box near the top of the primary monitor. As the user types, it lists
 the desk's apps, the user's saved workspaces and the other modules' commands whose names hold what
 they typed. Enter opens or runs the first, the arrow keys move between them, and Escape, or going
-to another window, hides it. Its command `qordia.launcher.show`, first in the tray menu, shows it.
+to another window, hides it. Its command `qordia.launcher.show`, first in the tray menu and on
+Ctrl+Space, shows it.
 It needs `apps.launch` and `workspaces.manage`.
 
 ## Testing
