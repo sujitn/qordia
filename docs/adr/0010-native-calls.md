@@ -103,9 +103,10 @@ forgotten, so the only sign that it forgot is that it takes a second registratio
 - On the display of a disconnected remote session, Windows did not fit a maximised app to the
   work area as a top strip appeared: after the dock moved there from the left, and after an
   unlock, where apps show again maximised to the whole work area before the dock claims its strip.
-  The app stays maximised with its top under the dock until the user restores and maximises it
-  again, from its taskbar button or with Windows+Down then Windows+Up. On a connected display
-  Windows fitted it after the move; an unlock there was not tried.
+  As the desk now leaves it, we expect it to stay maximised with its top under the dock until the
+  user restores and maximises it again, from its taskbar button or with Windows+Down then
+  Windows+Up; that was not seen, as the probe has not had that display since. On a connected
+  display Windows fitted it, after the move, after an unlock and under a bottom strip.
 - The dock's position, size and auto-hide are E5 settings. A floating or auto-hiding dock will not
   reserve its edge.
 - A full-screen program opened over a reserved edge still has the dock on top of it, as now.
