@@ -179,6 +179,13 @@ const MODULE: &str = "plugin:qordia|current_module";
 const NOTIFY: &str = "plugin:qordia|create_notification";
 const LISTEN: &str = "plugin:qordia|listen_notifications";
 const COMMANDS: &str = "plugin:qordia|list_commands";
+const DOCK_ITEMS: &str = "plugin:qordia|list_dock_items";
+const RUN: &str = "plugin:qordia|run_command";
+const HANDLE: &str = "plugin:qordia|listen_command";
+const CHOICES: &str = "plugin:qordia|listen_choices";
+const GET_SETTING: &str = "plugin:qordia|get_setting";
+const SET_SETTING: &str = "plugin:qordia|set_setting";
+const JOIN: &str = "plugin:qordia|join_channel";
 
 #[test]
 fn an_app_runs_the_commands_its_permissions_grant() {
@@ -234,6 +241,14 @@ fn every_other_call_is_denied() {
         ("an app, for a module's command", &news, NEWS, MONITORS),
         ("an app, for a module's command", &news, NEWS, LISTEN),
         ("an app, for a module's command", &news, NEWS, COMMANDS),
+        ("an app, for a module's command", &news, NEWS, SHOW),
+        ("an app, for a module's command", &news, NEWS, RUN),
+        ("an app, for a module's command", &news, NEWS, HANDLE),
+        ("an app, for a module's command", &news, NEWS, CHOICES),
+        ("an app, for a module's command", &news, NEWS, DOCK_ITEMS),
+        ("an app, for a module's command", &news, NEWS, GET_SETTING),
+        ("an app, for a module's command", &news, NEWS, SET_SETTING),
+        ("an app without the permission", &news, NEWS, JOIN),
         ("Tauri's own commands", &chart, CHART, "plugin:window|close"),
         ("Tauri's own commands", &chart, CHART, "plugin:event|emit"),
         (
@@ -276,79 +291,6 @@ fn every_other_call_is_denied() {
     assert_denied(&desk, &cases);
 }
 
-#[test]
-fn only_the_module_that_resolves_intents_answers_choices() {
-    let desk = desk();
-    let news = label(&desk, "news");
-    assert_denied(&desk, &[("an app answering", news.as_str(), NEWS, ANSWER)]);
-    let dock = dock_label(&desk);
-    let declined = json!({ "id": 1, "index": null });
-    let answered = invoke(&desk, &dock, module_page(), ANSWER, declined).unwrap_err();
-    let needs =
-        "module `acme.dock` needs the `intents.resolve` permission in its qordia-module.json";
-    assert!(answered.contains(needs), "{answered}");
-}
-
-#[test]
-fn a_module_calls_from_its_own_page_and_hears_what_permission_it_lacks() {
-    let desk = desk();
-    let dock = dock_label(&desk);
-    let shown = invoke(&desk, &dock, module_page(), SHOW, json!({ "shown": true }));
-    assert_eq!(shown, Ok(Value::Null));
-    let monitors = invoke(&desk, &dock, module_page(), MONITORS, json!({}));
-    assert!(monitors.unwrap().is_array());
-    let me = invoke(&desk, &dock, module_page(), MODULE, json!({})).unwrap();
-    assert_eq!(me["id"], "acme.dock");
-    let commands = invoke(&desk, &dock, module_page(), COMMANDS, json!({}));
-    assert_eq!(commands, Ok(json!([])));
-    let channel = json!({ "channel": "__CHANNEL__:7" });
-    let watched = invoke(&desk, &dock, module_page(), WATCH, channel);
-    assert_eq!(watched, Ok(Value::Null));
-    let posted = invoke(
-        &desk,
-        &dock,
-        module_page(),
-        POST,
-        json!({ "message": "{}" }),
-    );
-    assert!(posted.unwrap_err().contains("not connected"));
-    // Past the ACL, the runtime names the file to change.
-    let listed = invoke(&desk, &dock, module_page(), LIST, json!({})).unwrap_err();
-    assert!(
-        listed.contains(
-            "module `acme.dock` needs the `apps.launch` permission in its qordia-module.json"
-        ),
-        "{listed}"
-    );
-    let listening = json!({ "listening": true });
-    let listened = invoke(&desk, &dock, module_page(), LISTEN, listening).unwrap_err();
-    let needs = "module `acme.dock` needs the `notifications.manage` permission";
-    assert!(listened.contains(needs), "{listened}");
-}
-
-#[test]
-fn a_module_page_is_its_own() {
-    let desk = desk();
-    let (dock, app) = (dock_label(&desk), label(&desk, "acme-dock"));
-    let cases = [
-        ("an app's command", dock.as_str(), module_page(), TOKEN),
-        ("the module's label on a remote page", &dock, CHART, SHOW),
-        ("the app that shares the module's key", &app, DOCK, SHOW),
-        (
-            "that app's window on the module's page",
-            &app,
-            module_page(),
-            LIST,
-        ),
-    ];
-    assert_denied(&desk, &cases);
-    // The app may ask which module it is, and hears it is none.
-    assert_eq!(
-        invoke(&desk, &app, DOCK, MODULE, json!({})),
-        Ok(Value::Null)
-    );
-}
-
 /// `@qordia/protocol` reports arguments Tauri cannot read by the start of this text.
 #[test]
 fn tauri_names_bad_arguments_as_the_sdk_expects() {
@@ -388,3 +330,5 @@ fn the_link_scheme_matches_the_deep_link_config() {
         })
     ));
 }
+
+mod modules;

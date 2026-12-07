@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest';
 
-import { adoptKit, pickList, toast } from './index';
+import { adoptKit, pickList, serially, toast } from './index';
 
 describe('pickList', () => {
   const items = [{ title: 'Chart' }, { title: 'Chart', detail: 'Window 2' }, { title: 'Ladder' }];
@@ -39,10 +39,13 @@ describe('pickList', () => {
 });
 
 describe('adoptKit', () => {
-  it('adopts its stylesheet once', () => {
+  it("adopts its stylesheet once, and the page's own after it", () => {
     adoptKit();
-    adoptKit();
-    expect(document.adoptedStyleSheets).toHaveLength(1);
+    adoptKit('main { gap: 8px; }');
+    const [kit, page, ...more] = document.adoptedStyleSheets;
+    expect(more).toEqual([]);
+    expect(kit?.cssRules.length).toBeGreaterThan(1);
+    expect(page?.cssRules[0]?.cssText).toContain('gap: 8px');
   });
 });
 
@@ -67,5 +70,45 @@ describe('toast', () => {
     const card = toast({ from: 'Blotter', title: 'Rejected', actions: [] }, vi.fn());
     expect(card.querySelector('p')).toBeNull();
     expect(card.querySelector('.q-actions')).toBeNull();
+  });
+});
+
+describe('serially', () => {
+  it('runs once at a time, and once more for the calls made while it ran', async () => {
+    let runs = 0;
+    let finish = (): void => undefined;
+    const run = serially(
+      () =>
+        new Promise<void>((resolve) => {
+          runs += 1;
+          finish = resolve;
+        }),
+      vi.fn(),
+    );
+    run();
+    await vi.waitFor(() => {
+      expect(runs).toBe(1);
+    });
+    run();
+    run();
+    expect(runs).toBe(1);
+    finish();
+    await vi.waitFor(() => {
+      expect(runs).toBe(2);
+    });
+    finish();
+  });
+
+  it('gives each failure to its handler and runs again on the next call', async () => {
+    const failed = vi.fn();
+    const run = serially(() => Promise.reject(new Error('no monitor')), failed);
+    run();
+    await vi.waitFor(() => {
+      expect(failed).toHaveBeenCalledTimes(1);
+    });
+    run();
+    await vi.waitFor(() => {
+      expect(failed).toHaveBeenCalledTimes(2);
+    });
   });
 });

@@ -93,7 +93,7 @@ Qordia adds three fields:
 
 Modules add to the desk: its dock, launcher, notification center and intent resolver are modules,
 and so is anything a company adds. Without a `modules` list, the desk gets Qordia's own, which come
-with the runtime: for now, its intent resolver and notification center. With one, it gets exactly
+with the runtime: for now, its intent resolver, notification center and dock. With one, it gets exactly
 the modules listed, so `"modules": []` gives none. A desk lists at most 16.
 
 ```json

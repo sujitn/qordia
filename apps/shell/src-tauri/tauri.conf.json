@@ -19,7 +19,9 @@
       "../../../modules/intent-resolver/qordia-module.json": "modules/@qordia/intent-resolver/qordia-module.json",
       "../../../modules/intent-resolver/dist/index.js": "modules/@qordia/intent-resolver/dist/index.js",
       "../../../modules/notification-center/qordia-module.json": "modules/@qordia/notification-center/qordia-module.json",
-      "../../../modules/notification-center/dist/index.js": "modules/@qordia/notification-center/dist/index.js"
+      "../../../modules/notification-center/dist/index.js": "modules/@qordia/notification-center/dist/index.js",
+      "../../../modules/dock/qordia-module.json": "modules/@qordia/dock/qordia-module.json",
+      "../../../modules/dock/dist/index.js": "modules/@qordia/dock/dist/index.js"
     },
     "icon": [
       "icons/32x32.png",

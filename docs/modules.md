@@ -69,8 +69,8 @@ what the taskbar leaves, with its `dpi`. They are in logical pixels at the scale
 window, which is how `window.setBounds({ position, size })` reads a position, so ask again once the
 window has moved to a monitor that scales differently. `setBounds` moves the window's top left
 corner, resizes its content, or both, rounding to whole pixels. A module's window without a frame
-may be as small as 32 by 32, so a bar or a one-line toast fits; an app's window is at least 200 by
-150. This puts the window in the middle of the primary monitor:
+has no shadow, so its content starts at its corner, and may be as small as 32 by 32, so a bar or a
+one-line toast fits; an app's window is at least 200 by 150. This puts the window in the middle of the primary monitor:
 
 ```ts
 const [primary] = await window.monitors();
@@ -201,16 +201,42 @@ and sets only its own settings, and only while someone may use the desk.
 ## Its look
 
 `@qordia/ui-kit` gives Qordia's own modules their look and controls, and any module or app may use
-it: `adoptKit()` styles the page, `pickList(items, label, onPick)` is a list to pick one item
-from, by mouse or keyboard, `toast({ from, title, body, actions }, onClose)` is a notification's
-card, and `button(text, className, onClick)` is a button. Its colours, font and corners follow the system unless the page sets the
-`--q-*` CSS variables, such as `--q-accent`.
+it:
+- `adoptKit(css)` styles the page, then adds the page's own `css`, if any.
+- `pickList(items, label, onPick)` is a list to pick one item from, by mouse or keyboard.
+- `toast({ from, title, body, actions }, onClose)` is a notification's card.
+- `button(text, className, onClick)` is a button. The class `q-flat` gives it no border, and a
+  background on hover and focus.
+- `serially(task, onError)` answers a function that runs `task` once at a time, and once more for
+  the calls made while it ran, as when a page redraws after each event.
+- `onScaleChange(changed)` calls `changed` when the page's scale changes, as when its window moves
+  to another monitor.
+
+Its colours, font and corners follow the system unless the page sets the `--q-*` CSS variables,
+such as `--q-accent`.
 
 ## Qordia's own modules
 
-The runtime comes with Qordia's own modules, so a desk lists `@qordia/intent-resolver` or
-`@qordia/notification-center` with nothing installed. A package of the same name in a
-`node_modules` folder above the desk's manifest comes first.
+The runtime comes with Qordia's own modules, so a desk lists `@qordia/intent-resolver`,
+`@qordia/notification-center` or `@qordia/dock` with nothing installed. A package of the same name
+in a `node_modules` folder above the desk's manifest comes first. A desk that lists the modules it
+wants and leaves one out runs without it; none of them needs another.
+
+`@qordia/dock` is a bar along an edge of the primary monitor, over other windows. It has a tile
+for each of the desk's apps, which opens a window of it, then each open app window, which it
+brings to the front, with a swatch of its user channel. Pressing the swatch shows the channels to
+put the window on, and Escape hides them. Last come the desk's dock items. Its `position` setting
+is `left` (the default), `top` or `bottom`:
+
+```json
+{ "source": "@qordia/dock", "settings": { "position": "top" } }
+```
+
+It shows an app's first icon, or the first letter of its title when it has none or it does not
+load. It has no taskbar button: its command `qordia.dock.show` puts it back after the user closes
+or minimises it.
+Any module with the same permissions (`apps.launch`, `windows.manage` and `channels.manage`) can
+be the desk's dock in its place.
 
 ## Testing
 

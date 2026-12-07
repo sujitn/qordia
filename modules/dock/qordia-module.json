@@ -1,0 +1,30 @@
+{
+  "$schema": "https://qordia.dev/schemas/module-manifest.v1.json",
+  "id": "qordia.dock",
+  "version": "0.0.0",
+  "engine": "~0.0.0",
+  "title": "Dock",
+  "description": "Opens the desk's apps, shows their windows and the user channel each is on, and runs the buttons the desk's modules contribute.",
+  "main": "dist/index.js",
+  "permissions": ["apps.launch", "windows.manage", "channels.manage"],
+  "window": {
+    "width": 52,
+    "height": 600,
+    "frame": false,
+    "resizable": false,
+    "alwaysOnTop": true,
+    "taskbar": false
+  },
+  "contributes": {
+    "commands": [{ "id": "qordia.dock.show", "title": "Show the dock", "tray": true }],
+    "settings": {
+      "position": {
+        "type": "string",
+        "default": "left",
+        "enum": ["left", "top", "bottom"],
+        "title": "Position",
+        "description": "The edge of the primary monitor the dock is along."
+      }
+    }
+  }
+}

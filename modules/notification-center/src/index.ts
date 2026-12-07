@@ -11,7 +11,7 @@ import {
   type ThisWindow,
   defineModule,
 } from '@qordia/module';
-import { adoptKit, toast } from '@qordia/ui-kit';
+import { adoptKit, onScaleChange, serially, toast } from '@qordia/ui-kit';
 
 import manifest from '../qordia-module.json';
 
@@ -25,14 +25,6 @@ const MARGIN = 12;
 const LEAST = 32;
 
 const CSS = 'main { display: flex; flex-direction: column; gap: 8px; }';
-
-/** Gives the page the center's look, on top of the kit's. */
-function adoptLook(): void {
-  adoptKit();
-  const sheet = new CSSStyleSheet();
-  sheet.replaceSync(CSS);
-  document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
-}
 
 /** Raises the intent of `action` on `notification`, with its context and metadata. */
 async function raise(
@@ -68,29 +60,13 @@ function failed(doing: string): (error: unknown) => void {
   };
 }
 
-/** Calls `changed` each time the page's scale changes, as when its window moves monitor. */
-function onScale(changed: () => void): void {
-  const current = () => matchMedia(`(resolution: ${String(globalThis.devicePixelRatio)}dppx)`);
-  let scale = current();
-  const heard = (): void => {
-    scale.removeEventListener('change', heard);
-    scale = current();
-    scale.addEventListener('change', heard);
-    changed();
-  };
-  scale.addEventListener('change', heard);
-}
-
 /**
  * Keeps `window` fitted to `list` and shown while it has notifications. Answers what to call
  * after each change: changes made while the window changes get one more change after it.
  */
 function fitting(window: ThisWindow, list: HTMLElement): () => void {
-  let turn = Promise.resolve();
-  let due = false;
   let shown = false;
-  const fit = async (): Promise<void> => {
-    due = false;
+  return serially(async () => {
     if (list.childElementCount === 0) {
       if (shown) {
         await window.hide();
@@ -103,23 +79,17 @@ function fitting(window: ThisWindow, list: HTMLElement): () => void {
       await window.show();
       shown = true;
     }
-  };
-  return () => {
-    if (!due) {
-      due = true;
-      turn = turn.then(fit).catch(failed('show its notifications'));
-    }
-  };
+  }, failed('show its notifications'));
 }
 
 export default defineModule({
   async activate({ fdc3, notifications, window }) {
-    adoptLook();
+    adoptKit(CSS);
     const list = document.createElement('main');
     document.body.replaceChildren(list);
     const refresh = fitting(window, list);
     // A window that moves to a monitor of another scale was sized at the old one.
-    onScale(refresh);
+    onScaleChange(refresh);
     await notifications.onCreated((notification) => {
       const close = (): void => {
         if (card.isConnected) {

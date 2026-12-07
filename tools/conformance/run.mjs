@@ -3,7 +3,7 @@
 // webviews over WebView2's DevTools protocol. See docs/conformance.md.
 import { writeFileSync } from 'node:fs';
 
-import { evaluate, page, until } from '../runtime/devtools.mjs';
+import { evaluate, page, poll, until } from '../runtime/devtools.mjs';
 import { build, drive, forget } from '../runtime/launch.mjs';
 import { DIR, buildSuite, serveSuite, writeDesk } from './suite.mjs';
 
@@ -12,6 +12,19 @@ const CONFORMANCE_APP = '/apps/app/index.html';
 const RESOLVER = 'module-qordia-intent-resolver';
 /** The choices the resolver shows. It clears them once the user answers. */
 const CHOICES = '.q-pick-list button';
+/** The page of the dock module, which the desk also gets, and its user channel picker. */
+const DOCK = 'module-qordia-dock';
+/** The manual test that waits eight seconds for the user to change the app's user channel. */
+const CHANNEL_TEST = 'fdc3.ChannelChangedEvent';
+/**
+ * Puts the conformance app on a user channel it is not on, in the dock, as a user would: opens
+ * the channels of its window and presses the first that is not pressed.
+ */
+const PICK_CHANNEL = `(() => {
+  document.querySelector('[data-app="Conformance1"] [aria-expanded="false"]')?.click();
+  const channels = [...document.querySelectorAll('[data-channel]')];
+  channels.find((c) => c.dataset.channel !== '' && c.ariaPressed !== 'true')?.click();
+})()`;
 const LOG = `${DIR}/runtime.log`;
 /** The manual tests a user answers in the resolver; the harness picks the first choice offered. */
 const RESOLVER_TESTS = [
@@ -20,8 +33,9 @@ const RESOLVER_TESTS = [
   'fdc3.ResolveAmbiguousIntentTargetMultiInstance',
   'fdc3.ResolveAmbiguousContextTargetMultiInstance',
 ];
-/** The suite's "All" pack has 132 tests at the pinned commit; then come the resolver tests. */
-const EXPECTED = 132 + RESOLVER_TESTS.length;
+/** The suite's "All" pack has 132 tests at the pinned commit; then come the resolver tests and
+ * the channel test. */
+const EXPECTED = 132 + RESOLVER_TESTS.length + 1;
 /** The "All" pack takes about five minutes; some tests wait two on purpose. */
 const PACK_TIMEOUT = 20 * 60_000;
 const TEST_TIMEOUT = 2 * 60_000;
@@ -58,7 +72,7 @@ try {
 }
 
 /**
- * Runs the "All" pack, then each resolver test.
+ * Runs the "All" pack, then each resolver test, then the channel test.
  * @param {number} port
  * @returns {Promise<Result[]>}
  */
@@ -66,16 +80,18 @@ async function runAll(port) {
   const app = await page(port, CONFORMANCE_APP, 60_000);
   await until(app, LOADED, 30_000);
   const results = await runPack(app, '#testSuite', '#runButton', 'All', PACK_TIMEOUT);
-  for (const test of RESOLVER_TESTS) {
+  /** @param {string} test */
+  const manual = async (test) => {
     // The conformance app runs a pack only once per load.
     await evaluate(app, 'window.__stale = true; location.reload()');
     await until(app, LOADED, 30_000);
-    const [ran] = await Promise.all([
-      runPack(app, '#manualTests', '#manualTestsRunButton', test, TEST_TIMEOUT),
-      pickFirst(port),
-    ]);
+    return runPack(app, '#manualTests', '#manualTestsRunButton', test, TEST_TIMEOUT);
+  };
+  for (const test of RESOLVER_TESTS) {
+    const [ran] = await Promise.all([manual(test), pickFirst(port)]);
     results.push(...ran);
   }
+  results.push(...(await pickChannels(port, manual(CHANNEL_TEST))));
   return results;
 }
 
@@ -117,6 +133,32 @@ async function pickFirst(port) {
 }
 
 /**
+ * Changes the conformance app's user channel in the dock a few times a second until `running`,
+ * the channel test, ends, and returns its results. The test does not say when it listens.
+ * @param {number} port
+ * @param {Promise<Result[]>} running
+ * @returns {Promise<Result[]>}
+ */
+async function pickChannels(port, running) {
+  let ended = false;
+  const end = () => {
+    ended = true;
+  };
+  void running.then(end, end);
+  const dock = await page(port, DOCK, 30_000);
+  const picked = async () => {
+    if (ended) {
+      return true;
+    }
+    await evaluate(dock, PICK_CHANNEL);
+    return undefined;
+  };
+  // The app reloads before the test starts.
+  await poll(picked, 30_000 + TEST_TIMEOUT, 'the channel test did not end');
+  return running;
+}
+
+/**
  * Prints the results, saves them, and returns the exit code.
  * @param {Result[]} results
  */
@@ -131,6 +173,5 @@ function report(results) {
   if (results.length !== EXPECTED) {
     console.error(`Expected ${String(EXPECTED)} tests to run, not ${String(results.length)}.`);
   }
-  console.log('Not run: fdc3.ChannelChangedEvent, which needs a channel selector.');
   return failed.length === 0 && results.length === EXPECTED ? 0 : 1;
 }

@@ -30,6 +30,7 @@ export function pickList(
     title.textContent = item.title;
     const button = document.createElement('button');
     button.type = 'button';
+    button.className = 'q-flat';
     button.append(title);
     if (item.detail !== undefined) {
       const detail = document.createElement('span');

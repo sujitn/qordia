@@ -260,7 +260,9 @@ fn build<R: Runtime>(
         .focusable(spec.focusable)
         .on_navigation(move |url| may_visit(kind, &home, url));
     if kind == Kind::Module {
-        builder = builder.visible(false);
+        // With a shadow, Windows puts an invisible frame around a frameless window, and its
+        // content would not be where its module puts it.
+        builder = builder.visible(false).shadow(false);
     }
     match spec.spot {
         Some(Spot::Position(Position { x, y })) => builder = builder.position(x.into(), y.into()),

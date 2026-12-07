@@ -17,6 +17,7 @@ export {
   QordiaError,
   type Rect,
   type Size,
+  type WindowInfo,
 } from '@qordia/protocol';
 export type {
   NewNotification,

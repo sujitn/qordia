@@ -1,0 +1,203 @@
+// @vitest-environment happy-dom
+import {
+  type ModuleContext,
+  type ModuleManifest,
+  type Placement,
+  defineModule,
+} from '@qordia/module';
+import { createDesk } from '@qordia/testing';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import manifest from '../qordia-module.json';
+import dock from './index';
+
+const app = (appId: string, title: string) => ({
+  appId,
+  title,
+  type: 'web' as const,
+  details: { url: `${appId}/index.html` },
+});
+const desk: Parameters<typeof createDesk>[0] = {
+  platform: { id: 'test', name: 'Test' },
+  apps: [
+    app('blotter', 'Blotter'),
+    { ...app('chart', 'Chart'), icons: [{ src: 'chart/icon.png' }] },
+  ],
+};
+/** A module with a command, and a dock item that runs it. */
+const audit: ModuleManifest = {
+  id: 'acme.audit',
+  version: '1.0.0',
+  engine: '*',
+  title: 'Audit',
+  main: 'index.js',
+  contributes: {
+    commands: [{ id: 'acme.audit.show', title: 'Show the audit log' }],
+    dockItems: [{ id: 'acme.audit.dock', title: 'Audit', command: 'acme.audit.show' }],
+  },
+};
+
+/** The dock's manifest, with the id `id`, and its command's to match. */
+function renamed(id: string): ModuleManifest {
+  const { contributes } = manifest as ModuleManifest;
+  const commands = [{ id: `${id}.show`, title: 'Show the dock', tray: true }];
+  return { ...(manifest as ModuleManifest), id, contributes: { ...contributes, commands } };
+}
+
+/** A desk with a dock of the id `id`, and the module `audit`, which calls `shown` when run. */
+function docked(id = 'qordia.dock', shown: () => void = vi.fn()) {
+  const handled = defineModule({
+    async activate({ commands }) {
+      await commands.handle('acme.audit.show', shown);
+    },
+  });
+  return createDesk(desk, {
+    modules: [
+      { manifest: renamed(id), definition: dock },
+      { manifest: audit, definition: handled },
+    ],
+  });
+}
+
+/** The element `selector` finds, once there is one. */
+async function found(selector: string): Promise<HTMLElement> {
+  return vi.waitFor(() => {
+    const element = document.querySelector<HTMLElement>(selector);
+    expect(element).not.toBeNull();
+    return element as HTMLElement;
+  });
+}
+
+/** The swatch of the user channel of `appId`'s window. */
+const channelOf = (appId: string) => found(`[data-app="${appId}"] > .q-dock-swatch`);
+
+afterEach(() => {
+  document.body.replaceChildren();
+  document.adoptedStyleSheets = [];
+  Reflect.deleteProperty(globalThis, 'fdc3');
+  Reflect.deleteProperty(globalThis, '__QORDIA__');
+});
+
+describe('the dock', () => {
+  it("opens the desk's apps, and shows each open window with its app's icon", async () => {
+    const started = await docked();
+    await started.connect('blotter');
+    expect((await found('[data-app="blotter"] .q-dock-tile')).textContent).toBe('B');
+    (await found('[aria-label="Apps"] [aria-label="Chart"]')).click();
+
+    const chart = await found('[data-app="chart"] .q-dock-tile img');
+    expect(chart.getAttribute('src')).toMatch(/^https:.*\/chart\/icon\.png$/);
+    expect(document.querySelectorAll('.q-dock-window')).toHaveLength(2);
+  });
+});
+
+describe("the dock's channel picker", () => {
+  it('puts a window on the channel the user picks, and shows the one its app joins', async () => {
+    const started = await docked();
+    const { fdc3: blotter } = await started.connect('blotter');
+    const [one, two] = await blotter.getUserChannels();
+    (await channelOf('blotter')).click();
+    (await found(`[data-channel="${String(one?.id)}"]`)).click();
+
+    await vi.waitFor(async () => {
+      expect((await blotter.getCurrentChannel())?.id).toBe(one?.id);
+      const label = (await channelOf('blotter')).getAttribute('aria-label');
+      expect(label).toBe(`Blotter: ${String(one?.displayMetadata?.name)}. Change channel`);
+    });
+    expect(document.querySelector('[data-channel]')).toBeNull();
+    await blotter.joinUserChannel(String(two?.id));
+    await vi.waitFor(async () => {
+      expect((await channelOf('blotter')).getAttribute('aria-label')).toContain(
+        String(two?.displayMetadata?.name),
+      );
+    });
+  });
+
+  it("hides the channels on Escape, and leaves the keyboard on the window's swatch", async () => {
+    const started = await docked();
+    await started.connect('blotter');
+    const swatch = await channelOf('blotter');
+    swatch.focus();
+    swatch.click();
+    const none = await found('[data-channel=""]');
+    expect(none.getAttribute('aria-pressed')).toBe('true');
+    expect(document.activeElement?.getAttribute('aria-expanded')).toBe('true');
+
+    none.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(document.querySelector('[data-channel]')).toBeNull();
+    expect(document.activeElement?.getAttribute('aria-expanded')).toBe('false');
+  });
+});
+
+describe("the dock's windows and place", () => {
+  it('tells windows of the same app apart', async () => {
+    const started = await docked();
+    await started.connect('blotter');
+    await started.connect('blotter');
+    await vi.waitFor(() => {
+      const tiles = [...document.querySelectorAll('.q-dock-window .q-dock-tile')];
+      expect(tiles.map((tile) => tile.getAttribute('aria-label'))).toEqual([
+        'Blotter, window 1',
+        'Blotter, window 2',
+      ]);
+    });
+  });
+
+  it('lies along the edge its position setting names', async () => {
+    const placed: Placement[] = [];
+    let context: ModuleContext | undefined;
+    const watched = defineModule({
+      activate(ctx) {
+        context = ctx;
+        const setBounds = (bounds: Placement) => {
+          placed.push(bounds);
+          return ctx.window.setBounds(bounds);
+        };
+        return dock.activate({ ...ctx, window: { ...ctx.window, setBounds } });
+      },
+    });
+    await createDesk(desk, {
+      modules: [{ manifest: manifest as ModuleManifest, definition: watched }],
+    });
+    if (!context) throw new Error('the dock has not activated');
+    const [primary] = await context.window.monitors();
+    const { x, y, width, height } = primary?.work ?? { x: 0, y: 0, width: 0, height: 0 };
+    const side = () => document.querySelector('main')?.classList.contains('q-dock-side');
+    const last = (bounds: Placement) =>
+      vi.waitFor(() => {
+        expect(placed.at(-1)).toEqual(bounds);
+      });
+
+    await last({ position: { x, y }, size: { width: 52, height } });
+    expect(side()).toBe(true);
+    await context.settings.set('position', 'bottom');
+    await last({ position: { x, y: y + height - 52 }, size: { width, height: 52 } });
+    expect(side()).toBe(false);
+    await context.settings.set('position', 'top');
+    await last({ position: { x, y }, size: { width, height: 52 } });
+    placed.length = 0;
+    await context.commands.execute('qordia.dock.show');
+    await last({ position: { x, y }, size: { width, height: 52 } });
+  });
+});
+
+describe('the dock, as any module', () => {
+  it("runs the buttons the desk's modules contribute", async () => {
+    const shown = vi.fn();
+    await docked('qordia.dock', shown);
+    (await found('[aria-label="Tools"] [aria-label="Audit"]')).click();
+    await vi.waitFor(() => {
+      expect(shown).toHaveBeenCalledOnce();
+    });
+  });
+
+  it('works the same from any package, as nothing in the desk names it', async () => {
+    const started = await docked('acme.dock');
+    const { fdc3: blotter } = await started.connect('blotter');
+    (await channelOf('blotter')).click();
+    (await found('[data-channel="fdc3.channel.3"]')).click();
+    await vi.waitFor(async () => {
+      expect((await blotter.getCurrentChannel())?.id).toBe('fdc3.channel.3');
+    });
+  });
+});

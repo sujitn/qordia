@@ -7,22 +7,22 @@ FDC3 web apps.
 
 ## Results
 
-Last run: 6 December 2026, on Windows 11 with WebView2.
+Last run: 7 December 2026, on Windows 11 with WebView2.
 
 | Tests | Passed | Failed | Not run |
 |---|---|---|---|
 | Automatic, the suite's "All" pack: 16 basic and 116 advanced tests | 132 | 0 | 0 |
 | Manual, answered in the intent resolver module | 4 | 0 | 0 |
-| Manual, answered in a channel selector | 0 | 0 | 1 |
+| Manual, answered in the dock's channel picker | 1 | 0 | 0 |
 
 The manual tests are those a person must answer:
 
 - The four `ResolveAmbiguous*` tests raise an intent that several apps handle. A user picks one
   in the window of the desk's intent resolver module. The harness picks the first choice offered,
   as a user might.
-- `ChannelChangedEvent` waits for the user to change the window's user channel in a channel
-  selector. Qordia has no channel selector yet; the dock brings one in M6. Until then this test
-  is not run.
+- `ChannelChangedEvent` listens for eight seconds while the user changes the app's user
+  channel. The harness changes it a few times a second in the window of the desk's dock module, by
+  pressing the swatches of the app's window, as a user would.
 
 ## Running it
 
@@ -39,7 +39,7 @@ normal terminal, not an administrator's, where WebView2 ignores the DevTools por
 under `target/conformance`. It serves the suite on localhost and starts the runtime on a desk
 made from the suite's own app directory. Only two things change in that directory: the apps'
 URLs point at the local server, and `MockAppId`, which has no `title`, takes its `name`. Nothing
-in the tests or the mock apps changes. The run fails unless all 136 tests run and pass. The
+in the tests or the mock apps changes. The run fails unless all 137 tests run and pass. The
 results are saved in `target/conformance/report.json`, and the runtime's log in
 `target/conformance/runtime.log`.
 
