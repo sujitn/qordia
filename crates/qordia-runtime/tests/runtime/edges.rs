@@ -8,7 +8,7 @@ use qordia_permissions::Command;
 use qordia_types::ErrorCode;
 use qordia_types::reserved_edge_v1::{Edge, ReservedEdge};
 use qordia_windows::fakes::{Request, monitor};
-use qordia_windows::{Area, Monitor, Strip};
+use qordia_windows::{Area, HostEvent, Monitor, Size, Strip};
 use serde_json::{Value, json};
 
 use crate::choosing::{signed_in_with, window};
@@ -122,11 +122,19 @@ fn a_module_sees_the_work_area_its_strip_gave_back_at_once() {
 }
 
 #[test]
-fn a_window_a_new_strip_leaves_out_of_reach_comes_back_a_whole_tick_later() {
+fn a_window_under_a_new_strip_comes_back_a_whole_tick_later_unless_maximised() {
     let (desk, dock) = signed_in();
     show(&desk, &dock, true);
     let blotter = desk.open("blotter");
     move_to(&desk, &blotter, 100, 0);
+    let chart = desk.open("chart");
+    move_to(&desk, &chart, -8, -8);
+    let maximised = HostEvent::Resized {
+        instance: chart.clone(),
+        size: Size::DEFAULT,
+        maximised: true,
+    };
+    desk.runtime.on_host_event(&maximised).unwrap();
     desk.runtime.tick();
     desk.runtime.tick();
     desk.host.take();
@@ -138,24 +146,30 @@ fn a_window_a_new_strip_leaves_out_of_reach_comes_back_a_whole_tick_later() {
         },
         ..monitor()
     };
-    // The shell has granted the dock a strip along the top, over the blotter's title bar.
+    // The shell has granted the dock a strip along the top, over both title bars.
     desk.host.plug(vec![under]);
     let top = ReservedEdge {
         edge: Edge::Top,
         ..left()
     };
     reserve(&desk, &dock, Some(&top));
-    let moves = |desk: &Desk| {
+    let moved = || {
         let requests = desk.host.take().into_iter();
-        let moved =
-            requests.filter(|r| matches!(r, Request::Move(instance, _) if *instance == blotter));
-        moved.count()
+        let moved = requests.filter_map(|request| match request {
+            Request::Move(instance, _) => Some(instance),
+            _ => None,
+        });
+        moved.collect::<Vec<_>>()
     };
     desk.host.take();
     desk.runtime.tick();
-    assert_eq!(moves(&desk), 0, "the window system may move it first");
+    assert_eq!(moved(), [], "the window system may move them first");
     desk.runtime.tick();
-    assert_eq!(moves(&desk), 1);
+    assert_eq!(
+        moved(),
+        [blotter],
+        "a maximised window is the system's to place"
+    );
 }
 
 #[test]

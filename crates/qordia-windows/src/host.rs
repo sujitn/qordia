@@ -132,12 +132,14 @@ pub enum HostEvent {
         /// Where its top left corner is now.
         corner: Corner,
     },
-    /// The window changed size.
+    /// The window changed size, as when it was maximised or restored.
     Resized {
         /// Its instance.
         instance: InstanceId,
         /// The size of its content now.
         size: Size,
+        /// Whether it is maximised now.
+        maximised: bool,
     },
     /// The window gained or lost the keyboard.
     Focused {
@@ -168,13 +170,15 @@ impl HostEvent {
     }
 }
 
-/// Where an open window is, and whether it has the keyboard.
+/// Where an open window is, and whether it is maximised and has the keyboard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WindowState {
     /// Its top left corner.
     pub corner: Corner,
     /// The size of its content.
     pub size: Size,
+    /// Whether it is maximised.
+    pub maximised: bool,
     /// Whether it has the keyboard.
     pub focused: bool,
 }

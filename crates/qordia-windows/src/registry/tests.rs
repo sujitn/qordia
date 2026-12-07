@@ -18,6 +18,7 @@ const STATE: WindowState = WindowState {
         dpi: 96,
     },
     size: Size::DEFAULT,
+    maximised: false,
     focused: true,
 };
 
@@ -107,6 +108,7 @@ fn an_open_window_keeps_what_the_host_last_reported() {
     let resized = HostEvent::Resized {
         instance: instance.clone(),
         size: Size::MIN,
+        maximised: true,
     };
     let reports = [
         (moved(&instance, 5), WindowEventType::WindowMoved),
@@ -127,6 +129,7 @@ fn an_open_window_keeps_what_the_host_last_reported() {
             dpi: 96,
         },
         size: Size::MIN,
+        maximised: true,
         focused: true,
     };
     assert_eq!(registry.window(&instance).unwrap().state, expected);

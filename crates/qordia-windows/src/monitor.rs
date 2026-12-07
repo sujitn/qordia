@@ -163,16 +163,33 @@ pub fn restore(
     let axis = |length: i64| u32::try_from(length.max(0)).unwrap_or(u32::MAX);
     let size = Size::nearest(Kind::App, axis(bounds.width), axis(bounds.height));
     let unchanged = same.is_some_and(|monitor| i64::from(monitor.dpi) == saved.dpi);
-    if unchanged && in_reach(corner, size, monitors) {
+    if unchanged
+        && monitors
+            .iter()
+            .any(|monitor| in_reach(corner, size, monitor.work))
+    {
         return Some((corner, size));
     }
     Some(monitor.fit(corner, size))
 }
 
-/// Where `window` goes so the user can reach it, if they cannot.
+/// Where `window` goes so the user can reach it, if they cannot. A maximised window is the
+/// system's to place, so it stays while its title bar lies on a monitor, even where the work area
+/// no longer reaches, as under a strip a program keeps there.
 #[must_use]
 pub fn bring_back(window: &WindowState, monitors: &[Monitor]) -> Option<Corner> {
-    if in_reach(window.corner, window.size, monitors) {
+    let bounds = |monitor: &Monitor| {
+        if window.maximised {
+            monitor.area
+        } else {
+            monitor.work
+        }
+    };
+    let (corner, size) = (window.corner, window.size);
+    if monitors
+        .iter()
+        .any(|monitor| in_reach(corner, size, bounds(monitor)))
+    {
         return None;
     }
     let (corner, _) = nearest(window, monitors)?.fit(window.corner, window.size);
@@ -188,17 +205,15 @@ fn nearest<'a>(window: &WindowState, monitors: &'a [Monitor]) -> Option<&'a Moni
     })
 }
 
-/// Whether the user can take hold of a window by its title bar. The top of a maximised window is
-/// a little above its monitor.
-fn in_reach(corner: Corner, size: Size, monitors: &[Monitor]) -> bool {
+/// Whether the user can take hold of a window by its title bar within `bounds`. The top of a
+/// maximised window is a little above its monitor.
+fn in_reach(corner: Corner, size: Size, bounds: Area) -> bool {
     let title = Area {
         height: pixels(TITLE, corner.dpi),
         ..Area::of(corner, size)
     };
-    monitors.iter().any(|monitor| {
-        let (width, height) = monitor.work.shared(title);
-        width >= i64::from(pixels(GRIP, corner.dpi)) && height * 2 >= i64::from(title.height)
-    })
+    let (width, height) = bounds.shared(title);
+    width >= i64::from(pixels(GRIP, corner.dpi)) && height * 2 >= i64::from(title.height)
 }
 
 /// A length of logical pixels in physical ones, at `dpi`.
@@ -207,177 +222,4 @@ pub(crate) fn pixels(length: u32, dpi: u32) -> u32 {
 }
 
 #[cfg(test)]
-mod tests {
-    use proptest::prelude::*;
-
-    use super::*;
-
-    fn monitor(name: &str, x: i32, y: i32, (width, height): (u32, u32), dpi: u32) -> Monitor {
-        let area = Area {
-            x,
-            y,
-            width,
-            height,
-        };
-        let work = Area {
-            height: height - pixels(40, dpi),
-            ..area
-        };
-        Monitor {
-            name: Some(name.to_owned()),
-            area,
-            work,
-            dpi,
-        }
-    }
-
-    fn window(x: i32, y: i32, dpi: u32, width: u32, height: u32) -> WindowState {
-        WindowState {
-            corner: Corner { x, y, dpi },
-            size: Size::nearest(Kind::App, width, height),
-            focused: false,
-        }
-    }
-
-    fn restored(window: &WindowState, before: &[Monitor], after: &[Monitor]) -> WindowState {
-        let (monitor, bounds) = locate(window, before).unwrap();
-        let (corner, size) = restore(&monitor, &bounds, after).unwrap();
-        WindowState {
-            corner,
-            size,
-            ..*window
-        }
-    }
-
-    #[test]
-    fn a_window_sees_a_monitor_in_logical_pixels_at_the_windows_own_scale() {
-        let wide = monitor("wide", -3840, 0, (3840, 2160), 192);
-        let at_150 = wide.seen_at(144);
-        assert_eq!((at_150.area.x, at_150.area.width), (-2560, 2560));
-        let wide = wide.seen_at(192);
-        let rect = |x, y, width, height| wire::Rect {
-            x,
-            y,
-            width,
-            height,
-        };
-        assert_eq!(wide.area, rect(-1920, 0, 1920, 1080));
-        assert_eq!(wide.work, rect(-1920, 0, 1920, 1040));
-        assert_eq!((wide.name.as_deref(), wide.dpi), (Some("wide"), 192));
-    }
-
-    #[test]
-    fn windows_come_back_where_they_were() {
-        let monitors = [
-            monitor("main", 0, 0, (1920, 1080), 96),
-            monitor("left", -2560, -200, (2560, 1440), 144),
-        ];
-        for window in [
-            window(100, 100, 96, 800, 600),
-            window(-2000, 300, 144, 800, 600),
-            // Snapped to the left half: the system counts an invisible border.
-            window(-7, 0, 96, 960, 1010),
-            // Maximised.
-            window(-8, -8, 96, 1920, 1010),
-            // Across both monitors, and partly below the edge.
-            window(-300, 700, 96, 1000, 900),
-        ] {
-            assert_eq!(restored(&window, &monitors, &monitors), window);
-            assert_eq!(bring_back(&window, &monitors), None);
-        }
-    }
-
-    #[test]
-    fn a_window_fits_on_a_monitor_that_scales_differently_now() {
-        let before = [monitor("main", 0, 0, (1920, 1080), 96)];
-        let after = [monitor("main", 0, 0, (1920, 1080), 144)];
-        let there = restored(&window(50, 50, 96, 1800, 900), &before, &after);
-        assert_eq!(there, window(0, 0, 144, 1280, 650));
-    }
-
-    #[test]
-    fn a_window_keeps_its_place_on_a_monitor_that_moved() {
-        let before = [
-            monitor("main", 0, 0, (1920, 1080), 96),
-            monitor("side", 1920, 0, (1920, 1080), 96),
-        ];
-        let after = [
-            monitor("main", 0, 0, (1920, 1080), 96),
-            monitor("side", -2560, 0, (2560, 1440), 192),
-        ];
-        let there = restored(&window(2020, 50, 96, 800, 600), &before, &after);
-        assert_eq!(there, window(-2560 + 200, 100, 192, 800, 600));
-    }
-
-    #[test]
-    fn a_window_of_a_monitor_that_is_gone_fits_on_the_first() {
-        let main = monitor("main", 0, 0, (1280, 720), 96);
-        let before = [main.clone(), monitor("side", 1280, 0, (3840, 2160), 96)];
-        let after = [main];
-        let moved = restored(&window(1280 + 3000, 1800, 96, 700, 300), &before, &after);
-        assert_eq!(moved, window(580, 350, 96, 700, 300));
-        let shrunk = restored(&window(1280, 0, 96, 3840, 2000), &before, &after);
-        assert_eq!(shrunk, window(0, 0, 96, 1280, 650));
-        let lost = window(1280 + 3000, 1800, 96, 700, 300);
-        assert_eq!(bring_back(&lost, &before), None);
-        assert_eq!(bring_back(&lost, &after), Some(moved.corner));
-        assert_eq!(bring_back(&lost, &[]), None);
-    }
-
-    prop_compose! {
-        fn any_monitor()(
-            x in -20_000..20_000, y in -20_000..20_000,
-            width in 1024_u32..8000, height in 768_u32..5000, dpi in 96_u32..=240,
-        ) -> Monitor {
-            monitor("any", x, y, (width, height), dpi)
-        }
-    }
-
-    prop_compose! {
-        fn any_window()(
-            x in -20_000..20_000, y in -20_000..20_000, dpi in 96_u32..=240,
-            width in 200_u32..9000, height in 150_u32..6000,
-        ) -> WindowState {
-            window(x, y, dpi, width, height)
-        }
-    }
-
-    proptest! {
-        #[test]
-        fn no_saved_window_comes_back_out_of_reach(
-            monitors in prop::collection::vec(any_monitor(), 1..4),
-            saved in any_monitor(),
-            (x, y) in any::<(i64, i64)>(),
-            (width, height) in any::<(i64, i64)>(),
-        ) {
-            let bounds = Bounds { x, y, width, height };
-            let gone = saved.saved();
-            for saved in [gone, monitors[0].saved()] {
-                let (corner, size) = restore(&saved, &bounds, &monitors).unwrap();
-                prop_assert!(in_reach(corner, size, &monitors), "{corner:?} {size:?}");
-            }
-        }
-
-        #[test]
-        fn every_window_can_be_reached_after_the_monitors_change(
-            monitors in prop::collection::vec(any_monitor(), 1..4),
-            window in any_window(),
-        ) {
-            if let Some(corner) = bring_back(&window, &monitors) {
-                prop_assert!(in_reach(corner, window.size, &monitors), "{corner:?}");
-            }
-        }
-
-        #[test]
-        fn a_window_stays_put_however_often_it_is_restored(
-            monitor in any_monitor(),
-            window in any_window(),
-        ) {
-            let monitors = [monitor];
-            // Moving it into reach may leave it between two logical pixels. After that it stays.
-            let moved = restored(&window, &monitors, &monitors);
-            let settled = restored(&moved, &monitors, &monitors);
-            prop_assert_eq!(restored(&settled, &monitors, &monitors), settled);
-        }
-    }
-}
+mod tests;

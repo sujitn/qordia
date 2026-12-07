@@ -64,7 +64,8 @@ forgotten, so the only sign that it forgot is that it takes a second registratio
   left keeping a strip. A window goes to its strip once it shows. Once a page has asked to keep or
   give back a strip, the runtime looks at the monitors again, so the module places its window in
   the work area as it is now. Windows the change leaves out of reach still wait a whole tick before
-  the desk brings them back, as the window system moves maximised ones itself.
+  the desk brings them back, as the window system may move them itself, as it moves the dock
+  (below).
 - The Tauri adapter notes the strip each window is to keep as it is asked, and applies the latest
   on the main thread, which owns the windows, as the shell expects. A request made on the main
   thread, as when a page reloads, runs at once, ahead of those waiting for it, which then change
@@ -80,6 +81,11 @@ forgotten, so the only sign that it forgot is that it takes a second registratio
   three times, unless it is minimised. In the probe the dock went back once for each claim and
   stayed. A later move, as after the display changes, is left alone until the module claims its
   strip again. A tool window (`WS_EX_TOOLWINDOW`) may not be moved at all; that is untested.
+- A new strip leaves the title bars of some windows out of the work area, and the desk brings back
+  the windows the user cannot reach. The window host reports whether a window is maximised as it
+  reports its size, and a maximised window is the system's to place: the desk leaves it while its
+  title bar lies on a monitor, even under a strip, and moves it only once it does not, as when its
+  monitor has gone.
 - If the runtime dies without giving the edge back, the shell gives it back: in a test, the work
   area was whole again within a second of the process being killed.
 - With no notifications, the module claims its edge again whenever it arranges itself. The dock
@@ -94,14 +100,12 @@ forgotten, so the only sign that it forgot is that it takes a second registratio
   locks and unlocks.
 - Without the shell's notifications, a strip stays where it was claimed when the display changes,
   until the module claims it again.
-- On the display of a disconnected remote session, a maximised app did not follow the work area
-  as a top strip appeared: after the dock moved there from the left, and after an unlock, where
-  apps show again maximised to the whole work area before the dock claims its strip. A tick later
-  the app was un-maximised just below the strip, where the desk's bring-back would put it, so we
-  infer the desk took its title bar for out of reach. On a connected display it had followed the
-  work area after the move and was still maximised a second later; an unlock there was not tried.
-  Open: the registry does not know which windows are maximised, so bringing windows back cannot
-  leave them be.
+- On the display of a disconnected remote session, Windows did not fit a maximised app to the
+  work area as a top strip appeared: after the dock moved there from the left, and after an
+  unlock, where apps show again maximised to the whole work area before the dock claims its strip.
+  The app stays maximised with its top under the dock until the user restores and maximises it
+  again, from its taskbar button or with Windows+Down then Windows+Up. On a connected display
+  Windows fitted it after the move; an unlock there was not tried.
 - The dock's position, size and auto-hide are E5 settings. A floating or auto-hiding dock will not
   reserve its edge.
 - A full-screen program opened over a reserved edge still has the dock on top of it, as now.

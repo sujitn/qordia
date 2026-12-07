@@ -137,15 +137,8 @@ fn events<R: Runtime>(
         (News::OpenFailed(reason), _) => vec![HostEvent::OpenFailed { instance, reason }],
         (_, None) => Vec::new(),
         (News::Opened, Some(window)) => {
-            let opened = |(corner, size)| HostEvent::Opened {
-                instance,
-                state: WindowState {
-                    corner,
-                    size,
-                    focused,
-                },
-            };
-            place(&window).map(opened).into_iter().collect()
+            let opened = |state| HostEvent::Opened { instance, state };
+            place(&window, focused).map(opened).into_iter().collect()
         }
         (News::Changed, Some(window)) => {
             let focus = HostEvent::Focused {
@@ -154,21 +147,26 @@ fn events<R: Runtime>(
             };
             // A minimised window keeps the place it had, even if it is restored meanwhile.
             let shown = || !window.is_minimized().unwrap_or(true);
-            let place = shown().then(|| place(&window)).flatten();
-            let Some((corner, size)) = place.filter(|_| shown()) else {
+            let placed = shown().then(|| place(&window, focused)).flatten();
+            let Some(state) = placed.filter(|_| shown()) else {
                 return vec![focus];
             };
             let moved = HostEvent::Moved {
                 instance: instance.clone(),
-                corner,
+                corner: state.corner,
             };
-            vec![moved, HostEvent::Resized { instance, size }, focus]
+            let resized = HostEvent::Resized {
+                instance,
+                size: state.size,
+                maximised: state.maximised,
+            };
+            vec![moved, resized, focus]
         }
     }
 }
 
-/// Where `window` is, unless it has just gone.
-fn place<R: Runtime>(window: &WebviewWindow<R>) -> Option<(Corner, Size)> {
+/// Where `window` is and whether it is maximised, unless it has just gone.
+fn place<R: Runtime>(window: &WebviewWindow<R>, focused: bool) -> Option<WindowState> {
     let scale = window.scale_factor().ok()?;
     let corner = window.outer_position().ok()?;
     let size = window.inner_size().ok()?.to_logical(scale);
@@ -178,7 +176,12 @@ fn place<R: Runtime>(window: &WebviewWindow<R>) -> Option<(Corner, Size)> {
         dpi: dpi(scale),
     };
     let kind = page_of(window.label()).map_or(Kind::App, |(kind, _)| kind);
-    Some((corner, Size::nearest(kind, size.width, size.height)))
+    Some(WindowState {
+        corner,
+        size: Size::nearest(kind, size.width, size.height),
+        maximised: window.is_maximized().unwrap_or(false),
+        focused,
+    })
 }
 
 #[cfg(test)]

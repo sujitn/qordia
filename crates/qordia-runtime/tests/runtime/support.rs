@@ -75,6 +75,7 @@ pub(crate) const STATE: WindowState = WindowState {
         dpi: 96,
     },
     size: Size::DEFAULT,
+    maximised: false,
     focused: true,
 };
 

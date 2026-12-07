@@ -51,6 +51,7 @@ impl Request {
                 let state = WindowState {
                     corner: corner(spot),
                     size: spec.size,
+                    maximised: false,
                     focused: true,
                 };
                 let instance = spec.instance;
@@ -61,7 +62,11 @@ impl Request {
                 instance,
                 corner: corner(spot),
             },
-            Self::Resize(instance, size) => HostEvent::Resized { instance, size },
+            Self::Resize(instance, size) => HostEvent::Resized {
+                instance,
+                size,
+                maximised: false,
+            },
             Self::Focus(instance) => HostEvent::Focused {
                 instance,
                 focused: true,

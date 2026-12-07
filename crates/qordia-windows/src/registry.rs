@@ -269,8 +269,14 @@ fn after(state: WindowState, event: &HostEvent) -> Option<(WindowEventType, Wind
             let next = WindowState { corner, ..state };
             (WindowEventType::WindowMoved, next)
         }
-        HostEvent::Resized { size, .. } => {
-            let next = WindowState { size, ..state };
+        HostEvent::Resized {
+            size, maximised, ..
+        } => {
+            let next = WindowState {
+                size,
+                maximised,
+                ..state
+            };
             (WindowEventType::WindowResized, next)
         }
         HostEvent::Focused { focused, .. } => {
