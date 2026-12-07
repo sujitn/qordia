@@ -1,9 +1,11 @@
 //! The architecture as data: which layer each crate is in, what it may depend on, and its
 //! coverage floor. Changing this table changes the architecture, so it needs an ADR.
 
-/// Layers from the inside out (docs/adr/0001-architecture.md).
+/// Layers from the inside out (docs/adr/0001-architecture.md), and `Sys` beside them: the system
+/// calls no safe crate wraps, which only adapters use (docs/adr/0010-native-calls.md).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Layer {
+    Sys,
     Types,
     Core,
     Domain,
@@ -67,6 +69,7 @@ pub(crate) fn layer_of(name: &str) -> Option<Layer> {
         "qordia-runtime" => Layer::Runtime,
         "qordia-shell" | "qordia-state-server" => Layer::Root,
         "xtask" => Layer::Tooling,
+        n if n.starts_with("qordia-sys-") => Layer::Sys,
         n if DOMAIN.contains(&n) => Layer::Domain,
         n if n.starts_with("qordia-adapter-") || n.starts_with("qordia-plugin-") => Layer::Adapter,
         _ => return None,
@@ -77,7 +80,7 @@ pub(crate) fn layer_of(name: &str) -> Option<Layer> {
 impl Layer {
     const fn rank(self) -> u8 {
         match self {
-            Self::Types => 0,
+            Self::Sys | Self::Types => 0,
             Self::Core => 1,
             Self::Domain => 2,
             Self::Runtime => 3,
@@ -88,11 +91,12 @@ impl Layer {
     }
 
     /// Dependencies point strictly inward. Domain crates may use each other (Cargo
-    /// rejects cycles); xtask is outside the graph.
+    /// rejects cycles); xtask is outside the graph. Only adapters use a `Sys` crate, which uses
+    /// no crate of ours.
     pub(crate) fn may_depend_on(self, inner: Self) -> bool {
         match (self, inner) {
-            (Self::Tooling, _) | (_, Self::Tooling) => false,
-            (Self::Domain, Self::Domain) => true,
+            (Self::Adapter, Self::Sys) | (Self::Domain, Self::Domain) => true,
+            (Self::Tooling | Self::Sys, _) | (_, Self::Tooling | Self::Sys) => false,
             _ => inner.rank() < self.rank(),
         }
     }
@@ -114,12 +118,14 @@ impl Layer {
 /// Lists of banned crate names.
 pub(crate) type Bans = &'static [&'static [&'static str]];
 
-/// External crates `name` must not reach through its normal dependency tree. Pure crates
-/// get none of the families, the runtime may use tokio, the state server is headless, and
+/// External crates `name` must not reach through its normal dependency tree. Pure and `Sys`
+/// crates get none of the families, the runtime may use tokio, the state server is headless, and
 /// every other composition root is a desk, with no database client.
 pub(crate) fn banned_for(name: &str, layer: Layer) -> Bans {
     match layer {
-        _ if layer.is_pure() => &[TAURI, ASYNC_RUNTIMES, IO_LIBS, DATABASE_CLIENTS],
+        _ if layer.is_pure() || layer == Layer::Sys => {
+            &[TAURI, ASYNC_RUNTIMES, IO_LIBS, DATABASE_CLIENTS]
+        }
         Layer::Runtime => &[TAURI, IO_LIBS, DATABASE_CLIENTS],
         Layer::Root if name == "qordia-state-server" => &[TAURI],
         Layer::Root => &[DATABASE_CLIENTS],
@@ -147,6 +153,7 @@ mod tests {
         assert_eq!(layer_of("qordia-adapter-tauri"), Some(Layer::Adapter));
         assert_eq!(layer_of("qordia-plugin-excel"), Some(Layer::Adapter));
         assert_eq!(layer_of("qordia-state-server"), Some(Layer::Root));
+        assert_eq!(layer_of("qordia-sys-windows"), Some(Layer::Sys));
         assert_eq!(layer_of("qordia-utils"), None);
     }
 
@@ -164,6 +171,17 @@ mod tests {
         assert!(!Root.may_depend_on(Root));
         assert!(!Root.may_depend_on(Tooling));
         assert!(!Tooling.may_depend_on(Core));
+    }
+
+    #[test]
+    fn only_adapters_use_a_sys_crate_which_uses_none_of_ours() {
+        use Layer::*;
+        assert!(Adapter.may_depend_on(Sys));
+        for outer in [Types, Core, Domain, Runtime, Root, Sys] {
+            assert!(!outer.may_depend_on(Sys), "{outer:?}");
+        }
+        assert!(!Sys.may_depend_on(Types));
+        assert!(!Sys.may_depend_on(Core));
     }
 
     #[test]

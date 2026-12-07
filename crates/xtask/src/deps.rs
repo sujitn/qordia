@@ -119,7 +119,8 @@ fn rust_violations(meta: &Metadata) -> Vec<String> {
     for package in members {
         let Some(&layer) = layer_by_id.get(package.id.as_str()) else {
             violations.push(format!(
-                "{} is not in the layer table (crates/xtask/src/layers.rs);                  a new crate is an architecture change and needs an ADR",
+                "{} is not in the layer table (crates/xtask/src/layers.rs); \
+                 a new crate is an architecture change and needs an ADR",
                 package.name
             ));
             continue;
