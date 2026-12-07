@@ -148,6 +148,9 @@ impl<R: Runtime> WindowHost for TauriWindowHost<R> {
         windows.remove(SIGN_IN);
         // Modules' windows show only when their modules want them shown.
         windows.retain(|label, _| !matches!(page_of(label), Some((Kind::Module, _))));
+        if shown {
+            edges::look_later(&self.app);
+        }
         for (label, window) in windows {
             let done = if shown { window.show() } else { window.hide() };
             if let Err(error) = done {
@@ -181,6 +184,7 @@ impl<R: Runtime> WindowHost for TauriWindowHost<R> {
 /// Shows `window` and leaves the keyboard where it is. tao gives the keyboard to each window it
 /// shows, so on Windows the system shows it, and tao counts it hidden until [`WindowHost::focus`].
 fn show_quietly<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
+    edges::look_later(window.app_handle());
     #[cfg(windows)]
     if system_show(window, winsafe::co::SW::SHOWNOACTIVATE)? {
         return Ok(());
@@ -197,31 +201,44 @@ fn hide<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
 }
 
 /// Has Windows show or hide `window`, as `command` says, and waits until it has. Answers false
-/// when the system does not list it, as in tests. It looks for the window among the system's,
-/// since making a handle of its own from tao's takes `unsafe`. tao still counts a window shown
-/// this way hidden, and hides it when any of its flags changes: only `focus` and `hide` may change
-/// those of a module's window.
+/// when the system does not list it, as in tests. tao still counts a window shown this way hidden,
+/// and hides it when any of its flags changes: only `focus` and `hide` may change those of a
+/// module's window.
 #[cfg(windows)]
 fn system_show<R: Runtime>(
     window: &WebviewWindow<R>,
     command: winsafe::co::SW,
 ) -> tauri::Result<bool> {
+    let Some(hwnd) = system_handle(window)? else {
+        return Ok(false);
+    };
+    // It answers whether the window was visible before.
+    let _was = hwnd.ShowWindow(command);
+    Ok(true)
+}
+
+/// The system's handle of `window`, or none when the system does not list it, as in tests. It
+/// looks for the window among the system's, since making a handle of its own from tao's takes
+/// `unsafe`.
+#[cfg(windows)]
+pub(crate) fn system_handle<R: Runtime>(
+    window: &WebviewWindow<R>,
+) -> tauri::Result<Option<winsafe::HWND>> {
     let ours = window.hwnd()?.0;
-    let mut found = false;
+    let mut found = None;
     let listed = winsafe::EnumWindows(|hwnd| {
-        found = hwnd.ptr() == ours;
-        if found {
-            // It answers whether the window was visible before.
-            hwnd.ShowWindow(command);
+        let ending = hwnd.ptr() == ours;
+        if ending {
+            found = Some(hwnd);
         }
-        !found
+        !ending
     });
     // Stopping at the window makes the listing fail, which then does not count.
-    if found {
-        return Ok(true);
+    if found.is_some() {
+        return Ok(found);
     }
     listed
-        .map(|()| false)
+        .map(|()| None)
         .map_err(|error| std::io::Error::other(error).into())
 }
 
@@ -240,13 +257,17 @@ fn monitors<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Vec<Monitor>> {
     Ok(monitors.iter().map(monitor).collect())
 }
 
-pub(crate) fn monitor(monitor: &tauri::Monitor) -> Monitor {
-    let area = |at: PhysicalPosition<i32>, size: PhysicalSize<u32>| Area {
+/// The area at `at`, `size` large.
+pub(crate) const fn area(at: PhysicalPosition<i32>, size: PhysicalSize<u32>) -> Area {
+    Area {
         x: at.x,
         y: at.y,
         width: size.width,
         height: size.height,
-    };
+    }
+}
+
+pub(crate) fn monitor(monitor: &tauri::Monitor) -> Monitor {
     let work = monitor.work_area();
     Monitor {
         name: monitor.name().cloned(),

@@ -96,6 +96,7 @@ fn tick<R: Runtime>(app: AppHandle<R>) -> std::io::Result<()> {
             if let Some(desk) = desk(&app) {
                 desk.tick();
             }
+            edges::look(&app);
         }
     };
     let thread = thread::Builder::new().name("qordia-tick".to_owned());

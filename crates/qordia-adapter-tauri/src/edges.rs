@@ -1,6 +1,8 @@
 //! Strips along an edge of the primary monitor that module windows keep, as app bars of the
 //! Windows shell (ADR 0010). Elsewhere no window keeps one. The app bars live on the main thread,
-//! which owns the windows, so nothing else touches them while the shell is asked about one.
+//! which owns the windows, so nothing else touches them while the shell is asked about one. Once a
+//! strip is kept or given back, the desk fits its maximised windows that the system has not fitted
+//! to the new work area.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -14,7 +16,7 @@ use tauri::{AppHandle, Manager, Runtime};
 #[cfg(windows)]
 use shell::Held;
 #[cfg(windows)]
-pub(crate) use shell::{apply, hold};
+pub(crate) use shell::{apply, hold, look, look_later};
 
 /// The strips the windows are to keep, and the app bars of those that keep one.
 #[derive(Default)]
@@ -25,6 +27,10 @@ pub(crate) struct Edges {
     /// The app bar of each window that keeps a strip. Only the main thread holds it.
     #[cfg(windows)]
     bars: Mutex<BTreeMap<InstanceId, Held>>,
+    /// When a strip was last kept or given back, or a window shown, until the desk looks at
+    /// maximised windows.
+    #[cfg(windows)]
+    changed: Mutex<Option<std::time::Instant>>,
 }
 
 /// No window keeps a strip off Windows.
@@ -34,6 +40,14 @@ pub(crate) const fn apply<R: Runtime>(_: &WebviewWindow<R>, _: &InstanceId) {}
 /// No window keeps a strip off Windows.
 #[cfg(not(windows))]
 pub(crate) const fn hold<R: Runtime>(_: &WebviewWindow<R>, _: &InstanceId) {}
+
+/// No window keeps a strip off Windows, so none needs fitting to the work area.
+#[cfg(not(windows))]
+pub(crate) const fn look<R: Runtime>(_: &AppHandle<R>) {}
+
+/// No window keeps a strip off Windows, so none needs fitting to the work area.
+#[cfg(not(windows))]
+pub(crate) const fn look_later<R: Runtime>(_: &AppHandle<R>) {}
 
 /// Notes that the window of `instance` is to keep `strip`, or on `None` none.
 pub(crate) fn want<R: Runtime>(app: &AppHandle<R>, instance: &InstanceId, strip: Option<Strip>) {
@@ -48,9 +62,8 @@ pub(crate) fn want<R: Runtime>(app: &AppHandle<R>, instance: &InstanceId, strip:
 /// Gives back the strip the window of `instance` keeps, as it has gone.
 pub(crate) fn release<R: Runtime>(app: &AppHandle<R>, instance: &InstanceId) {
     want(app, instance, None);
-    // Given back as it drops, at the end, once the lock is free.
     #[cfg(windows)]
-    let _held = lock(&app.state::<Edges>().bars).remove(instance);
+    shell::give_back(app, instance);
 }
 
 /// Gives back every strip, as the desk ends.
@@ -68,13 +81,14 @@ mod shell {
     use qordia_core::{InstanceId, lock};
     use qordia_sys_windows::{AppBar, Rect};
     use qordia_types::reserved_edge_v1::Edge;
-    use qordia_windows::{Area, Monitor, Strip, along};
-    use tauri::{Manager, PhysicalPosition, PhysicalSize, Runtime, WebviewWindow};
+    use qordia_windows::{Area, Monitor, Strip, along, fitted};
+    use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, Runtime, WebviewWindow};
 
     use super::{Edges, release};
 
-    /// How long after the shell grants a strip a window that moves is put back there: the system
-    /// moves it within this time, and later moves are someone else's.
+    /// How long the system takes to move windows once the shell grants or takes back a strip. A
+    /// window that leaves its strip within this time is put back there, and later moves are
+    /// someone else's. After it, the desk fits the maximised windows the system has not.
     const SETTLING: Duration = Duration::from_secs(2);
 
     /// How many times a window is put back in its strip after each claim, so it cannot fight
@@ -100,6 +114,7 @@ mod shell {
         let Some(strip) = wanted else {
             return release(app, instance);
         };
+        changed(&edges);
         if let Err(error) = keep(window, instance, strip) {
             tracing::warn!(%instance, %error, "cannot keep an edge of the screen");
             let mut wanted = lock(&edges.wanted);
@@ -107,7 +122,7 @@ mod shell {
                 wanted.remove(instance);
             }
             drop(wanted);
-            let _held = lock(&edges.bars).remove(instance);
+            give_back(app, instance);
         }
     }
 
@@ -173,6 +188,92 @@ mod shell {
         if let Err(error) = put(window, granted) {
             tracing::warn!(%instance, %error, "cannot put a window back in its strip");
         }
+    }
+
+    /// Gives back the strip the window of `instance` keeps, if it keeps one.
+    pub(super) fn give_back<R: Runtime>(app: &AppHandle<R>, instance: &InstanceId) {
+        let edges = app.state::<Edges>();
+        // Given back as it drops, at the end, once the lock is free.
+        let held = lock(&edges.bars).remove(instance);
+        if held.is_some() {
+            changed(&edges);
+        }
+    }
+
+    fn changed(edges: &Edges) {
+        *lock(&edges.changed) = Some(Instant::now());
+    }
+
+    /// Has the desk look at maximised windows once [`SETTLING`] has passed, as a window shows: one
+    /// hidden as a strip was kept or given back still has the old work area.
+    pub(crate) fn look_later<R: Runtime>(app: &AppHandle<R>) {
+        changed(&app.state::<Edges>());
+    }
+
+    /// Once [`SETTLING`] has passed since a strip was last kept or given back, fits the maximised
+    /// windows the system has not fitted to the new work area. Not every display has the system
+    /// fit them (ADR 0010).
+    pub(crate) fn look<R: Runtime>(app: &AppHandle<R>) {
+        let due = lock(&app.state::<Edges>().changed).take_if(|at| at.elapsed() >= SETTLING);
+        if due.is_none() {
+            return;
+        }
+        let windows = app.clone();
+        // On the main thread, which owns the windows.
+        if let Err(error) = app.run_on_main_thread(move || fit_all(&windows)) {
+            tracing::warn!(%error, "cannot fit maximised windows to the work area");
+        }
+    }
+
+    fn fit_all<R: Runtime>(app: &AppHandle<R>) {
+        for window in app.webview_windows().into_values() {
+            if let Err(error) = fit(&window) {
+                let label = window.label();
+                tracing::warn!(label, %error, "cannot fit a maximised window to the work area");
+            }
+        }
+    }
+
+    /// Fits `window` as [`misfit`] says, if it is an app's or a module's.
+    fn fit<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
+        let Some((_, instance)) = crate::page_of(window.label()) else {
+            return Ok(());
+        };
+        let Some(area) = misfit(window)? else {
+            return Ok(());
+        };
+        tracing::info!(%instance, ?area, "a maximised window did not fit the work area, so it is fitted");
+        set_quietly(window, area)
+    }
+
+    /// Where `window` goes to fit the work area of its monitor, if it is shown maximised there and
+    /// does not fit.
+    fn misfit<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<Option<Area>> {
+        let shown = window.is_visible()? && !window.is_minimized()? && !window.is_fullscreen()?;
+        if !(shown && window.is_maximized()?) {
+            return Ok(None);
+        }
+        let Some(monitor) = window.current_monitor()? else {
+            return Ok(None);
+        };
+        let outer = crate::host::area(window.outer_position()?, window.outer_size()?);
+        let work = monitor.work_area();
+        let work = crate::host::area(work.position, work.size);
+        Ok(fitted(outer, window.inner_size()?.width, work))
+    }
+
+    /// Moves `window` to `area` as the system moves a maximised window: it stays maximised, is
+    /// not raised and does not get the keyboard.
+    fn set_quietly<R: Runtime>(window: &WebviewWindow<R>, area: Area) -> tauri::Result<()> {
+        let length = |length: u32| i32::try_from(length).unwrap_or(i32::MAX);
+        let at = winsafe::POINT::with(area.x, area.y);
+        let size = winsafe::SIZE::with(length(area.width), length(area.height));
+        let quietly = winsafe::co::SWP::NOZORDER | winsafe::co::SWP::NOACTIVATE;
+        let Some(hwnd) = crate::host::system_handle(window)? else {
+            return Ok(());
+        };
+        let set = hwnd.SetWindowPos(winsafe::HwndPlace::None, at, size, quietly);
+        set.map_err(|error| std::io::Error::other(error).into())
     }
 
     fn put<R: Runtime>(window: &WebviewWindow<R>, area: Area) -> tauri::Result<()> {

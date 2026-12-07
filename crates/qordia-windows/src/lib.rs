@@ -21,7 +21,7 @@ pub use geometry::{Corner, Position, Size};
 pub use host::{
     Content, HostError, HostEvent, Kind, Spot, Style, WindowHost, WindowSpec, WindowState,
 };
-pub use monitor::{Area, Monitor, bring_back, locate, restore};
+pub use monitor::{Area, Monitor, bring_back, fitted, locate, restore};
 pub use registry::{Change, Window, WindowRegistry};
 
 /// Errors from the window registry and window geometry.

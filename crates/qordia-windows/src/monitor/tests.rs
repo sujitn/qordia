@@ -211,3 +211,73 @@ proptest! {
         prop_assert_eq!(restored(&settled, &monitors, &monitors), settled);
     }
 }
+
+/// The primary monitor of a desk at 150%, as measured on Windows: its work area whole, under a
+/// strip along the top, and a maximised window's frame of 11 px on each side.
+const WHOLE: Area = Area {
+    x: 0,
+    y: 0,
+    width: 3840,
+    height: 2088,
+};
+const UNDER_STRIP: Area = Area {
+    x: 0,
+    y: 78,
+    width: 3840,
+    height: 2010,
+};
+
+const fn maximised(work: Area) -> Area {
+    Area {
+        x: work.x - 11,
+        y: work.y - 11,
+        width: work.width + 22,
+        height: work.height + 22,
+    }
+}
+
+#[test]
+fn a_maximised_window_is_fitted_only_where_it_does_not_fill_the_work_area() {
+    let inner = WHOLE.width;
+    // As the system fits it.
+    assert_eq!(fitted(maximised(UNDER_STRIP), inner, UNDER_STRIP), None);
+    assert_eq!(fitted(maximised(WHOLE), inner, WHOLE), None);
+    // Left over the strip as it appears, or short of the edge as it goes.
+    let under = Some(maximised(UNDER_STRIP));
+    assert_eq!(fitted(maximised(WHOLE), inner, UNDER_STRIP), under);
+    assert_eq!(
+        fitted(maximised(UNDER_STRIP), inner, WHOLE),
+        Some(maximised(WHOLE))
+    );
+    // Moved down, as by another program.
+    let moved = Area {
+        y: 167,
+        height: 1932,
+        ..maximised(UNDER_STRIP)
+    };
+    assert_eq!(fitted(moved, inner, UNDER_STRIP), under);
+}
+
+#[test]
+fn a_window_without_a_frame_fills_the_work_area_exactly() {
+    assert_eq!(fitted(UNDER_STRIP, UNDER_STRIP.width, UNDER_STRIP), None);
+    assert_eq!(fitted(WHOLE, WHOLE.width, UNDER_STRIP), Some(UNDER_STRIP));
+}
+
+prop_compose! {
+    fn any_area()(
+        x in -20_000..20_000, y in -20_000..20_000, width in 1_u32..9000, height in 1_u32..6000,
+    ) -> Area {
+        Area { x, y, width, height }
+    }
+}
+
+proptest! {
+    #[test]
+    fn a_window_once_fitted_is_left(work in any_area(), outer in any_area(), frame in 0_u32..64) {
+        let inner = outer.width.saturating_sub(frame * 2);
+        if let Some(fits) = fitted(outer, inner, work) {
+            prop_assert_eq!(fitted(fits, work.width, work), None);
+        }
+    }
+}

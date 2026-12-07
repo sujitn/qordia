@@ -83,9 +83,16 @@ forgotten, so the only sign that it forgot is that it takes a second registratio
   strip again. A tool window (`WS_EX_TOOLWINDOW`) may not be moved at all; that is untested.
 - A new strip leaves the title bars of some windows out of the work area, and the desk brings back
   the windows the user cannot reach. The window host reports whether a window is maximised as it
-  reports its size, and a maximised window is the system's to place: the desk leaves it while its
-  title bar lies on a monitor, even under a strip, and moves it only once it does not, as when its
-  monitor has gone.
+  reports its size, and the runtime leaves a maximised window to the system: it does not bring one
+  back while its title bar lies on a monitor, even under a strip, only once it does not, as when
+  its monitor has gone.
+- Not every display has the system fit maximised windows to the new work area (below), so the
+  adapter does it for the system. Two seconds after a strip is last kept or given back, or a window
+  of the desk shows, it fits each window of the desk that shows maximised, not full screen, and
+  does not fill the work area of its monitor as the system fills it, with its frame hanging evenly
+  over each edge (`qordia-windows` has the geometry). It moves the window as the system does, so
+  the window stays maximised, is not raised and does not get the keyboard, and still restores to
+  where it was. Other programs' windows are left to the system.
 - If the runtime dies without giving the edge back, the shell gives it back: in a test, the work
   area was whole again within a second of the process being killed.
 - With no notifications, the module claims its edge again whenever it arranges itself. The dock
@@ -103,10 +110,14 @@ forgotten, so the only sign that it forgot is that it takes a second registratio
 - On the display of a disconnected remote session, Windows did not fit a maximised app to the
   work area as a top strip appeared: after the dock moved there from the left, and after an
   unlock, where apps show again maximised to the whole work area before the dock claims its strip.
-  As the desk now leaves it, we expect it to stay maximised with its top under the dock until the
-  user restores and maximises it again, from its taskbar button or with Windows+Down then
-  Windows+Up; that was not seen, as the probe has not had that display since. On a connected
-  display Windows fitted it, after the move, after an unlock and under a bottom strip.
+  The desk now fits its own windows two seconds later; that has not been seen on that display, as
+  the probe has not had it since. Another program's window stays there with its top under the dock
+  until the user restores and maximises it again.
+- On a connected display Windows fitted a maximised app within a tenth of a second, after the move,
+  after an unlock and under a bottom strip, and the desk fitted none. A probe moved the app down out
+  of place there without activating it, and it stayed maximised; the next claim fitted it, the
+  keyboard stayed where it was, and the app restored to where it had been before it was maximised.
+  That display refused to move a maximised window into a strip that is held.
 - The dock's position, size and auto-hide are E5 settings. A floating or auto-hiding dock will not
   reserve its edge.
 - A full-screen program opened over a reserved edge still has the dock on top of it, as now.

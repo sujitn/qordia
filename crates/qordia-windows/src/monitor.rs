@@ -196,6 +196,24 @@ pub fn bring_back(window: &WindowState, monitors: &[Monitor]) -> Option<Corner> 
     Some(corner)
 }
 
+/// Where a window maximised at `outer` goes to fill `work`, the work area of its monitor, as the
+/// system fills it, if it does not. Its frame, as much as `outer` is wider than the `inner_width`
+/// within, hangs evenly over each edge of the work area. For a system that does not fit maximised
+/// windows to a new work area itself (ADR 0010).
+#[must_use]
+pub fn fitted(outer: Area, inner_width: u32, work: Area) -> Option<Area> {
+    let over = outer.width.saturating_sub(inner_width) / 2;
+    let wider = |length: u32| length.saturating_add(over.saturating_mul(2));
+    let before = |start: i32| start.saturating_sub_unsigned(over);
+    let fits = Area {
+        x: before(work.x),
+        y: before(work.y),
+        width: wider(work.width),
+        height: wider(work.height),
+    };
+    (outer != fits).then_some(fits)
+}
+
 /// The monitor that has most of `window`, or else the first.
 fn nearest<'a>(window: &WindowState, monitors: &'a [Monitor]) -> Option<&'a Monitor> {
     let area = Area::of(window.corner, window.size);

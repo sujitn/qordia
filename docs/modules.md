@@ -88,9 +88,9 @@ await window.place(([primary]) => {
 along `edge` (`left`, `top`, `right` or `bottom`) of the primary monitor, `thickness` logical
 pixels deep and at most 400, for the window while it shows, and puts the window there. Windows
 then leave the strip out of every program's work area, so other windows maximise beside it, as
-beside the taskbar. On some displays a window maximised before the strip appears does not move
-aside, and stays maximised with its top under the strip until the user restores and maximises it
-again ([ADR 0010](adr/0010-native-calls.md)). If the window moves in the two seconds after it
+beside the taskbar. On some displays the system does not fit a window maximised before the strip
+appears: the desk fits its own two seconds later, and another program's stays with its top under
+the strip until the user restores and maximises it again ([ADR 0010](adr/0010-native-calls.md)). If the window moves in the two seconds after it
 claims its strip, as the system may move it, the desk puts it back, up to three times. The desk
 gives the strip back while the window hides, and as it closes or its page reloads;
 `reserveEdge(null)` gives it back for good. It resolves with whether the desk keeps strips at all,
