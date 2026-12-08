@@ -169,6 +169,8 @@ impl Runtime {
 
     /// The desk as it is, with the windows of `user`.
     fn snapshot(&self, user: &UserKey) -> Result<WorkspaceSnapshot, RuntimeError> {
+        // Not the monitors seen last: windows on one that has gone would be left out. The next
+        // save tries again.
         let monitors = self.ports.host.monitors();
         if monitors.is_empty() {
             return Err(HostError::Failed("there is no monitor".to_owned()).into());

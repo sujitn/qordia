@@ -182,6 +182,25 @@ fn workspaces_are_saved_restored_and_deleted() {
 }
 
 #[test]
+fn a_workspace_reopens_on_the_monitors_seen_last_when_the_host_cannot_tell() {
+    let (desk, dock) = with_dock();
+    desk.runtime.tick();
+    let saved = save(&desk, &dock, "Morning");
+    desk.wait(SAVED);
+    assert_eq!(saved.ok(), Value::Null);
+    desk.host.plug(vec![]);
+    desk.host.take();
+    let morning = json!({ "name": "Morning" });
+    desk.call(&dock, Command::RestoreWorkspace, &morning).ok();
+    let requests = desk.serve();
+    let placed: Vec<_> = opened(&requests)
+        .iter()
+        .map(|spec| (spec.app.as_str(), spec.spot.is_some()))
+        .collect();
+    assert_eq!(placed, [("blotter", true), ("chart", true), ("dock", true)]);
+}
+
+#[test]
 fn only_so_many_saves_wait_at_once() {
     let (desk, dock) = with_dock();
     let mut saves: Vec<Answered> = Vec::new();

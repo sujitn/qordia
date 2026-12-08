@@ -32,8 +32,8 @@ const SETTLING: u8 = 1;
 
 impl Runtime {
     /// The monitors now, with the primary one first, looked at out of turn, as when a module
-    /// places its window: a page may hear that the screen has changed before the desk ticks. The
-    /// last ones seen, if the host cannot tell.
+    /// places its window, which a page may do as it hears the screen change, before the desk
+    /// ticks, or a workspace reopens. The last ones seen, if the host cannot tell.
     pub(super) fn monitors_now(&self) -> Vec<Monitor> {
         let now = self.ports.host.monitors();
         let mut monitors = lock(&self.monitors);

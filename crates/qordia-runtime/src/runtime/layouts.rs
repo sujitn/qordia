@@ -206,7 +206,7 @@ impl Runtime {
         });
         let windows: Vec<(SavedWindow, InstanceId)> = reserved.collect();
         self.agent().restore(snapshot.channels, &windows);
-        let monitors = self.ports.host.monitors();
+        let monitors = self.monitors_now();
         let opened = windows.into_iter().filter(|(window, instance)| {
             let opened = self.reopen(window, instance, &monitors);
             if let Err(error) = &opened {
