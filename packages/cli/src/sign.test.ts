@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { flattenedVerify, importJWK, type JWK } from 'jose';
+import { calculateJwkThumbprint, flattenedVerify, importJWK, type JWK } from 'jose';
 import { afterAll, describe, expect, it } from 'vitest';
 
 import { checkPlace, signDesk, writeKey } from './sign';
@@ -53,7 +53,7 @@ async function verifies(jws: string, manifest: Uint8Array, jwk: string): Promise
 }
 
 describe('signed desks', () => {
-  it('writes a new key, never over another, and prints only its public part', () => {
+  it('writes a new key, never over another, and prints only its public part', async () => {
     const path = join(folder, 'new.pem');
     const jwk = JSON.parse(writeKey(path)) as Record<string, string>;
     expect(Object.keys(jwk).sort()).toEqual(['crv', 'kid', 'kty', 'x', 'y']);
@@ -61,6 +61,7 @@ describe('signed desks', () => {
     for (const coordinate of [jwk['x'], jwk['y']]) {
       expect(Buffer.from(coordinate ?? '', 'base64url')).toHaveLength(32);
     }
+    expect(jwk['kid']).toEqual(await calculateJwkThumbprint(jwk as JWK));
     const pem = readFileSync(path);
     expect(() => writeKey(path)).toThrow('exists already');
     expect(readFileSync(path)).toEqual(pem);

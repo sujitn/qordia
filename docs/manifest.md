@@ -131,8 +131,8 @@ menu and a second start do.
   `npm view @acme/audit@1.2.0 dist.tarball dist.integrity` prints the URL and the hash. The module
   runs only if the file matches, checked on every start, so a changed file, on the server or in
   the desk's copy, never starts. The runtime keeps a copy among the desk's local data, and loads
-  the file again only when the copy does not match. Machine policy can run only pinned modules
-  (`RequireModuleIntegrity`).
+  the file again only when the copy does not match. [Machine policy](policy.md#modules) can run
+  only pinned modules (`RequireModuleIntegrity`).
 - `permissions`: the most the module may have. It gets the permissions its own `qordia-module.json`
   asks for that are also listed here, so `[]` gives it none. A module from a folder at a URL other
   than localhost must have this list, because its manifest could change after the desk listed it;
