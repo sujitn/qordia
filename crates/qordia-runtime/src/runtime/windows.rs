@@ -7,14 +7,16 @@ use std::sync::MutexGuard;
 
 use qordia_core::{AppId, InstanceId, Limit, Timestamp, lock};
 use qordia_manifest::{App, AppSource};
-use qordia_permissions::check_window;
+use qordia_permissions::{Principal, check_window};
 use qordia_types::windows_v1::{WindowEvent, WindowEventType, WindowInfo};
-use qordia_windows::{Change, Content, HostEvent, Size, Spot, Window, WindowError, WindowSpec};
+use qordia_windows::{
+    Change, Content, HostEvent, Kind, Size, Spot, Style, Window, WindowError, WindowSpec,
+};
 use qordia_workspace::UserKey;
 use serde_json::Value;
 
 use super::Runtime;
-use super::calls::{Answer, Reply};
+use super::answers::{Answer, Reply};
 use crate::error::{RuntimeError, to_platform_error};
 use crate::events::Event;
 
@@ -63,6 +65,7 @@ impl Runtime {
         start: Start,
     ) -> Result<(), RuntimeError> {
         let spec = WindowSpec {
+            kind: Kind::App,
             app: app.id.clone(),
             instance: instance.clone(),
             key: app.key.clone(),
@@ -71,6 +74,8 @@ impl Runtime {
             spot: start.spot,
             size: start.size.unwrap_or(app.size),
             resizable: app.resizable,
+            focusable: true,
+            style: Style::NORMAL,
         };
         let asked = self.user().and_then(|user| {
             if self.is_layout_due() {
@@ -88,14 +93,34 @@ impl Runtime {
         asked
     }
 
-    /// The open windows `app` may control.
-    pub(super) fn windows_for(&self, app: &App) -> Result<Vec<WindowInfo>, RuntimeError> {
-        let windows: Vec<Window> = self.registry().open_windows().collect();
-        let mine = windows.iter().filter(|w| check_window(app, &w.app).is_ok());
-        mine.map(|window| self.info(window)).collect()
+    /// The open app windows `who` may control.
+    pub(super) fn windows_for(&self, who: Principal<'_>) -> Result<Vec<WindowInfo>, RuntimeError> {
+        let mine: Vec<Window> = self
+            .registry()
+            .open_windows()
+            .filter(|w| check_window(who, &w.app).is_ok())
+            .collect();
+        self.window_infos(&mine)
     }
 
-    fn info(&self, window: &Window) -> Result<WindowInfo, RuntimeError> {
+    /// The windows as apps see them, each with its app's user channel. Takes the agent, so the
+    /// registry must not be held.
+    pub(super) fn window_infos(&self, windows: &[Window]) -> Result<Vec<WindowInfo>, RuntimeError> {
+        let agent = self.agent();
+        let channels: Vec<Option<String>> = windows
+            .iter()
+            .map(|w| agent.user_channel(&w.instance).map(str::to_owned))
+            .collect();
+        drop(agent);
+        let described = windows.iter().zip(channels);
+        described
+            .map(|(window, channel)| self.info(window, channel))
+            .collect()
+    }
+
+    /// The window as apps see it. `channel` is its app's user channel, which the caller reads
+    /// first, with [`Runtime::channel_of`].
+    fn info(&self, window: &Window, channel: Option<String>) -> Result<WindowInfo, RuntimeError> {
         Ok(WindowInfo {
             instance_id: window.instance.to_string(),
             app_id: window.app.to_string(),
@@ -103,7 +128,27 @@ impl Runtime {
             position: window.state.corner.position().into(),
             size: window.state.size.into(),
             focused: window.state.focused,
+            channel,
         })
+    }
+
+    /// The user channel of the app in the window of `instance`. It takes the agent, so never
+    /// while the registry is held.
+    fn channel_of(&self, instance: &InstanceId) -> Option<String> {
+        self.agent().user_channel(instance).map(str::to_owned)
+    }
+
+    /// Tells those who may control them that the windows of `instances` are on another user
+    /// channel, or on none. One still opening tells its channel once it opens.
+    pub(super) fn channels_changed(&self, instances: &[InstanceId]) {
+        for instance in instances {
+            let window = self.registry().window(instance);
+            if let Ok(window) = window
+                && let Err(error) = self.publish(WindowEventType::WindowChannelChanged, &window)
+            {
+                tracing::warn!(%instance, %error, "cannot tell of a window's channel");
+            }
+        }
     }
 
     /// Gives `reply` the window of `instance`, once it is open.
@@ -140,7 +185,10 @@ impl Runtime {
     }
 
     fn answer(&self, call: Waiting, window: Result<Window, RuntimeError>) {
-        let info = window.and_then(|window| self.info(&window));
+        let info = window.and_then(|window| {
+            let channel = self.channel_of(&window.instance);
+            self.info(&window, channel)
+        });
         let answer = info.map(Answer::Window);
         (call.reply)(answer.map_err(|error| to_platform_error(&error)));
     }
@@ -155,13 +203,29 @@ impl Runtime {
     }
 
     /// Applies a host report. The apps that may control the window hear of it, calls that
-    /// waited for it go on, and a window that closed or failed to open leaves the desktop
-    /// agent.
+    /// waited for it go on, a window that closed or failed to open leaves the desktop agent,
+    /// and the desk has its hotkeys while one of its windows has the keyboard.
     ///
     /// # Errors
     ///
     /// [`RuntimeError::Window`] for a report that contradicts the registry.
     pub fn on_host_event(&self, event: &HostEvent) -> Result<(), RuntimeError> {
+        let applied = self.apply(event);
+        match event {
+            HostEvent::Focused { instance, focused } => self.keyboard_moved(instance, *focused),
+            HostEvent::Opened { instance, state } if state.focused => {
+                self.keyboard_moved(instance, true);
+            }
+            HostEvent::Closed(instance) => self.keyboard_moved(instance, false),
+            _ => {}
+        }
+        applied
+    }
+
+    fn apply(&self, event: &HostEvent) -> Result<(), RuntimeError> {
+        if self.on_module_event(event)? {
+            return Ok(());
+        }
         let change = self.registry().apply(event)?;
         match change {
             Change::Event(what, window) => {
@@ -195,15 +259,23 @@ impl Runtime {
         self.fdc3_gone(instance);
     }
 
-    /// Tells every instance whose app may control `window` what happened to it.
+    /// Tells every instance whose app or module may control `window` what happened to it.
     fn publish(&self, what: WindowEventType, window: &Window) -> Result<(), RuntimeError> {
+        let channel = self.channel_of(&window.instance);
         let event = Event::Window(WindowEvent {
             type_: what,
-            window: self.info(window)?,
+            window: self.info(window, channel)?,
         });
-        let audience = self.instances_of(|app| check_window(app, &window.app).is_ok());
-        self.ports.events.publish(&event, &audience);
+        let audience = self.audience(|who| check_window(who, &window.app).is_ok());
+        self.announce(&event, &audience);
         Ok(())
+    }
+
+    /// Every window of the apps and modules that `picks` accepts, except module windows closing.
+    pub(super) fn audience(&self, picks: impl Fn(Principal<'_>) -> bool) -> Vec<InstanceId> {
+        let mut audience = self.instances_of(|app| picks(app.into()));
+        audience.extend(self.module_instances(|loaded| picks(Principal::Module(loaded))));
+        audience
     }
 
     /// Every instance of the apps that `picks` accepts.

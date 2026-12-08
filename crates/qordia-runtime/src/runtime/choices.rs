@@ -1,11 +1,11 @@
-//! The choices the built-in resolver shows when more than one app can handle a raised intent.
-//! The options come from the raising app's page, so only what the manifest and the window
-//! registry vouch for is shown, under the manifest's names.
+//! The choices the user picks from when more than one app can handle a raised intent. The
+//! options come from the raising page, so only what the manifest and the window registry vouch
+//! for is offered, under the manifest's names.
 
 use std::collections::BTreeSet;
 
 use qordia_core::{AppId, InstanceId, Limit};
-use qordia_types::fdc3::{AppIdentifier, AppIntent, AppMetadata};
+use qordia_types::fdc3::{AppIntent, AppMetadata};
 
 use super::Runtime;
 
@@ -14,29 +14,17 @@ const CHOICES: usize = Limit::Apps.max() + Limit::Windows.max();
 
 /// An app, or one of its running instances, that can handle an intent.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct IntentChoice {
+pub(super) struct IntentChoice {
     /// The intent, as raised.
-    pub intent: String,
+    pub(super) intent: String,
     /// The intent's display name in the app's manifest entry, or else the intent.
-    pub label: String,
+    pub(super) label: String,
     /// The app.
-    pub app: AppId,
+    pub(super) app: AppId,
     /// The app's title in the manifest.
-    pub title: String,
+    pub(super) title: String,
     /// The running instance, or `None` for a new one.
-    pub instance: Option<InstanceId>,
-}
-
-impl IntentChoice {
-    /// The app or instance to raise the intent at, as FDC3 names it.
-    #[must_use]
-    pub fn target(&self) -> AppIdentifier {
-        AppIdentifier {
-            app_id: self.app.to_string(),
-            desktop_agent: None,
-            instance_id: self.instance.as_ref().map(ToString::to_string),
-        }
-    }
+    pub(super) instance: Option<InstanceId>,
 }
 
 impl Runtime {
@@ -45,8 +33,7 @@ impl Runtime {
     /// window registry has for the app, with manifest titles. Anything else in `options` is
     /// dropped, and only the first [`CHOICES`] offers are read. There are none while nobody is
     /// signed in.
-    #[must_use]
-    pub fn intent_choices(&self, options: &[AppIntent]) -> Vec<IntentChoice> {
+    pub(super) fn intent_choices(&self, options: &[AppIntent]) -> Vec<IntentChoice> {
         if self.user().is_err() {
             return Vec::new();
         }

@@ -152,12 +152,13 @@ describe('askUser', () => {
   const appIntents = [{ intent: { name: 'ViewChart' }, apps: [{ appId: 'chart' }] }];
   const context = { type: 'fdc3.instrument' };
 
-  it("answers with the user's pick from the resolver window", async () => {
+  it("answers with the user's pick, asked with the raise's context", async () => {
     const choice = { intent: 'ViewChart', appId: { appId: 'chart' } };
     const runtime = fakeRuntime({ fdc3_choose_intent: choice });
 
     await expect(askUser(runtime.ipc)(appIntents, context)).resolves.toEqual(choice);
-    expect(runtime.calls).toEqual([{ command: 'fdc3_choose_intent', args: { appIntents } }]);
+    const args = { appIntents, context };
+    expect(runtime.calls).toEqual([{ command: 'fdc3_choose_intent', args }]);
   });
 
   it('answers nothing when the user cancels', async () => {

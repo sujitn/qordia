@@ -2,11 +2,25 @@
 #![cfg(test)]
 
 mod calls;
+mod channels;
+mod choices;
 mod choosing;
+mod commands;
+mod edges;
 mod fdc3;
+mod granting;
+mod hotkeys;
+mod inspecting;
+mod intercepting;
 mod launching;
 mod layouts;
+mod loading;
+mod modules;
+mod monitors;
+mod notifications;
+mod reloading;
 mod session;
+mod settings;
 mod state;
 mod support;
 mod sync;

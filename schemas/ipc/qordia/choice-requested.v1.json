@@ -1,0 +1,100 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://qordia.dev/schemas/ipc/qordia/choice-requested.v1.json",
+  "title": "ChoiceRequested",
+  "description": "An app or module raised an intent that more than one app or window can handle, so the user picks one. Only the module that resolves intents hears of it, once it listens.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type", "id", "requester", "choices"],
+  "properties": {
+    "type": {
+      "type": "string",
+      "enum": ["choice.requested"]
+    },
+    "id": {
+      "description": "The choice's number, which the answer and a cancellation name.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "requester": {
+      "$ref": "#/definitions/ChoiceApp"
+    },
+    "context": {
+      "description": "The context it raised the intent with, if any.",
+      "type": "object"
+    },
+    "choices": {
+      "description": "What the user may pick from, each once, in the desktop agent's order.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Choice"
+      }
+    }
+  },
+  "definitions": {
+    "ChoiceApp": {
+      "title": "ChoiceApp",
+      "description": "An app, or a module, as people know it: for a request, the one that raised the intent.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["appId", "title"],
+      "properties": {
+        "appId": {
+          "type": "string"
+        },
+        "title": {
+          "description": "Its title in the manifest.",
+          "type": "string"
+        }
+      }
+    },
+    "Choice": {
+      "title": "Choice",
+      "description": "One app, or one of its open windows, that can handle the intent.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["intent", "displayName", "app"],
+      "properties": {
+        "intent": {
+          "description": "The intent, as raised.",
+          "type": "string"
+        },
+        "displayName": {
+          "description": "The intent's display name in the app's manifest entry, or else the intent.",
+          "type": "string"
+        },
+        "app": {
+          "$ref": "#/definitions/ChoiceApp"
+        },
+        "window": {
+          "$ref": "#/definitions/ChoiceWindow"
+        }
+      }
+    },
+    "ChoiceWindow": {
+      "title": "ChoiceWindow",
+      "description": "The open window to handle the intent, told apart from its app's others. A choice without one is for a new window of the app.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["instanceId", "ordinal", "channel", "focused"],
+      "properties": {
+        "instanceId": {
+          "type": "string"
+        },
+        "ordinal": {
+          "description": "Its place among its app's open windows, from 1.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "channel": {
+          "description": "The user channel it is on, or `null`.",
+          "type": ["string", "null"]
+        },
+        "focused": {
+          "description": "Whether it has the keyboard.",
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

@@ -10,6 +10,8 @@ use qordia_windows::Size;
 use qordia_workspace::{Key, PlatformId};
 use url::Url;
 
+use crate::hotkey::Hotkey;
+
 /// Marker for [`WorkspaceId`].
 pub enum WorkspaceKind {}
 impl IdKind for WorkspaceKind {
@@ -30,6 +32,7 @@ pub struct Manifest {
     pub(crate) start_workspace: Option<WorkspaceId>,
     pub(crate) auth: Option<Auth>,
     pub(crate) state: State,
+    pub(crate) modules: Vec<ModuleEntry>,
 }
 
 impl Manifest {
@@ -88,6 +91,53 @@ impl Manifest {
     pub const fn state(&self) -> &State {
         &self.state
     }
+
+    /// The modules the desk lists, in order, or Qordia's own ([`FIRST_PARTY`]) when it has no
+    /// `modules` list. No two have the same source.
+    ///
+    /// [`FIRST_PARTY`]: crate::FIRST_PARTY
+    #[must_use]
+    pub fn modules(&self) -> &[ModuleEntry] {
+        &self.modules
+    }
+}
+
+/// A module the desk lists. What the module is and asks for is in its own manifest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModuleEntry {
+    /// Where it comes from.
+    pub source: ModuleSource,
+    /// The most it may have, when the desk lists any (`permissions`).
+    pub permissions: Option<BTreeSet<Permission>>,
+    /// Values for its settings, by name, not yet checked against those it declares.
+    pub settings: serde_json::Map<String, serde_json::Value>,
+    /// Keys for its commands, by command id, not yet checked against those it contributes.
+    pub hotkeys: BTreeMap<String, Hotkey>,
+}
+
+impl ModuleEntry {
+    /// The npm package `name`, listed with nothing more.
+    #[must_use]
+    pub fn package(name: &str) -> Self {
+        Self {
+            source: ModuleSource::Package(name.to_owned()),
+            permissions: None,
+            settings: serde_json::Map::new(),
+            hotkeys: BTreeMap::new(),
+        }
+    }
+}
+
+/// Where a module comes from. Each holds a `qordia-module.json`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ModuleSource {
+    /// An npm package, by name, such as `@qordia/dock`.
+    Package(String),
+    /// A local folder, as a `file:` URL ending in `/`: one inside the manifest's folder, or the
+    /// runtime's own inspector's.
+    Folder(Url),
+    /// A folder on the network, ending in `/`: https, or http on a loopback host.
+    Remote(Url),
 }
 
 /// How the desk's user signs in, through an OIDC provider.

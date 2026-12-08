@@ -124,19 +124,103 @@ importers:
         specifier: ^8.4.1
         version: 8.4.1(@types/node@22.20.7)(esbuild@0.28.2)(yaml@2.9.1)
 
-  modules/dock: {}
+  examples/modules/audit-log:
+    devDependencies:
+      '@qordia/module':
+        specifier: workspace:*
+        version: link:../../../packages/module
+      '@qordia/testing':
+        specifier: workspace:*
+        version: link:../../../packages/testing
+      '@qordia/ui-kit':
+        specifier: workspace:*
+        version: link:../../../packages/ui-kit
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
 
-  modules/inspector: {}
+  modules/dock:
+    devDependencies:
+      '@finos/fdc3-standard':
+        specifier: 3.0.0
+        version: 3.0.0
+      '@qordia/module':
+        specifier: workspace:*
+        version: link:../../packages/module
+      '@qordia/testing':
+        specifier: workspace:*
+        version: link:../../packages/testing
+      '@qordia/ui-kit':
+        specifier: workspace:*
+        version: link:../../packages/ui-kit
 
-  modules/intent-resolver: {}
+  modules/inspector:
+    devDependencies:
+      '@qordia/module':
+        specifier: workspace:*
+        version: link:../../packages/module
+      '@qordia/testing':
+        specifier: workspace:*
+        version: link:../../packages/testing
+      '@qordia/ui-kit':
+        specifier: workspace:*
+        version: link:../../packages/ui-kit
 
-  modules/launcher: {}
+  modules/intent-resolver:
+    devDependencies:
+      '@finos/fdc3-standard':
+        specifier: 3.0.0
+        version: 3.0.0
+      '@qordia/module':
+        specifier: workspace:*
+        version: link:../../packages/module
+      '@qordia/testing':
+        specifier: workspace:*
+        version: link:../../packages/testing
+      '@qordia/ui-kit':
+        specifier: workspace:*
+        version: link:../../packages/ui-kit
 
-  modules/notification-center: {}
+  modules/launcher:
+    devDependencies:
+      '@qordia/module':
+        specifier: workspace:*
+        version: link:../../packages/module
+      '@qordia/testing':
+        specifier: workspace:*
+        version: link:../../packages/testing
+      '@qordia/ui-kit':
+        specifier: workspace:*
+        version: link:../../packages/ui-kit
+
+  modules/notification-center:
+    devDependencies:
+      '@finos/fdc3-standard':
+        specifier: 3.0.0
+        version: 3.0.0
+      '@qordia/module':
+        specifier: workspace:*
+        version: link:../../packages/module
+      '@qordia/testing':
+        specifier: workspace:*
+        version: link:../../packages/testing
+      '@qordia/ui-kit':
+        specifier: workspace:*
+        version: link:../../packages/ui-kit
 
   packages/cli: {}
 
-  packages/module: {}
+  packages/module:
+    dependencies:
+      '@finos/fdc3-standard':
+        specifier: 3.0.0
+        version: 3.0.0
+      '@qordia/platform':
+        specifier: workspace:*
+        version: link:../platform
+      '@qordia/protocol':
+        specifier: workspace:*
+        version: link:../protocol
 
   packages/platform:
     dependencies:
@@ -288,6 +372,9 @@ importers:
       '@finos/fdc3-standard':
         specifier: 3.0.0
         version: 3.0.0
+      '@qordia/module':
+        specifier: workspace:*
+        version: link:../module
       '@qordia/platform':
         specifier: workspace:*
         version: link:../platform
@@ -297,6 +384,8 @@ importers:
       '@qordia/sdk-fdc3':
         specifier: workspace:*
         version: link:../sdk-fdc3
+
+  packages/ui-kit: {}
 
 packages:
 

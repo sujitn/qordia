@@ -1,5 +1,5 @@
-//! What the runtime sends to the pages in app windows: `Transport` and `EventSink` over the
-//! Tauri IPC channels the pages hand over.
+//! What the runtime sends to the pages in app and module windows: `Transport` and `EventSink`
+//! over the Tauri IPC channels the pages hand over.
 
 use core::fmt;
 use std::collections::BTreeMap;
@@ -12,8 +12,6 @@ use qordia_types::windows_v1::WindowEventType;
 use serde::Serialize;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Manager, Runtime};
-
-use crate::resolver::{self, Choosing};
 
 /// The channels of one page.
 #[derive(Default)]
@@ -39,15 +37,10 @@ pub fn manage_pages<R: Runtime, M: Manager<R>>(app: &M) -> Arc<Pages> {
 }
 
 /// The page in the window of `instance` has gone: the window closed, or is loading another page,
-/// which may be another site's. Nothing more is sent to it, and the choice it waits for ends.
+/// which may be another site's. Nothing more is sent to it.
 pub(crate) fn gone<R: Runtime>(app: &AppHandle<R>, instance: &InstanceId) {
     if let Some(pages) = app.try_state::<Arc<Pages>>() {
         pages.leave(instance);
-    }
-    if let Some(label) = app.state::<Choosing>().cancel(instance) {
-        let app = app.clone();
-        // This may run on the event loop, inside an event of another window.
-        tauri::async_runtime::spawn_blocking(move || resolver::close(&app, &label));
     }
 }
 
@@ -111,7 +104,25 @@ impl EventSink for Pages {
                 }
             }
             Event::Session(event) => tracing::info!(state = %event.state, "{}", event.type_),
-            Event::State(_) | Event::Workspace(_) => {}
+            Event::ChoiceRequested(request) => {
+                let choices = request.choices.len();
+                tracing::info!(id = request.id, choices, "intent choice asked");
+            }
+            Event::NotificationCreated(created) => {
+                let notification = &created.notification;
+                tracing::info!(
+                    id = notification.id,
+                    app = notification.app.app_id,
+                    "notification"
+                );
+            }
+            Event::CommandRun(run) => tracing::info!(command = run.command, "command run"),
+            Event::MonitorsChanged(_) => tracing::info!("the monitors changed"),
+            Event::State(_)
+            | Event::Workspace(_)
+            | Event::ChoiceCancelled(_)
+            | Event::SettingChanged(_)
+            | Event::InterceptionRequested(_) => {}
         }
         let Some(json) = json(event) else { return };
         for instance in audience {

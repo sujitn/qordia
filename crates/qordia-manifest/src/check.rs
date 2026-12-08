@@ -10,7 +10,7 @@ use qordia_workspace::PlatformId;
 use crate::error::{Issue, Issues, ManifestError};
 use crate::location::Base;
 use crate::model::{Manifest, Platform, Workspace, WorkspaceId};
-use crate::{apps, auth, state};
+use crate::{apps, auth, modules, state};
 
 pub(crate) const SPLIT: &str = "split the desk into several manifests";
 
@@ -34,13 +34,7 @@ pub(crate) fn check(
         .zip(start)
         .and_then(|(listed, id)| start_workspace(id, listed, &mut issues));
     let workspaces = workspaces.unwrap_or_default();
-    within(
-        "modules",
-        manifest.modules.len(),
-        Limit::Modules,
-        SPLIT,
-        &mut issues,
-    );
+    let modules = modules::modules(manifest.modules.as_ref(), base, &mut issues);
     let desk_id = desk_id(base, &manifest.platform.id, &mut issues);
     issues.finish(platform.map(|platform| Manifest {
         location: base.url().clone(),
@@ -51,17 +45,12 @@ pub(crate) fn check(
         start_workspace,
         auth,
         state,
+        modules,
     }))
 }
 
 /// Whether `count` is within `limit`; reports an issue at `path` when it is not.
-pub(crate) fn within(
-    path: &str,
-    count: usize,
-    limit: Limit,
-    fix: &str,
-    issues: &mut Issues,
-) -> bool {
+pub fn within(path: &str, count: usize, limit: Limit, fix: &str, issues: &mut Issues) -> bool {
     let checked = limit
         .check(count)
         .map_err(|error| Issue::new(path, error.to_string(), fix));
@@ -69,7 +58,7 @@ pub(crate) fn within(
 }
 
 /// Whether `text` has more than white space; reports an issue at `path` when it does not.
-pub(crate) fn not_blank(text: &str, path: String, fix: &str, issues: &mut Issues) -> bool {
+pub fn not_blank(text: &str, path: String, fix: &str, issues: &mut Issues) -> bool {
     let blank = text.trim().is_empty();
     if blank {
         issues.push(Issue::new(path, "it is empty", fix));
@@ -79,7 +68,7 @@ pub(crate) fn not_blank(text: &str, path: String, fix: &str, issues: &mut Issues
 
 /// Reports an issue at `path` when `name`, an FDC3 intent name or context type, is not one an
 /// app could send: blank, padded with spaces, or longer than `Limit::IdLength` bytes.
-pub(crate) fn fdc3_name(name: &str, path: &str, fix: &str, issues: &mut Issues) {
+pub fn fdc3_name(name: &str, path: &str, fix: &str, issues: &mut Issues) {
     if !not_blank(name, path.to_owned(), fix, issues) {
         return;
     }
@@ -105,15 +94,21 @@ fn desk_id(base: &Base, platform_id: &str, issues: &mut Issues) -> String {
     desk_id
 }
 
+/// Whether `text` is lowercase letters and digits, with the bytes of `inner` allowed inside
+/// but not at either end.
+#[must_use]
+pub fn is_lowercase_name(text: &str, inner: &[u8]) -> bool {
+    let plain = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
+    let edge = |b: Option<u8>| b.is_some_and(plain);
+    edge(text.bytes().next())
+        && edge(text.bytes().next_back())
+        && text.bytes().all(|b| plain(b) || inner.contains(&b))
+}
+
 /// Lowercase letters, digits and hyphens, starting and ending with a letter or digit: safe
 /// as a segment of the runtime's app identifier. The length is capped on the whole desk id.
 fn is_platform_id(id: &str) -> bool {
-    let edge = |c: Option<char>| c.is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit());
-    edge(id.chars().next())
-        && edge(id.chars().next_back())
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    is_lowercase_name(id, b"-")
 }
 
 fn platform(record: &record::Platform, base: &Base, issues: &mut Issues) -> Option<Platform> {

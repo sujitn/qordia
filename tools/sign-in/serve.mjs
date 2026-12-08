@@ -6,8 +6,8 @@ import { evaluate, until } from '../runtime/devtools.mjs';
 import { listen } from '../runtime/launch.mjs';
 import { createProvider } from './provider.mjs';
 
-/** In the launcher's address. */
-export const LAUNCHER = 'tauri.localhost';
+/** In the sign-in page's address. */
+export const SIGN_IN_PAGE = 'tauri.localhost';
 
 /** @typedef {import('../runtime/devtools.mjs').Page} Page */
 
@@ -35,10 +35,10 @@ export async function serveSignIn(visit, knows) {
 }
 
 /**
- * Waits for the launcher to ask the user to sign in, and does.
- * @param {Page} launcher
+ * Waits for the sign-in page to ask the user to sign in, and does.
+ * @param {Page} page
  */
-export async function clickSignIn(launcher) {
-  await until(launcher, "document.querySelector('button')?.textContent === 'Sign in'", 10_000);
-  await evaluate(launcher, "document.querySelector('button').click()");
+export async function clickSignIn(page) {
+  await until(page, "document.querySelector('button')?.textContent === 'Sign in'", 10_000);
+  await evaluate(page, "document.querySelector('button').click()");
 }

@@ -3,7 +3,7 @@
 
 use std::ops::ControlFlow::{self, Break, Continue};
 
-use qordia_core::InstanceId;
+use qordia_core::{InstanceId, Limit};
 use qordia_types::fdc3::{
     AddEventListenerErrorResponsePayload, AddEventListenerRequestPayload,
     AddEventListenerResponsePayload, AddEventListenerSuccessResponsePayload, AgentEvent,
@@ -14,11 +14,12 @@ use qordia_types::fdc3::{
     LeaveCurrentChannelSuccessResponsePayload, ListenerUuid,
 };
 
-use crate::agent::Agent;
+use crate::agent::{Agent, Rejection};
 use crate::channel::Kind;
 use crate::channels::{self, Channels};
 use crate::codec::empty;
 use crate::connection::Listener;
+use crate::holding::Behind;
 use crate::turn::Turn;
 
 impl Agent {
@@ -73,6 +74,46 @@ impl Agent {
         })
     }
 
+    /// Puts `instance` on the user channel `id`, or on none, for the user: after what it asked
+    /// for while its broadcast is held, and once it connects when its window is still loading.
+    ///
+    /// # Errors
+    ///
+    /// [`Rejection::UnknownChannel`] for a user channel that does not exist, and
+    /// [`Rejection::Limit`] when too much waits behind its held broadcast, or too many windows
+    /// still loading have a channel picked.
+    pub(crate) fn set_user_channel(
+        &mut self,
+        turn: &mut Turn<'_>,
+        instance: &InstanceId,
+        id: Option<&str>,
+    ) -> Result<(), Rejection> {
+        if let Some(id) = id.filter(|id| !self.channels.is_user(id)) {
+            return Err(Rejection::UnknownChannel(id.to_owned()));
+        }
+        let id = id.map(str::to_owned);
+        if let Some(holding) = self.holding.get_mut(instance) {
+            return holding.queue(Behind::UserChannel(id));
+        }
+        if self.connections.contains_key(instance) {
+            self.switch(turn, instance, id);
+            return Ok(());
+        }
+        let changed = self.starts_on.get(instance) != id.as_ref();
+        if let Some(id) = id {
+            if !self.starts_on.contains_key(instance) {
+                Limit::Windows.check(self.starts_on.len() + 1)?;
+            }
+            self.starts_on.insert(instance.clone(), id);
+        } else {
+            self.starts_on.remove(instance);
+        }
+        if changed {
+            turn.channel_changed(instance);
+        }
+        Ok(())
+    }
+
     fn join(
         &mut self,
         turn: &mut Turn<'_>,
@@ -90,7 +131,10 @@ impl Agent {
 
     /// Puts `from` on the user channel `id`, or on none, and tells it, as the proxy expects
     /// even when nothing changed.
-    fn switch(&mut self, turn: &mut Turn<'_>, from: &InstanceId, id: Option<String>) {
+    pub(crate) fn switch(&mut self, turn: &mut Turn<'_>, from: &InstanceId, id: Option<String>) {
+        if self.user_channel(from) != id.as_deref() {
+            turn.channel_changed(from);
+        }
         self.starts_on.remove(from);
         if let Some(connection) = self.connections.get_mut(from) {
             connection.user_channel.clone_from(&id);

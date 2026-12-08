@@ -1,0 +1,28 @@
+{
+  "$schema": "https://qordia.dev/schemas/module-manifest.v1.json",
+  "id": "qordia.launcher",
+  "version": "0.0.0",
+  "engine": "~0.0.0",
+  "title": "Launcher",
+  "description": "Finds the desk's apps, saved workspaces and the modules' commands as the user types, and opens or runs the one they pick.",
+  "main": "dist/index.js",
+  "permissions": ["apps.launch", "workspaces.manage"],
+  "window": {
+    "width": 560,
+    "height": 400,
+    "frame": false,
+    "resizable": false,
+    "alwaysOnTop": true,
+    "taskbar": false
+  },
+  "contributes": {
+    "commands": [
+      {
+        "id": "qordia.launcher.show",
+        "title": "Show the launcher",
+        "hotkey": "Ctrl+Space",
+        "tray": true
+      }
+    ]
+  }
+}

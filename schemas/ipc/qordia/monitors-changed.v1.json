@@ -1,0 +1,15 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://qordia.dev/schemas/ipc/qordia/monitors-changed.v1.json",
+  "title": "MonitorsChanged",
+  "description": "The monitors a module lists changed and have settled: a monitor comes or goes, the resolution, the taskbar, another app bar or a strip a module keeps changes, or a bar moves to another edge. Every module's pages hear of it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type"],
+  "properties": {
+    "type": {
+      "type": "string",
+      "enum": ["monitors.changed"]
+    }
+  }
+}

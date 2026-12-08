@@ -1,12 +1,14 @@
 //! `hygiene`: rules clippy cannot see. Every crate inherits the workspace lints and forbids
-//! unsafe code in each crate root; source files stay at 400 lines or fewer; the `src/` of
-//! pure crates (types, core, domain) touches no I/O and no system clock (see `purity`).
+//! unsafe code in each crate root, except a `Sys` crate (ADR 0010); source files stay at 400 lines
+//! or fewer; the `src/` of pure crates (types, core, domain) touches no I/O and no system clock
+//! (see `purity`).
 
 use std::path::Path;
 
 use crate::failure::{self, Result};
+use crate::layers::{self, Layer};
+use crate::purity;
 use crate::repo::{self, Metadata, Package};
-use crate::{layers, purity};
 
 const MAX_FILE_LINES: usize = 400;
 const CODE_EXTENSIONS: [&str; 6] = ["rs", "ts", "tsx", "js", "mjs", "cjs"];
@@ -14,11 +16,13 @@ const FORBID_UNSAFE: &str = "#![forbid(unsafe_code)]";
 
 pub(crate) fn check(root: &Path) -> Result {
     let meta = Metadata::load(root)?;
+    let sys = sys_lints(&repo::read(root, "Cargo.toml")?);
     let mut violations = Vec::new();
     let mut pure_dirs = Vec::new();
     for package in meta.members() {
-        violations.extend(crate_violations(root, package)?);
-        if !layers::layer_of(&package.name).is_some_and(layers::Layer::is_pure) {
+        let layer = layers::layer_of(&package.name);
+        violations.extend(crate_violations(root, package, layer, sys.as_ref())?);
+        if !layer.is_some_and(Layer::is_pure) {
             continue;
         }
         // A pure crate we cannot place would silently skip the purity rules, so fail instead.
@@ -43,10 +47,24 @@ pub(crate) fn check(root: &Path) -> Result {
     failure::from_violations("hygiene", &violations)
 }
 
-/// `[lints] workspace = true` and `#![forbid(unsafe_code)]` in every lib, bin and build root.
-fn crate_violations(root: &Path, package: &Package) -> Result<Vec<String>> {
-    let mut violations = Vec::new();
+/// `[lints] workspace = true` and `#![forbid(unsafe_code)]` in every lib, bin and build root of a
+/// crate in `layer`. A `Sys` crate declares the lints `sys` instead (ADR 0010).
+fn crate_violations(
+    root: &Path,
+    package: &Package,
+    layer: Option<Layer>,
+    sys: Option<&toml::Value>,
+) -> Result<Vec<String>> {
     let manifest = std::fs::read_to_string(&package.manifest_path)?;
+    if layer == Some(Layer::Sys) {
+        return Ok(if declares(&manifest, sys) {
+            Vec::new()
+        } else {
+            let rule = "the workspace lints, with `unsafe_code = \"deny\"`";
+            vec![format!("{}: Cargo.toml must declare {rule}", package.name)]
+        });
+    }
+    let mut violations = Vec::new();
     if !inherits_workspace_lints(&manifest) {
         violations.push(format!(
             "{}: Cargo.toml must contain `[lints] workspace = true`",
@@ -68,14 +86,30 @@ fn crate_violations(root: &Path, package: &Package) -> Result<Vec<String>> {
     Ok(violations)
 }
 
+/// The `[lints]` a `Sys` crate declares, from the workspace's `Cargo.toml`: the workspace lints,
+/// with unsafe code denied rather than forbidden (ADR 0010).
+fn sys_lints(workspace: &str) -> Option<toml::Value> {
+    let mut doc = workspace.parse::<toml::Table>().ok()?;
+    let mut lints = doc.remove("workspace")?.as_table_mut()?.remove("lints")?;
+    let rust = lints.get_mut("rust")?.as_table_mut()?;
+    rust.insert("unsafe_code".to_owned(), "deny".into());
+    Some(lints)
+}
+
+/// The `[lints]` of the crate whose `Cargo.toml` is `manifest`.
+fn lints(manifest: &str) -> Option<toml::Value> {
+    manifest.parse::<toml::Table>().ok()?.remove("lints")
+}
+
+/// Whether `manifest` declares exactly the lints `expected`.
+fn declares(manifest: &str, expected: Option<&toml::Value>) -> bool {
+    expected.is_some_and(|expected| lints(manifest).as_ref() == Some(expected))
+}
+
 fn inherits_workspace_lints(manifest: &str) -> bool {
-    let Ok(doc) = manifest.parse::<toml::Table>() else {
-        return false;
-    };
-    doc.get("lints")
-        .and_then(|lints| lints.get("workspace"))
-        .and_then(toml::Value::as_bool)
-        .unwrap_or(false)
+    let lints = lints(manifest);
+    let workspace = lints.as_ref().and_then(|lints| lints.get("workspace"));
+    workspace.and_then(toml::Value::as_bool).unwrap_or(false)
 }
 
 fn is_code(file: &str) -> bool {
@@ -113,6 +147,31 @@ mod tests {
         assert!(!inherits_workspace_lints("[package]\nname = \"x\"\n"));
         assert!(!inherits_workspace_lints("[lints]\nworkspace = false\n"));
         assert!(!inherits_workspace_lints("not toml ["));
+    }
+
+    #[test]
+    fn a_sys_crate_declares_the_workspace_lints_with_unsafe_code_denied() {
+        let workspace = r#"
+            [workspace.lints.rust]
+            unsafe_code = "forbid"
+            missing_docs = "warn"
+            [workspace.lints.clippy]
+            pedantic = { level = "deny", priority = -1 }
+        "#;
+        let sys = sys_lints(workspace);
+        let declared = r#"
+            [lints.rust]
+            unsafe_code = "deny"
+            missing_docs = "warn"
+            [lints.clippy]
+            pedantic = { level = "deny", priority = -1 }
+        "#;
+        assert!(declares(declared, sys.as_ref()));
+        let drifted = declared.replace("warn", "allow");
+        assert!(!declares(&drifted, sys.as_ref()));
+        assert!(!declares("[lints]\nworkspace = true\n", sys.as_ref()));
+        assert!(!declares(declared, None));
+        assert_eq!(sys_lints("[package]\nname = \"x\"\n"), None);
     }
 
     #[test]

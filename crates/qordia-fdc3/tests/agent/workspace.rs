@@ -15,7 +15,7 @@ fn window(app: &str, instance: &str, channel: Option<&str>) -> SavedWindow {
     serde_json::from_value(window).unwrap()
 }
 
-fn broadcast(desk: &mut Desk, from: &InstanceId, channel: &str, context: &Value) {
+pub(crate) fn broadcast(desk: &mut Desk, from: &InstanceId, channel: &str, context: &Value) {
     let payload = json!({ "channelId": channel, "context": context });
     desk.post(from, "broadcastRequest", &payload);
 }

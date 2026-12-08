@@ -3,9 +3,10 @@
 //! schemas in `schemas/ipc/fdc3/` become one Rust module (see `dacp`); TypeScript gets the same
 //! types from `@finos/fdc3-schema`. `@qordia/protocol` also gets the Storage Protocol's limits and
 //! standalone checks for its documents. It also bundles the `window.fdc3` preload from
-//! `@qordia/sdk-fdc3` into the Tauri adapter, so building the runtime needs no Node. The output is
-//! committed; `cargo xtask check codegen` fails when it no longer matches its sources, or when the
-//! FDC3 copies differ from the published ones.
+//! `@qordia/sdk-fdc3` into the Tauri adapter, and each first-party module in `modules/` into its
+//! `dist/`, so building the runtime needs no Node. The output is committed; `cargo xtask check
+//! codegen` fails when it no longer matches its sources, or when the FDC3 copies differ from the
+//! published ones.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -16,13 +17,13 @@ use typespace::settings::ContainerType;
 
 use crate::failure::{self, Context, Failure, Result};
 use crate::repo::{self, extension};
-use crate::{dacp, process, protocol};
+use crate::{dacp, process, protocol, shared};
 
 const RUST_DIR: &str = "crates/qordia-types/src/generated";
 const TS_DIR: &str = "packages/protocol/src/generated";
 const PRELOAD_DIR: &str = "crates/qordia-adapter-tauri/src/generated";
 const POSTGRES_DIR: &str = "packages/storage-postgres/src/generated";
-/// Each directory that holds only generated output.
+/// Each directory that holds only generated output, but for the first-party modules'.
 const OUTPUT_DIRS: [&str; 4] = [RUST_DIR, TS_DIR, PRELOAD_DIR, POSTGRES_DIR];
 /// The SQL of the Rust Postgres adapter, which `@qordia/storage-postgres` runs too.
 const POSTGRES_SQL: &str = "crates/qordia-adapter-postgres/src/sql";
@@ -39,11 +40,12 @@ struct Output {
 
 /// `cargo xtask codegen`: regenerates every output and deletes orphaned ones.
 pub(crate) fn write(root: &Path) -> Result {
-    let outputs = render(root, &repo::files(root)?)?;
+    let files = repo::files(root)?;
+    let outputs = render(root, &files)?;
     let expected: BTreeSet<&str> = outputs.iter().map(|o| o.path.as_str()).collect();
-    for dir in OUTPUT_DIRS {
-        fs::create_dir_all(root.join(dir)).context(format!("cannot create {dir}"))?;
-        for orphan in existing(root, dir)?
+    for dir in output_dirs(&files) {
+        fs::create_dir_all(root.join(&dir)).context(format!("cannot create {dir}"))?;
+        for orphan in existing(root, &dir)?
             .iter()
             .filter(|f| !expected.contains(f.as_str()))
         {
@@ -72,8 +74,8 @@ pub(crate) fn check(root: &Path) -> Result {
         }
     }
     let expected: BTreeSet<&str> = outputs.iter().map(|o| o.path.as_str()).collect();
-    for dir in OUTPUT_DIRS {
-        for file in existing(root, dir)?
+    for dir in output_dirs(&files) {
+        for file in existing(root, &dir)?
             .iter()
             .filter(|f| !expected.contains(f.as_str()))
         {
@@ -128,17 +130,7 @@ fn render(root: &Path, files: &[String]) -> Result<Vec<Output>> {
     let mut modules = Vec::with_capacity(schemas.len() + 1);
     for schema in schemas {
         let module = module_name(schema);
-        let parsed = serde_json::from_str(&repo::read(root, schema)?)
-            .context(format!("{schema} is not a valid JSON Schema"))?;
-        let rust = rustfmt(root, &module, &rust_types(schema, parsed)?)?;
-        outputs.push(Output {
-            path: format!("{RUST_DIR}/{module}.rs"),
-            text: rust,
-        });
-        outputs.push(Output {
-            path: format!("{TS_DIR}/{}.ts", ts_file_stem(&module)),
-            text: node(root, &["tools/codegen-ts.mjs", schema])?,
-        });
+        outputs.extend(schema_types(root, schema, &module)?);
         modules.push(module);
     }
     outputs.push(Output {
@@ -160,7 +152,7 @@ fn render(root: &Path, files: &[String]) -> Result<Vec<Output>> {
     // TypeScript takes the FDC3 types from `@finos/fdc3-schema`, so they are Rust only.
     let bundle = serde_json::from_value(dacp::bundle(root, files)?)
         .context("the bundled FDC3 schema is not a valid JSON Schema")?;
-    let rust = without_examples(&rust_types(dacp::DIR, bundle)?);
+    let rust = without_examples(&rust_types(dacp::DIR, bundle, &[])?);
     outputs.push(Output {
         path: format!("{RUST_DIR}/{}.rs", dacp::MODULE),
         text: rustfmt(root, dacp::MODULE, &rust)?,
@@ -173,9 +165,70 @@ fn render(root: &Path, files: &[String]) -> Result<Vec<Output>> {
     });
     outputs.push(Output {
         path: format!("{PRELOAD_DIR}/preload.js"),
-        text: node(root, &["tools/build-preload.mjs"])?,
+        text: node(root, &["tools/bundle.mjs", "preload"])?,
     });
+    for name in first_party(files) {
+        outputs.push(Output {
+            path: format!("modules/{name}/dist/index.js"),
+            text: node(root, &["tools/bundle.mjs", "module", name])?,
+        });
+    }
     Ok(outputs)
+}
+
+/// The names of the first-party modules: each folder in `modules/` with a `qordia-module.json`.
+fn first_party(files: &[String]) -> impl Iterator<Item = &str> {
+    files.iter().filter_map(|file| {
+        let name = file.strip_prefix("modules/")?;
+        name.strip_suffix("/qordia-module.json")
+            .filter(|name| !name.contains('/'))
+    })
+}
+
+/// Each directory that holds only generated output, with each first-party module's `dist/`.
+fn output_dirs(files: &[String]) -> Vec<String> {
+    let modules = first_party(files).map(|name| format!("modules/{name}/dist"));
+    OUTPUT_DIRS
+        .map(str::to_owned)
+        .into_iter()
+        .chain(modules)
+        .collect()
+}
+
+/// The Rust and TypeScript types of one schema, generated as the module `module`.
+fn schema_types(root: &Path, schema: &str, module: &str) -> Result<[Output; 2]> {
+    let parsed = serde_json::from_str(&repo::read(root, schema)?)
+        .context(format!("{schema} is not JSON"))?;
+    let inlined = shared::inline(root, schema, parsed)?;
+    let parsed = serde_json::from_value(inlined.rust)
+        .context(format!("{schema} is not a valid JSON Schema"))?;
+    let rust = Output {
+        path: format!("{RUST_DIR}/{module}.rs"),
+        text: rustfmt(root, module, &rust_types(schema, parsed, &inlined.shared)?)?,
+    };
+    // Each shared type, as `--import Name=file`, and where it is used, as `--type /pointer=Name`.
+    let imports = inlined.shared.iter().map(|s| {
+        (
+            "--import",
+            format!("{}={}", s.name, ts_file_stem(&s.module)),
+        )
+    });
+    let types = inlined
+        .refs
+        .iter()
+        .map(|(at, name)| ("--type", format!("{at}={name}")));
+    let flags: Vec<(&str, String)> = imports.chain(types).collect();
+    let mut args = vec!["tools/codegen-ts.mjs", schema];
+    args.extend(
+        flags
+            .iter()
+            .flat_map(|(flag, value)| [*flag, value.as_str()]),
+    );
+    let ts = Output {
+        path: format!("{TS_DIR}/{}.ts", ts_file_stem(module)),
+        text: node(root, &args)?,
+    };
+    Ok([rust, ts])
 }
 
 /// What a Node script in the repo prints, with LF line endings.
@@ -184,7 +237,7 @@ fn node(root: &Path, args: &[&str]) -> Result<String> {
 }
 
 /// `schemas/ipc/qordia/open.v1.json` becomes `ipc_qordia_open_v1`.
-fn module_name(schema: &str) -> String {
+pub(crate) fn module_name(schema: &str) -> String {
     let stem = schema.strip_prefix("schemas/").unwrap_or(schema);
     let stem = stem.strip_suffix(".json").unwrap_or(stem);
     stem.replace(['/', '.', '-'], "_")
@@ -194,9 +247,18 @@ fn ts_file_stem(module: &str) -> String {
     module.replace('_', "-")
 }
 
-/// Rust types for `root_schema`, read from `schema`.
-fn rust_types(schema: &str, root_schema: schemars::schema::RootSchema) -> Result<String> {
+/// Rust types for `root_schema`, read from `schema`. Each of `shared` is the type of the schema it
+/// comes from, not a copy.
+fn rust_types(
+    schema: &str,
+    root_schema: schemars::schema::RootSchema,
+    shared: &[shared::Shared],
+) -> Result<String> {
     let mut settings = typify::TypeSpaceSettings::default();
+    for shared in shared {
+        let path = format!("super::{}::{}", shared.module, shared.name);
+        settings.with_replacement(&shared.name, path, core::iter::empty());
+    }
     // So checked models can hold generated types and still be compared, and maps iterate in
     // the same order every time.
     settings.map_typespace_settings(|s| {
@@ -282,6 +344,20 @@ let x = \"y (e.g. z etc.)\";
 let x = \"y (e.g. z etc.)\";
 ";
         assert_eq!(without_examples(rust), expected);
+    }
+
+    #[test]
+    fn each_module_folder_with_a_manifest_is_bundled_into_its_dist() {
+        let files = [
+            "modules/dock/qordia-module.json",
+            "modules/dock/src/index.ts",
+            "modules/stub/package.json",
+            "modules/dock/examples/x/qordia-module.json",
+            "examples/modules/audit-log/qordia-module.json",
+        ]
+        .map(str::to_owned);
+        assert_eq!(first_party(&files).collect::<Vec<_>>(), ["dock"]);
+        assert_eq!(output_dirs(&files).last().unwrap(), "modules/dock/dist");
     }
 
     #[test]

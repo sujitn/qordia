@@ -3,6 +3,8 @@
 - Status: accepted
 - Date: 2026-12-02
 - Milestone: M0
+- Changed by: ADR 0010, which adds the `Sys` layer of `qordia-sys-*` crates, the only ones with
+  `unsafe` code
 
 ## Context
 
@@ -23,8 +25,9 @@ Dependencies point strictly inward. `cargo xtask check deps` enforces this table
 | L1 core | `qordia-core` | L0 |
 | L2 domain | `qordia-fdc3`, `-windows`, `-permissions`, `-auth`, `-workspace`, `-modules` | L0, L1, other domain crates (Cargo rejects cycles) |
 | L3 runtime | `qordia-runtime` | L0 to L2 |
-| L4 adapters | `qordia-adapter-*`, `qordia-plugin-*` | L0 to L3, never each other |
+| L4 adapters | `qordia-adapter-*`, `qordia-plugin-*` | L0 to L3 and sys, never each other |
 | L5 roots | `qordia-shell` (`apps/shell`), `qordia-state-server` (`services/state-server`) | L0 to L4, never each other |
+| sys | `qordia-sys-*` (ADR 0010) | external crates only; only adapters depend on it |
 | tooling | `xtask` | no workspace crate; nothing depends on it |
 
 - `qordia-types` sits below `qordia-core`, because the core error model uses the generated
@@ -60,7 +63,7 @@ only, so two ids that look the same are the same: no zero-width, bidi or look-al
 | Step | Tool | Enforces |
 |---|---|---|
 | fmt | rustfmt | formatting |
-| hygiene | xtask | `[lints] workspace = true` and `#![forbid(unsafe_code)]` in every crate; files of 400 lines or fewer; no I/O or system clock in pure crates |
+| hygiene | xtask | `[lints] workspace = true` and `#![forbid(unsafe_code)]` in every crate but the `qordia-sys-*` ones (ADR 0010); files of 400 lines or fewer; no I/O or system clock in pure crates |
 | deps | xtask over `cargo metadata` | the layer table and banned crates above, plus the TypeScript Tauri rule |
 | codegen | xtask (typify, json-schema-to-typescript) | generated types match `schemas/` |
 | clippy | clippy, `-D warnings` | pedantic plus the restriction lints: no `unwrap`, `expect`, `panic`, indexing, or functions over 60 lines; `disallowed-methods` bans unbounded channel constructors (resolved paths, so aliases cannot hide them) |

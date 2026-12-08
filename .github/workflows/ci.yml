@@ -217,6 +217,7 @@ jobs:
       matrix:
         include:
           - { crate: qordia-manifest, target: manifest }
+          - { crate: qordia-modules, target: module }
           - { crate: qordia-auth, target: sign_in }
           - { crate: qordia-workspace, target: document }
     steps:

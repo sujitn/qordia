@@ -11,9 +11,11 @@ use qordia_types::fdc3::{
 
 use crate::apps;
 use crate::channels::Channels;
-use crate::codec::{self, AgentMessage};
+use crate::codec;
 use crate::connection::{Connection, Listener};
 use crate::directory::{self, Directory};
+use crate::holding::{Behind, Holding, Ticket};
+use crate::outbox::{Close, Outbox};
 use crate::results::Owed;
 use crate::turn::Turn;
 use crate::waiting::Waiting;
@@ -45,78 +47,25 @@ pub enum Input<'a> {
     },
     /// The runtime could not close a window the agent asked it to.
     CloseFailed(&'a Close),
-    /// Time passed: what is overdue fails. The runtime sends it regularly.
+    /// The user put an instance on a user channel, or on none, such as with a channel picker.
+    /// The instance hears of it as if it had joined or left itself, or starts there when its
+    /// window is still loading.
+    SetUserChannel {
+        /// The instance.
+        instance: &'a InstanceId,
+        /// The user channel's id, or `None` for none.
+        channel: Option<&'a str>,
+    },
+    /// What comes of a broadcast the agent held (see [`crate::Held`]).
+    Release {
+        /// The broadcast.
+        ticket: Ticket,
+        /// Whether to deliver it. If not, the app that sent it gets `AccessDenied`.
+        deliver: bool,
+    },
+    /// Time passed: what is overdue fails, and each broadcast held too long is delivered. The
+    /// runtime sends it regularly.
     Tick,
-}
-
-/// An app instance for the runtime to start, such as for `open`. The agent chose its id. The
-/// runtime opens the instance's window under that id, and reports an instance it cannot start
-/// as [`Input::Disconnected`].
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Launch {
-    /// The new instance.
-    pub instance: InstanceId,
-    /// Its app.
-    pub app: AppId,
-}
-
-/// A window for the runtime to close, since the app in it called `fdc3.close()`. The runtime hands
-/// back one it cannot close, as [`Input::CloseFailed`].
-#[derive(Clone, Debug)]
-pub struct Close {
-    /// The instance whose window it is.
-    pub instance: InstanceId,
-    /// The request to answer when the window stays.
-    pub(crate) request: AppRequestMeta,
-}
-
-/// What one input makes the agent do: messages to send, in the order each instance must
-/// receive them, and app instances to start and windows to close once they are sent.
-#[derive(Debug, Default)]
-pub struct Outbox {
-    messages: Vec<(InstanceId, AgentMessage)>,
-    launches: Vec<Launch>,
-    closes: Vec<Close>,
-}
-
-impl Outbox {
-    /// The app instances to start.
-    #[must_use]
-    pub fn launches(&self) -> &[Launch] {
-        &self.launches
-    }
-
-    /// The windows to close.
-    #[must_use]
-    pub fn closes(&self) -> &[Close] {
-        &self.closes
-    }
-
-    /// Sends every message through `transport`, in order.
-    pub fn deliver(&self, transport: &dyn Transport) {
-        for (instance, message) in &self.messages {
-            transport.send(instance, message);
-        }
-    }
-
-    pub(crate) fn push(&mut self, instance: InstanceId, message: AgentMessage) {
-        self.messages.push((instance, message));
-    }
-
-    pub(crate) fn launch(&mut self, launch: Launch) {
-        self.launches.push(launch);
-    }
-
-    pub(crate) fn close(&mut self, close: Close) {
-        self.closes.push(close);
-    }
-}
-
-/// The port an [`Outbox`] is delivered through: one connection per app instance.
-pub trait Transport: Send + Sync {
-    /// Sends `message` to `instance`. It must not block or call back into the agent, so that
-    /// each instance receives messages in the order the agent produced them.
-    fn send(&self, instance: &InstanceId, message: &AgentMessage);
 }
 
 /// Why the agent did not take an input. Nothing is sent back for it: an app that sends a
@@ -126,9 +75,12 @@ pub enum Rejection {
     /// The instance never connected, or has disconnected.
     #[error("instance {0} is not connected")]
     NotConnected(InstanceId),
-    /// An instance of an app the manifest does not list tried to connect.
-    #[error("the manifest has no app `{0}`")]
+    /// An instance of an app or module the desk does not have tried to connect.
+    #[error("the desk has no app or module `{0}`")]
     UnknownApp(AppId),
+    /// An instance was to be put on a user channel that does not exist.
+    #[error("there is no user channel `{0}`")]
+    UnknownChannel(String),
     /// An instance tried to connect under the id of another app's instance, connected or
     /// being launched.
     #[error("instance {0} belongs to an app other than `{1}`")]
@@ -151,7 +103,9 @@ pub enum Rejection {
 impl Classify for Rejection {
     fn code(&self) -> ErrorCode {
         match self {
-            Self::NotConnected(_) | Self::UnknownApp(_) => ErrorCode::NotFound,
+            Self::NotConnected(_) | Self::UnknownApp(_) | Self::UnknownChannel(_) => {
+                ErrorCode::NotFound
+            }
             Self::OtherApp(..) => ErrorCode::Conflict,
             Self::Limit(error) => error.code(),
             Self::Malformed { .. } => ErrorCode::InvalidInput,
@@ -171,6 +125,12 @@ pub struct Agent {
     pub(crate) waiting: Vec<Waiting>,
     /// Intent results owed, by the event UUID of the intent they answer.
     pub(crate) results: BTreeMap<String, Owed>,
+    /// Whether broadcasts wait for [`Input::Release`].
+    pub(crate) hold: bool,
+    /// Each instance's broadcast that waits for [`Input::Release`].
+    pub(crate) holding: BTreeMap<InstanceId, Holding>,
+    /// The last ticket given to a held broadcast.
+    pub(crate) tickets: u64,
 }
 
 impl Agent {
@@ -184,6 +144,9 @@ impl Agent {
             starts_on: BTreeMap::new(),
             waiting: Vec::new(),
             results: BTreeMap::new(),
+            hold: false,
+            holding: BTreeMap::new(),
+            tickets: 0,
         }
     }
 
@@ -208,7 +171,11 @@ impl Agent {
                 self.starts_on.remove(instance);
             }
             Input::CloseFailed(close) => self.close_failed(&mut turn, close),
-            Input::Tick => {}
+            Input::SetUserChannel { instance, channel } => {
+                self.set_user_channel(&mut turn, instance, channel)?;
+            }
+            Input::Release { ticket, deliver } => self.release(&mut turn, ticket, deliver),
+            Input::Tick => self.release_overdue(&mut turn),
         }
         self.settle(&mut turn);
         self.settle_results(&mut turn);
@@ -231,11 +198,16 @@ impl Agent {
             .directory
             .instance_metadata(&app, &instance)
             .ok_or(Rejection::UnknownApp(app))?;
-        if self.connections.contains_key(&instance) {
+        let starts_on = self.starts_on.get(&instance).cloned();
+        // A page that loads again starts on no channel, as any new page does.
+        if let Some(old) = self.connections.get(&instance) {
+            if old.user_channel != starts_on {
+                turn.channel_changed(&instance);
+            }
             self.disconnect(turn, &instance);
         }
         let mut connection = Connection::new(metadata);
-        connection.user_channel = self.starts_on.get(&instance).cloned();
+        connection.user_channel = starts_on;
         self.connections.insert(instance, connection);
         Ok(())
     }
@@ -245,39 +217,62 @@ impl Agent {
             self.leave_private(turn, instance, &id);
         }
         self.connections.remove(instance);
+        self.holding.remove(instance);
         self.forget_results(turn, instance);
         self.forget_asks(instance);
     }
 
+    /// Takes a message from `from`: answers it now, or once `from`'s held broadcast is
+    /// released.
     fn receive(
         &mut self,
         turn: &mut Turn<'_>,
         from: &InstanceId,
         json: &str,
     ) -> Result<(), Rejection> {
-        let connection = self.connections.get(from);
-        let caller = connection.ok_or_else(|| Rejection::NotConnected(from.clone()))?;
+        if !self.connections.contains_key(from) {
+            return Err(Rejection::NotConnected(from.clone()));
+        }
         let request = codec::decode(json)?;
+        if let Some(holding) = self.holding.get_mut(from) {
+            return holding.queue(Behind::Request(turn.now(), Box::new(request)));
+        }
+        if self.respond(turn, from, request, turn.now()) {
+            Ok(())
+        } else {
+            Err(codec::malformed(json, "not supported"))
+        }
+    }
+
+    /// Answers `request`, which `from` sent at `arrived`. False when the agent does not handle
+    /// it: FDC3 3.0 has no such request, though later versions of the schemas may.
+    pub(crate) fn respond(
+        &mut self,
+        turn: &mut Turn<'_>,
+        from: &InstanceId,
+        request: AppRequest,
+        arrived: Timestamp,
+    ) -> bool {
         let response = match request {
-            AppRequest::GetInfoRequest { meta, .. } => Some(AgentResponse::GetInfoResponse {
-                meta: self.reply(turn, from, &meta),
-                payload: apps::info(&caller.metadata),
-            }),
+            AppRequest::GetInfoRequest { meta, .. } => {
+                let caller = self.connections.get(from);
+                caller.map(|caller| AgentResponse::GetInfoResponse {
+                    meta: self.reply(turn, from, &meta),
+                    payload: apps::info(&caller.metadata),
+                })
+            }
             // The agent sends no heartbeats, so an acknowledgement needs nothing.
             AppRequest::HeartbeatAcknowledgementRequest { .. } => None,
-            request => match self.answer(turn, from, request) {
+            request => match self.answer(turn, from, request, arrived) {
                 ControlFlow::Break(response) => response,
-                // FDC3 3.0 has no such request. Later versions of the schemas may.
-                ControlFlow::Continue(_) => {
-                    return Err(codec::malformed(json, "not supported"));
-                }
+                ControlFlow::Continue(_) => return false,
             },
         };
         // Some answers come later, such as an `open`'s once the app it launched is ready.
         if let Some(response) = response {
             turn.send_response(from, response);
         }
-        Ok(())
+        true
     }
 
     /// Answers a request from `from`, or gives it back when the agent does not handle it.
@@ -286,10 +281,11 @@ impl Agent {
         turn: &mut Turn<'_>,
         from: &InstanceId,
         request: AppRequest,
+        arrived: Timestamp,
     ) -> ControlFlow<Option<AgentResponse>, AppRequest> {
         let request = self.apps_request(turn, from, request)?;
         let request = self.raise_request(turn, from, request)?;
-        let request = self.context_request(turn, from, request).map_break(Some)?;
+        let request = self.context_request(turn, from, request, arrived)?;
         let request = self.user_request(turn, from, request).map_break(Some)?;
         let request = self.intent_request(turn, from, request).map_break(Some)?;
         self.private_request(turn, from, request).map_break(Some)

@@ -1,0 +1,31 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://qordia.dev/schemas/ipc/qordia/dock-item-info.v1.json",
+  "title": "DockItemInfo",
+  "description": "A button for a dock, which a module of the desk contributes.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "title", "command", "module"],
+  "properties": {
+    "id": {
+      "description": "Its id, which starts with its module's.",
+      "type": "string"
+    },
+    "title": {
+      "description": "Its name for people.",
+      "type": "string"
+    },
+    "icon": {
+      "description": "Its image, as a `data:` URL.",
+      "type": "string"
+    },
+    "command": {
+      "description": "The id of the command it runs.",
+      "type": "string"
+    },
+    "module": {
+      "description": "The id of the module that contributes it.",
+      "type": "string"
+    }
+  }
+}

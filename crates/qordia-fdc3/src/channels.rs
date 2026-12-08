@@ -49,11 +49,15 @@ impl Channels {
             .is_some_and(|channel| matches!(channel.kind, Kind::User))
     }
 
+    /// Every channel, by id.
+    pub(crate) fn all(&self) -> impl Iterator<Item = (&str, &Channel)> {
+        let channels = self.channels.iter();
+        channels.map(|(id, channel)| (id.as_str(), channel))
+    }
+
     /// The user and app channels, which every instance may use.
     pub(crate) fn shared(&self) -> impl Iterator<Item = (&str, &Channel)> {
-        let channels = self.channels.iter();
-        let shared = channels.filter(|(_, channel)| channel.is_shared());
-        shared.map(|(id, channel)| (id.as_str(), channel))
+        self.all().filter(|(_, channel)| channel.is_shared())
     }
 
     /// The channel `id` when it exists and `instance` may use it.

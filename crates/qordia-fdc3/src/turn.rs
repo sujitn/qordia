@@ -8,8 +8,9 @@ use qordia_types::fdc3::{
     AppRequestMeta,
 };
 
-use crate::agent::{Close, Launch, Outbox};
 use crate::codec::AgentMessage;
+use crate::holding::Held;
+use crate::outbox::{Close, Launch, Outbox};
 
 /// Marker for the UUIDs the agent creates.
 enum Uuid {}
@@ -54,6 +55,16 @@ impl<'a> Turn<'a> {
     /// Has the runtime close the window of `instance`, and hand `request` back when it cannot.
     pub(crate) fn close(&mut self, instance: InstanceId, request: AppRequestMeta) {
         self.outbox.close(Close { instance, request });
+    }
+
+    /// Has the runtime show `held` to the interceptors.
+    pub(crate) fn hold(&mut self, held: Held) {
+        self.outbox.hold(held);
+    }
+
+    /// Tells the runtime that `instance` is now on another user channel, or on none.
+    pub(crate) fn channel_changed(&mut self, instance: &InstanceId) {
+        self.outbox.channel_changed(instance);
     }
 
     /// A fresh UUID for a response, event or listener.

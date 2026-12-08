@@ -8,15 +8,15 @@ use qordia_types::ErrorCode;
 use qordia_windows::fakes::Request;
 use serde_json::{Value, json};
 
-use crate::support::{app, desk, desk_with_sign_in, launcher, respond, sign_in, signed_in};
+use crate::support::{app, desk, desk_with_sign_in, respond, sign_in, sign_in_page, signed_in};
 
 #[test]
 fn apps_open_once_the_user_has_signed_in() {
     let desk = desk_with_sign_in();
     desk.runtime.start();
-    let sign_in_page = [Request::ShowApps(false), Request::ShowLauncher(true)];
-    assert_eq!(desk.host.take(), sign_in_page);
-    assert_eq!(launcher(&desk, Command::GetSession).ok(), "signedOut");
+    let signing_in = [Request::ShowApps(false), Request::ShowSignIn(true)];
+    assert_eq!(desk.host.take(), signing_in);
+    assert_eq!(sign_in_page(&desk, Command::GetSession).ok(), "signedOut");
     let early = desk.runtime.launch_app(&app("chart")).unwrap_err();
     assert_eq!(early.to_string(), "nobody is signed in to the desk");
 
@@ -26,19 +26,18 @@ fn apps_open_once_the_user_has_signed_in() {
         Request::ShowApps(true),
         Request::Open(_),
         Request::Open(_),
-        Request::ShowLauncher(false),
+        Request::ShowSignIn(false),
     ] = &requests[..]
     else {
         panic!("{requests:?}")
     };
-    assert_eq!(launcher(&desk, Command::GetSession).ok(), "active");
+    assert_eq!(sign_in_page(&desk, Command::GetSession).ok(), "active");
 }
 
 #[test]
-fn a_desk_without_sign_in_is_active_from_the_start() {
+fn a_desk_without_sign_in_opens_its_apps_from_the_start() {
     let desk = desk();
     desk.runtime.start();
-    assert_eq!(launcher(&desk, Command::GetSession).ok(), "active");
     let opened = desk.host.take();
     let keys = opened.iter().filter_map(|request| match request {
         Request::Open(spec) => Some(spec.key.as_str()),
@@ -49,7 +48,7 @@ fn a_desk_without_sign_in_is_active_from_the_start() {
     let denied = desk.call(&chart, Command::GetUser, &json!({})).error();
     assert_eq!(denied.0, ErrorCode::NotFound);
     assert_eq!(
-        launcher(&desk, Command::SignIn).error().0,
+        sign_in_page(&desk, Command::SignIn).error().0,
         ErrorCode::NotFound
     );
     let token = desk.call(&chart, Command::GetToken, &json!({ "scopes": ["trades"] }));
@@ -76,18 +75,16 @@ fn an_app_gets_tokens_for_the_scopes_it_declares() {
 }
 
 #[test]
-fn a_locked_desk_shows_only_the_launcher() {
+fn a_locked_desk_shows_only_the_sign_in_page() {
     let desk = signed_in();
     let chart = desk.open("chart");
     desk.host.take();
     desk.events.take();
-    desk.clock.advance(Duration::from_mins(15));
-    desk.presence.set(Duration::from_mins(15));
-    desk.runtime.tick();
-    let hidden = [Request::ShowApps(false), Request::ShowLauncher(true)];
+    desk.idle();
+    let hidden = [Request::ShowApps(false), Request::ShowSignIn(true)];
     assert_eq!(desk.host.take(), hidden);
     assert_eq!(desk.event_types(), ["workspace.saving", "session.changed"]);
-    assert_eq!(launcher(&desk, Command::GetSession).ok(), "locked");
+    assert_eq!(sign_in_page(&desk, Command::GetSession).ok(), "locked");
 
     // No app can open a window or bring one back.
     let id = json!({ "instanceId": chart.to_string(), "appId": "ladder" });
@@ -95,10 +92,8 @@ fn a_locked_desk_shows_only_the_launcher() {
         let refused = desk.call(&chart, command, &id).error();
         assert_eq!(refused.0, ErrorCode::Unauthenticated, "{command:?}");
     }
-    desk.presence.set(Duration::ZERO);
-    desk.runtime.tick();
-    sign_in(&desk);
-    let back = [Request::ShowApps(true), Request::ShowLauncher(false)];
+    desk.come_back();
+    let back = [Request::ShowApps(true), Request::ShowSignIn(false)];
     assert_eq!(desk.host.take(), back);
 }
 
@@ -112,7 +107,7 @@ fn signing_out_tells_every_app_and_then_closes_it() {
         .unwrap()
         .apps
         .len();
-    launcher(&desk, Command::SignOut);
+    sign_in_page(&desk, Command::SignOut);
     let events = desk.events.take();
     // They can save their work, and the desk is saved.
     let [(_, audience), (saving, asked)] = &events[..] else {
@@ -138,7 +133,7 @@ fn signing_out_tells_every_app_and_then_closes_it() {
 fn a_new_session_starts_without_the_windows_of_the_last() {
     let desk = signed_in();
     let chart = desk.open("chart");
-    launcher(&desk, Command::SignOut);
+    sign_in_page(&desk, Command::SignOut);
     desk.host.take();
     sign_in(&desk);
     // They close before the rest are shown, and the rest open once they have.
@@ -150,7 +145,7 @@ fn a_new_session_starts_without_the_windows_of_the_last() {
         [
             Request::Open(_),
             Request::Open(_),
-            Request::ShowLauncher(false)
+            Request::ShowSignIn(false)
         ]
     ));
 }
@@ -159,7 +154,7 @@ fn a_new_session_starts_without_the_windows_of_the_last() {
 fn a_window_that_opens_after_its_session_closes() {
     let desk = signed_in();
     let late = desk.runtime.launch_app(&app("chart")).unwrap();
-    launcher(&desk, Command::SignOut);
+    sign_in_page(&desk, Command::SignOut);
     sign_in(&desk);
     desk.host.take();
     desk.opened(&late);
@@ -179,7 +174,7 @@ fn a_session_the_secret_store_does_not_forget_goes_later() {
     );
     desk.secrets.save(&entry, &"r1".to_owned().into()).unwrap();
     desk.secrets.stick(true);
-    launcher(&desk, Command::SignOut);
+    sign_in_page(&desk, Command::SignOut);
     desk.runtime.tick();
     assert!(desk.secrets.load(&entry).unwrap().is_some());
     desk.secrets.stick(false);
@@ -191,14 +186,14 @@ fn a_session_the_secret_store_does_not_forget_goes_later() {
 fn a_sign_in_that_ends_early_says_why() {
     let desk = desk_with_sign_in();
     desk.runtime.start();
-    let cancelled = launcher(&desk, Command::SignIn);
-    launcher(&desk, Command::CancelSignIn);
+    let cancelled = sign_in_page(&desk, Command::SignIn);
+    sign_in_page(&desk, Command::CancelSignIn);
     assert_eq!(cancelled.error().1, "the sign-in was cancelled");
     desk.browser.refuse();
-    let no_browser = launcher(&desk, Command::SignIn);
+    let no_browser = sign_in_page(&desk, Command::SignIn);
     respond(&desk);
     assert_eq!(no_browser.error().0, ErrorCode::Unavailable);
     desk.entropy.dry_up();
-    let no_secrets = launcher(&desk, Command::SignIn);
+    let no_secrets = sign_in_page(&desk, Command::SignIn);
     assert_eq!(no_secrets.error().0, ErrorCode::Unavailable);
 }

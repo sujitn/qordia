@@ -2,7 +2,7 @@
 
 use qordia_types::windows_v1 as wire;
 
-use crate::WindowError;
+use crate::{Kind, WindowError};
 
 /// Where the top left corner of a window is on the desktop, in logical pixels from the top left
 /// of the primary monitor.
@@ -81,7 +81,8 @@ fn scaled(pixels: i64, by: u32, over: u32) -> i64 {
         .div_euclid(over)
 }
 
-/// A window size in logical pixels, between [`Size::MIN`] and [`Size::MAX`] on each axis.
+/// A window size in logical pixels, between [`Size::min`] of its window's kind and [`Size::MAX`]
+/// on each axis.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Size {
     width: u32,
@@ -94,6 +95,11 @@ impl Size {
         width: 200,
         height: 150,
     };
+    /// The smallest window a module can ask for, which a bar or a one-line toast fits.
+    pub const MODULE_MIN: Self = Self {
+        width: 32,
+        height: 32,
+    };
     /// The largest window an app can ask for.
     pub const MAX: Self = Self {
         width: 16_384,
@@ -105,33 +111,53 @@ impl Size {
         height: 768,
     };
 
-    /// A size within [`Size::MIN`] and [`Size::MAX`]. Takes the manifest's integers, so an
-    /// error reports the values as written.
+    /// The smallest window of `kind`.
+    #[must_use]
+    pub const fn min(kind: Kind) -> Self {
+        match kind {
+            Kind::App => Self::MIN,
+            Kind::Module => Self::MODULE_MIN,
+        }
+    }
+
+    /// A size for an app's window, within [`Size::MIN`] and [`Size::MAX`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Size::of`].
+    pub fn new(width: i64, height: i64) -> Result<Self, WindowError> {
+        Self::of(Kind::App, width, height)
+    }
+
+    /// A size for a window of `kind`, within [`Size::min`] and [`Size::MAX`]. Takes the
+    /// manifest's integers, so an error reports the values as written.
     ///
     /// # Errors
     ///
     /// [`WindowError::SizeOutOfRange`] when either axis is outside its range.
-    pub fn new(width: i64, height: i64) -> Result<Self, WindowError> {
+    pub fn of(kind: Kind, width: i64, height: i64) -> Result<Self, WindowError> {
+        let min = Self::min(kind);
         let axis = |value: i64, min: u32, max: u32| {
             u32::try_from(value)
                 .ok()
                 .filter(|v| (min..=max).contains(v))
         };
-        let w = axis(width, Self::MIN.width, Self::MAX.width);
-        let h = axis(height, Self::MIN.height, Self::MAX.height);
+        let w = axis(width, min.width, Self::MAX.width);
+        let h = axis(height, min.height, Self::MAX.height);
         let (Some(width), Some(height)) = (w, h) else {
-            return Err(WindowError::SizeOutOfRange { width, height });
+            return Err(WindowError::SizeOutOfRange { width, height, min });
         };
         Ok(Self { width, height })
     }
 
-    /// The size nearest to one the window system reports, which may round, or let a user go
-    /// past the bounds for what an app can ask for.
+    /// The size nearest to one the window system reports for a window of `kind`, which may
+    /// round, or let a user go past the bounds for what the window can ask for.
     #[must_use]
-    pub fn nearest(width: u32, height: u32) -> Self {
+    pub fn nearest(kind: Kind, width: u32, height: u32) -> Self {
+        let min = Self::min(kind);
         Self {
-            width: width.clamp(Self::MIN.width, Self::MAX.width),
-            height: height.clamp(Self::MIN.height, Self::MAX.height),
+            width: width.clamp(min.width, Self::MAX.width),
+            height: height.clamp(min.height, Self::MAX.height),
         }
     }
 
@@ -177,11 +203,13 @@ mod tests {
             assert_eq!(Size::new(width, height), Ok(size));
         }
         let below = Size::new(199, 150).unwrap_err();
+        let min = Size::MIN;
         assert_eq!(
             below,
             WindowError::SizeOutOfRange {
                 width: 199,
-                height: 150
+                height: 150,
+                min
             }
         );
         assert_eq!(
@@ -197,6 +225,18 @@ mod tests {
             )
         );
         assert!(Size::new(200, 16_385).is_err());
+    }
+
+    #[test]
+    fn a_module_window_may_be_as_small_as_a_bar() {
+        let bar = Size::of(Kind::Module, 1280, 32).unwrap();
+        assert_eq!((bar.width(), bar.height()), (1280, 32));
+        assert!(Size::new(1280, 32).is_err());
+        let error = Size::of(Kind::Module, 31, 32).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "window size 31x32 is outside 32x32 to 16384x16384"
+        );
     }
 
     #[test]
@@ -221,19 +261,24 @@ mod tests {
     proptest! {
         #[test]
         fn reported_sizes_come_within_bounds(width in any::<u32>(), height in any::<u32>()) {
-            let size = Size::nearest(width, height);
-            let wire::Size { width: w, height: h } = size.into();
-            prop_assert_eq!(Size::new(w, h), Ok(size));
-            if let Ok(exact) = Size::new(width.into(), height.into()) {
-                prop_assert_eq!(size, exact);
+            for kind in [Kind::App, Kind::Module] {
+                let size = Size::nearest(kind, width, height);
+                let wire::Size { width: w, height: h } = size.into();
+                prop_assert_eq!(Size::of(kind, w, h), Ok(size));
+                if let Ok(exact) = Size::of(kind, width.into(), height.into()) {
+                    prop_assert_eq!(size, exact);
+                }
             }
         }
 
         #[test]
         fn accepted_sizes_are_within_bounds(width in any::<i64>(), height in any::<i64>()) {
-            if let Ok(size) = Size::new(width, height) {
-                prop_assert!((Size::MIN.width()..=Size::MAX.width()).contains(&size.width()));
-                prop_assert!((Size::MIN.height()..=Size::MAX.height()).contains(&size.height()));
+            for kind in [Kind::App, Kind::Module] {
+                let min = Size::min(kind);
+                if let Ok(size) = Size::of(kind, width, height) {
+                    prop_assert!((min.width()..=Size::MAX.width()).contains(&size.width()));
+                    prop_assert!((min.height()..=Size::MAX.height()).contains(&size.height()));
+                }
             }
         }
     }

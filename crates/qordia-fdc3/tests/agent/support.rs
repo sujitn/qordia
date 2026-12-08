@@ -7,6 +7,7 @@ use qordia_core::fakes::SequentialIdGen;
 use qordia_core::{AppId, InstanceId, Timestamp};
 use qordia_fdc3::fakes::RecordingTransport;
 use qordia_fdc3::{Agent, Directory, Input, Launch, Outbox, Rejection};
+use qordia_modules::Module;
 use serde_json::{Value, json};
 use url::Url;
 
@@ -57,8 +58,21 @@ pub(crate) struct Desk {
     ids: SequentialIdGen,
 }
 
+/// The module `id`, titled "Audit log", whose manifest contributes `intents`.
+pub(crate) fn module(id: &str, intents: &Value) -> Module {
+    let manifest = json!({ "id": id, "version": "1.2.0", "engine": "*", "title": "Audit log",
+        "main": "index.js", "contributes": { "intents": intents } });
+    let at = Url::parse(&format!("file:///desk/modules/{id}/qordia-module.json")).unwrap();
+    qordia_modules::parse(manifest.to_string().as_bytes(), &at).unwrap()
+}
+
 impl Desk {
     pub(crate) fn new() -> Self {
+        Self::with_modules(&[])
+    }
+
+    /// The desk, with `modules` besides its apps.
+    pub(crate) fn with_modules(modules: &[Module]) -> Self {
         let text = r#"{"platform": {"id": "d", "name": "D"}, "apps": [
             {"appId": "blotter", "title": "Blotter", "type": "web", "details": {"url": "blotter/index.html"},
              "version": "2.1.0", "tooltip": "Trades", "icons": [{"src": "https://acme.example/b.png"}],
@@ -75,13 +89,23 @@ impl Desk {
         let location = Url::parse("file:///desk/qordia.json").unwrap();
         let manifest = qordia_manifest::parse(text.as_bytes(), &location).unwrap();
         Self {
-            agent: Agent::new(Directory::new(&manifest)),
+            agent: Agent::new(Directory::new(&manifest, modules)),
             ids: SequentialIdGen::new(),
         }
     }
 
     pub(crate) fn handle(&mut self, input: Input<'_>) -> Result<Outbox, Rejection> {
         self.agent.handle(NOW, &self.ids, input)
+    }
+
+    /// Gives the agent `input` once `after` has passed since [`NOW`].
+    pub(crate) fn handle_at(
+        &mut self,
+        after: Duration,
+        input: Input<'_>,
+    ) -> Result<Outbox, Rejection> {
+        self.agent
+            .handle(NOW.saturating_add(after), &self.ids, input)
     }
 
     pub(crate) fn connect(&mut self, instance: &str, app: &str) -> InstanceId {
@@ -107,8 +131,7 @@ impl Desk {
 
     /// Lets `after` pass since [`NOW`], and returns what the agent sent.
     pub(crate) fn tick(&mut self, after: Duration) -> Vec<Sent> {
-        let now = NOW.saturating_add(after);
-        sent(&self.agent.handle(now, &self.ids, Input::Tick).unwrap())
+        sent(&self.handle_at(after, Input::Tick).unwrap())
     }
 
     /// Sends `open` from `from`, and returns what the agent sent and the instance it launched.
@@ -197,6 +220,16 @@ impl Desk {
     /// Closes `instance`, returning what the agent sent the others.
     pub(crate) fn close(&mut self, instance: &InstanceId) -> Vec<Sent> {
         sent(&self.handle(Input::Disconnected { instance }).unwrap())
+    }
+
+    /// The user puts `instance` on the user channel `channel`, or on none.
+    pub(crate) fn set_user_channel(
+        &mut self,
+        instance: &InstanceId,
+        channel: Option<&str>,
+    ) -> Result<Vec<Sent>, Rejection> {
+        let outbox = self.handle(Input::SetUserChannel { instance, channel })?;
+        Ok(sent(&outbox))
     }
 
     pub(crate) fn send(&mut self, from: &InstanceId, json: &str) -> Result<Outbox, Rejection> {

@@ -1,11 +1,27 @@
 {
   "name": "@qordia/inspector",
   "version": "0.0.0",
-  "private": true,
-  "description": "First-party dev-only inspector of windows, channels, contexts, intents and modules. Stub until M6.",
+  "description": "Qordia's inspector: shows a developer the desk's windows, modules, FDC3 channels, contexts and listeners.",
   "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sujitn/qordia.git",
+    "directory": "modules/inspector"
+  },
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "files": [
+    "qordia-module.json",
+    "dist"
+  ],
   "scripts": {
     "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@qordia/module": "workspace:*",
+    "@qordia/testing": "workspace:*",
+    "@qordia/ui-kit": "workspace:*"
   }
 }

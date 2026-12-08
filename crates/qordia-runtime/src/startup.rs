@@ -1,5 +1,6 @@
 //! Where the runtime finds its manifest: `--manifest <path|url>`, then a
-//! `qordia://launch?manifest=<url>` link, then `qordia.json` next to the binary.
+//! `qordia://launch?manifest=<url>` link, then `qordia.json` next to the binary. And whether it
+//! starts for a developer, with `--dev`.
 
 use std::path::{Path, PathBuf};
 
@@ -13,6 +14,8 @@ const MANIFEST_FILE: &str = "qordia.json";
 const LINK_SCHEME: &str = "qordia";
 
 const FLAG: &str = "--manifest";
+
+const DEV_FLAG: &str = "--dev";
 
 /// Where to load the manifest from.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -88,6 +91,13 @@ pub fn manifest_source(
     })
 }
 
+/// Whether `args` start the desk for a developer: with `--dev` as an argument of its own, which
+/// no link can pass.
+#[must_use]
+pub fn dev_flag(args: &[String]) -> bool {
+    args.iter().any(|arg| arg == DEV_FLAG)
+}
+
 /// The `qordia://auth` link in `args`, which brings the browser back from a sign-in.
 #[must_use]
 pub fn sign_in_link(args: &[String]) -> Option<Url> {
@@ -100,7 +110,8 @@ fn flag_value(args: &[String]) -> Result<Option<&str>, StartupError> {
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         if arg == FLAG {
-            let value = rest.next().ok_or(StartupError::MissingValue)?;
+            let value = rest.next().filter(|value| !value.starts_with("--"));
+            let value = value.ok_or(StartupError::MissingValue)?;
             return Ok(Some(value));
         }
         if let Some(value) = arg.strip_prefix(FLAG).and_then(|v| v.strip_prefix('=')) {
@@ -174,6 +185,8 @@ mod tests {
             Ok(url("https://desks.acme.example/q.json", false))
         );
         assert_eq!(source(&["--manifest"]), Err(StartupError::MissingValue));
+        let flag = Err(StartupError::MissingValue);
+        assert_eq!(source(&["--manifest", "--dev"]), flag);
         let drive = source(&[r"--manifest=C:\desk\qordia.json"]);
         assert_eq!(
             drive,
@@ -266,5 +279,16 @@ mod tests {
         for other in ["qordia://launch?manifest=x", "https://auth/?code=c"] {
             assert_eq!(link(other), None);
         }
+    }
+
+    #[test]
+    fn only_an_argument_of_its_own_starts_a_desk_for_a_developer() {
+        let dev = |args: &[&str]| dev_flag(&args.iter().map(|&a| a.to_owned()).collect::<Vec<_>>());
+        assert!(dev(&["--manifest", "qordia.json", "--dev"]));
+        assert!(!dev(&["--manifest", "qordia.json"]));
+        assert!(!dev(&[
+            "qordia://launch?manifest=https://acme.example/q.json&--dev"
+        ]));
+        assert!(!dev(&["--dev=true"]));
     }
 }

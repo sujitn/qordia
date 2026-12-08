@@ -14,15 +14,24 @@ pub enum Limit {
     ListenersPerChannel,
     /// Most windows open at once for one app.
     WindowsPerApp,
-    /// Most modules loaded at once.
+    /// Most modules one desk loads.
     Modules,
+    /// Longest module id, in bytes: short enough for its key, prefixed with `module-`, to fit a
+    /// 63-byte DNS label.
+    ModuleIdLength,
+    /// Most entries in each list one module contributes, such as its commands or its settings.
+    ContributionsPerModule,
+    /// Longest name of a module's setting, in bytes: short enough to name the user's value.
+    SettingNameLength,
+    /// Most interceptors that see one message, across the desk's modules.
+    InterceptorsPerChain,
     /// Largest capacity of any bounded queue.
     QueueDepth,
     /// Longest typed id, in bytes.
     IdLength,
     /// Longest app key, in bytes: short enough for a prefixed 63-byte DNS label.
     AppKeyLength,
-    /// Largest platform manifest, in bytes (1 MiB).
+    /// Largest platform or module manifest, in bytes (1 MiB).
     ManifestBytes,
     /// Most apps in one manifest.
     Apps,
@@ -32,7 +41,7 @@ pub enum Limit {
     Windows,
     /// Longest request path into a static app bundle, in bytes.
     BundlePathBytes,
-    /// Most problems one manifest report lists.
+    /// Most problems one report on a platform or module manifest lists.
     ManifestIssues,
     /// Most redirects one fetch follows.
     Redirects,
@@ -42,6 +51,8 @@ pub enum Limit {
     BundleFileBytes,
     /// Largest desk icon, in bytes (1 MiB).
     IconBytes,
+    /// Largest icon of a module's dock item, in bytes.
+    DockIconBytes,
     /// Longest error message that crosses a boundary, in characters.
     ErrorMessageChars,
     /// Largest FDC3 message from an app, in bytes: a full context plus room for the envelope.
@@ -59,7 +70,7 @@ pub enum Limit {
     /// Most bytes of context one channel keeps (its latest context of each type), so one
     /// full-size context always fits.
     ChannelContextBytes,
-    /// Most intents one app handles (`interop.intents.listensFor`).
+    /// Most intents one app handles.
     IntentsPerApp,
     /// Most context types one app accepts for one intent it handles.
     ContextTypesPerIntent,
@@ -72,6 +83,9 @@ pub enum Limit {
     PendingResults,
     /// Most calls that wait at once for the same window to open.
     CallsPerOpeningWindow,
+    /// Most messages from one app instance that wait behind its broadcast while the desk's
+    /// interceptors look at it.
+    MessagesBehindBroadcast,
     /// Most workspaces being saved at once.
     PendingSaves,
     /// Most scopes one app, or the desk, lists.
@@ -103,15 +117,32 @@ pub enum Limit {
     UnsyncedDocuments,
     /// Most streams of changes that one user has open on a state service.
     LiveStreamsPerUser,
+    /// Largest notification an app or module creates, its context included, in bytes (64 KiB).
+    NotificationBytes,
+    /// Most buttons one notification asks for.
+    NotificationButtons,
+    /// Most notifications that wait for the notification center's page to listen.
+    PendingNotifications,
+    /// Most notifications the operating system shows in ten seconds.
+    SystemNotifications,
+    /// Most bytes of contexts in one snapshot of a desk started with `--dev` (1 MiB). Contexts
+    /// past it are left out.
+    InspectedContextBytes,
+    /// Most entries of what happened lately that a desk started with `--dev` keeps.
+    Activity,
 }
 
 impl Limit {
     /// Every limit, so tests can hit each one.
-    pub const ALL: [Self; 46] = [
+    pub const ALL: [Self; 58] = [
         Self::ContextPayloadBytes,
         Self::ListenersPerChannel,
         Self::WindowsPerApp,
         Self::Modules,
+        Self::ModuleIdLength,
+        Self::ContributionsPerModule,
+        Self::SettingNameLength,
+        Self::InterceptorsPerChain,
         Self::QueueDepth,
         Self::IdLength,
         Self::AppKeyLength,
@@ -125,6 +156,7 @@ impl Limit {
         Self::DeskIdLength,
         Self::BundleFileBytes,
         Self::IconBytes,
+        Self::DockIconBytes,
         Self::ErrorMessageChars,
         Self::MessageBytes,
         Self::ListenersPerInstance,
@@ -139,6 +171,7 @@ impl Limit {
         Self::PendingDeliveries,
         Self::PendingResults,
         Self::CallsPerOpeningWindow,
+        Self::MessagesBehindBroadcast,
         Self::PendingSaves,
         Self::Scopes,
         Self::ProviderBytes,
@@ -154,6 +187,12 @@ impl Limit {
         Self::DocumentsPerPage,
         Self::UnsyncedDocuments,
         Self::LiveStreamsPerUser,
+        Self::NotificationBytes,
+        Self::NotificationButtons,
+        Self::PendingNotifications,
+        Self::SystemNotifications,
+        Self::InspectedContextBytes,
+        Self::Activity,
     ];
 
     /// The largest allowed value.
@@ -162,11 +201,12 @@ impl Limit {
         match self {
             Self::ContextPayloadBytes
             | Self::ChannelContextBytes
+            | Self::InspectedContextBytes
             | Self::ManifestBytes
             | Self::IconBytes => 1024 * 1024,
             Self::BundleFileBytes => 32 * 1024 * 1024,
             Self::DocumentBytes => 4 * 1024 * 1024,
-            Self::StateBytes => 64 * 1024,
+            Self::StateBytes | Self::NotificationBytes | Self::DockIconBytes => 64 * 1024,
             Self::MessageBytes => 1024 * 1024 + 64 * 1024,
             Self::ListenersPerChannel
             | Self::ListenersPerInstance
@@ -177,30 +217,40 @@ impl Limit {
             | Self::DocumentKeyBytes
             | Self::DocumentsPerPage
             | Self::UnsyncedDocuments => 256,
-            Self::Modules
-            | Self::Workspaces
+            Self::Workspaces
             | Self::AppChannels
             | Self::PrivateChannels
+            | Self::Activity
             | Self::ContextTypesPerChannel
             | Self::IntentsPerApp
             | Self::PendingDeliveries
             | Self::Scopes
             | Self::KeysPerApp
             | Self::CachedTokens
-            | Self::PendingTokens => 64,
+            | Self::PendingTokens
+            | Self::SettingNameLength => 64,
             Self::ProviderBytes => 256 * 1024,
-            Self::WindowsPerApp | Self::ContextTypesPerIntent | Self::ContextTypesPerListener => 32,
+            Self::WindowsPerApp
+            | Self::ContextTypesPerIntent
+            | Self::ContextTypesPerListener
+            | Self::ContributionsPerModule => 32,
+            Self::InterceptorsPerChain => 8,
+            Self::ModuleIdLength => 56,
             Self::ImagesPerApp
+            | Self::Modules
             | Self::CallsPerOpeningWindow
+            | Self::MessagesBehindBroadcast
             | Self::PendingSaves
-            | Self::LiveStreamsPerUser => 16,
+            | Self::LiveStreamsPerUser
+            | Self::PendingNotifications => 16,
             Self::QueueDepth
             | Self::BundlePathBytes
             | Self::ErrorMessageChars
             | Self::DocumentsPerPlace => 1024,
             Self::AppKeyLength => 59,
             Self::ManifestIssues => 20,
-            Self::Redirects => 5,
+            Self::Redirects | Self::SystemNotifications => 5,
+            Self::NotificationButtons => 4,
             Self::DeskIdLength | Self::StateDepth => 100,
             Self::DocumentDepth => 120,
         }
@@ -214,6 +264,10 @@ impl Limit {
             Self::ListenersPerChannel => "listeners_per_channel",
             Self::WindowsPerApp => "windows_per_app",
             Self::Modules => "modules",
+            Self::ModuleIdLength => "module_id_length",
+            Self::ContributionsPerModule => "contributions_per_module",
+            Self::SettingNameLength => "setting_name_length",
+            Self::InterceptorsPerChain => "interceptors_per_chain",
             Self::QueueDepth => "queue_depth",
             Self::IdLength => "id_length",
             Self::AppKeyLength => "app_key_length",
@@ -227,6 +281,7 @@ impl Limit {
             Self::DeskIdLength => "desk_id_length",
             Self::BundleFileBytes => "bundle_file_bytes",
             Self::IconBytes => "icon_bytes",
+            Self::DockIconBytes => "dock_icon_bytes",
             Self::ErrorMessageChars => "error_message_chars",
             Self::MessageBytes => "message_bytes",
             Self::ImagesPerApp => "images_per_app",
@@ -241,6 +296,7 @@ impl Limit {
             Self::PendingDeliveries => "pending_deliveries",
             Self::PendingResults => "pending_results",
             Self::CallsPerOpeningWindow => "calls_per_opening_window",
+            Self::MessagesBehindBroadcast => "messages_behind_broadcast",
             Self::PendingSaves => "pending_saves",
             Self::Scopes => "scopes",
             Self::ProviderBytes => "provider_bytes",
@@ -256,7 +312,19 @@ impl Limit {
             Self::DocumentsPerPage => "documents_per_page",
             Self::UnsyncedDocuments => "unsynced_documents",
             Self::LiveStreamsPerUser => "live_streams_per_user",
+            Self::NotificationBytes => "notification_bytes",
+            Self::NotificationButtons => "notification_buttons",
+            Self::PendingNotifications => "pending_notifications",
+            Self::SystemNotifications => "system_notifications",
+            Self::InspectedContextBytes => "inspected_context_bytes",
+            Self::Activity => "activity",
         }
+    }
+
+    /// `text` cut to the cap, in characters.
+    #[must_use]
+    pub fn cut(self, text: &str) -> String {
+        text.chars().take(self.max()).collect()
     }
 
     /// Checks `actual` against the cap. Reaching the cap exactly is allowed.
@@ -307,6 +375,11 @@ mod tests {
     #[test]
     fn context_payload_is_one_mebibyte() {
         assert_eq!(Limit::ContextPayloadBytes.max(), 1_048_576);
+    }
+
+    #[test]
+    fn a_module_key_fits_a_dns_label_after_its_prefix() {
+        assert_eq!("module-".len() + Limit::ModuleIdLength.max(), 63);
     }
 
     #[test]

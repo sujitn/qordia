@@ -67,10 +67,10 @@ export function install(
   return fdc3;
 }
 
-/** Asks the user, in the runtime's resolver window, which app should handle an intent. */
+/** Asks the user, through the desk's intent resolver module, which app should handle an intent. */
 export function askUser(ipc: Ipc): ChooseIntent {
-  return async (appIntents) => {
-    const args = { appIntents };
+  return async (appIntents, context) => {
+    const args = { appIntents, context };
     const choice = await ipc.invoke<IntentResolutionChoice | null>('fdc3_choose_intent', args);
     return choice ?? undefined;
   };

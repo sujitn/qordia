@@ -12,17 +12,19 @@ use std::time::Duration;
 
 use qordia_auth::fakes::{FakeBrowser, FakeEntropy, FakeIdp, FakePresence, MemorySecrets, reports};
 use qordia_core::fakes::{FakeClock, SequentialIdGen};
-use qordia_core::{AppId, InstanceId, Timestamp, lock};
+use qordia_core::{AppId, InstanceId, Timestamp};
 use qordia_fdc3::fakes::RecordingTransport;
 use qordia_manifest::Manifest;
+use qordia_modules::Registry;
 use qordia_permissions::Command;
+use qordia_runtime::fakes::{RecordingEvents, RecordingHotkeys, RecordingNotifier};
 use qordia_runtime::{
-    Caller, Event, EventSink, Fetch, FetchError, Fetched, ManifestSource, Ports, Runtime,
-    StateService, StateSync, load_manifest,
+    Caller, Fetch, FetchError, Fetched, ManifestSource, Ports, Runtime, StateService, StateSync,
+    load_manifest,
 };
 use qordia_types::{ErrorCode, PlatformError};
 use qordia_windows::fakes::{FakeWindowHost, Request};
-use qordia_windows::{Corner, HostEvent, Size, WindowState};
+use qordia_windows::{Corner, HostEvent, Size, WindowSpec, WindowState};
 use qordia_workspace::fakes::MemoryStore;
 use serde_json::{Value, json};
 use url::Url;
@@ -62,24 +64,6 @@ pub(crate) fn no_fetch() -> CannedFetch {
     CannedFetch(Err(FetchError::Failed("not used".to_owned())))
 }
 
-/// Records every event, as pages get it, with the instances that may hear of it.
-#[derive(Default)]
-pub(crate) struct Recorder(Mutex<Vec<(Value, Vec<InstanceId>)>>);
-
-impl Recorder {
-    /// The events since the last look.
-    pub(crate) fn take(&self) -> Vec<(Value, Vec<InstanceId>)> {
-        std::mem::take(&mut *lock(&self.0))
-    }
-}
-
-impl EventSink for Recorder {
-    fn publish(&self, event: &Event, audience: &[InstanceId]) {
-        let event = serde_json::to_value(event).unwrap();
-        lock(&self.0).push((event, audience.to_vec()));
-    }
-}
-
 /// Where users sign in.
 pub(crate) const ISSUER: &str = "https://login.acme.example";
 
@@ -91,6 +75,7 @@ pub(crate) const STATE: WindowState = WindowState {
         dpi: 96,
     },
     size: Size::DEFAULT,
+    maximised: false,
     focused: true,
 };
 
@@ -118,7 +103,9 @@ impl Answered {
 pub(crate) struct Desk {
     pub(crate) runtime: Runtime,
     pub(crate) host: Arc<FakeWindowHost>,
-    pub(crate) events: Arc<Recorder>,
+    pub(crate) events: Arc<RecordingEvents>,
+    pub(crate) notifier: Arc<RecordingNotifier>,
+    pub(crate) hotkeys: Arc<RecordingHotkeys>,
     pub(crate) sent: Arc<RecordingTransport>,
     pub(crate) clock: Arc<FakeClock>,
     pub(crate) idp: Arc<FakeIdp>,
@@ -161,6 +148,19 @@ impl Desk {
         self.runtime.tick();
     }
 
+    /// Leaves the desk idle until it locks.
+    pub(crate) fn idle(&self) {
+        self.presence.set(Duration::from_mins(15));
+        self.wait(Duration::from_mins(15));
+    }
+
+    /// Comes back to the locked desk and signs in again.
+    pub(crate) fn come_back(&self) {
+        self.presence.set(Duration::ZERO);
+        self.runtime.tick();
+        sign_in(self);
+    }
+
     /// Reports the window of `instance` open, as the host would.
     pub(crate) fn opened(&self, instance: &InstanceId) {
         let instance = instance.clone();
@@ -187,6 +187,15 @@ impl Desk {
     /// Calls `command` from the page of `from`.
     pub(crate) fn call(&self, from: &InstanceId, command: Command, args: &Value) -> Answered {
         self.call_as(&Caller::App(from.clone()), command, args)
+    }
+
+    pub(crate) fn call_module(
+        &self,
+        from: &InstanceId,
+        command: Command,
+        args: &Value,
+    ) -> Answered {
+        self.call_as(&Caller::Module(from.clone()), command, args)
     }
 
     pub(crate) fn call_as(&self, caller: &Caller, command: Command, args: &Value) -> Answered {
@@ -246,13 +255,19 @@ pub(crate) fn desk_with_sign_in() -> Desk {
 }
 
 /// The manifest of [`desk_with_sign_in`], which names a state service too.
+/// The `auth` of a desk where users sign in with the fake provider, and which locks after 15 idle
+/// minutes.
+pub(crate) fn sign_in_settings() -> Value {
+    json!({
+        "issuer": ISSUER, "clientId": "desk", "scopes": ["trades", "documents"],
+        "session": { "idleMinutes": 15 },
+    })
+}
+
 pub(crate) fn manifest_with_sign_in() -> Manifest {
     let text = std::fs::read(fixture_path("qordia.json")).unwrap();
     let mut manifest: Value = serde_json::from_slice(&text).unwrap();
-    manifest["auth"] = json!({
-        "issuer": ISSUER, "clientId": "desk", "scopes": ["trades", "documents"],
-        "session": { "idleMinutes": 15 },
-    });
+    manifest["auth"] = sign_in_settings();
     manifest["apps"][1]["auth"] = json!({ "scopes": ["openid", "trades"] });
     manifest["state"]["remote"] = json!({
         "url": "https://state.acme.example", "scopes": ["documents"],
@@ -262,19 +277,24 @@ pub(crate) fn manifest_with_sign_in() -> Manifest {
 }
 
 pub(crate) fn desk_for(manifest: Manifest, store: Arc<MemoryStore>) -> Desk {
-    desk_with(manifest, store, None)
+    desk_with(manifest, Registry::default(), store, None)
 }
 
 pub(crate) fn desk_with(
     manifest: Manifest,
+    modules: Registry,
     store: Arc<MemoryStore>,
     service: Option<Arc<dyn StateService>>,
 ) -> Desk {
-    let (host, events) = (
+    let (host, events, notifier) = (
         Arc::new(FakeWindowHost::new()),
-        Arc::new(Recorder::default()),
+        Arc::new(RecordingEvents::default()),
+        Arc::new(RecordingNotifier::default()),
     );
-    let sent = Arc::new(RecordingTransport::new());
+    let (sent, hotkeys) = (
+        Arc::new(RecordingTransport::new()),
+        Arc::new(RecordingHotkeys::default()),
+    );
     let clock = Arc::new(FakeClock::new(Timestamp::from_millis(1_796_211_045_123)));
     let (idp, browser) = (
         Arc::new(FakeIdp::default()),
@@ -290,6 +310,8 @@ pub(crate) fn desk_with(
         host: host.clone(),
         ids: Arc::new(SequentialIdGen::new()),
         events: events.clone(),
+        notifier: notifier.clone(),
+        hotkeys: hotkeys.clone(),
         transport: sent.clone(),
         clock: clock.clone(),
         idp: idp.clone(),
@@ -301,9 +323,11 @@ pub(crate) fn desk_with(
         sync: service.map(|service| StateSync { service, due }),
     };
     Desk {
-        runtime: Runtime::new(manifest, ports),
+        runtime: Runtime::new(manifest, modules, ports),
         host,
         events,
+        notifier,
+        hotkeys,
         sent,
         clock,
         idp,
@@ -318,9 +342,9 @@ pub(crate) fn desk_with(
     }
 }
 
-/// The launcher's page calls `command`.
-pub(crate) fn launcher(desk: &Desk, command: Command) -> Answered {
-    desk.call_as(&Caller::Launcher, command, &json!({}))
+/// The sign-in page calls `command`.
+pub(crate) fn sign_in_page(desk: &Desk, command: Command) -> Answered {
+    desk.call_as(&Caller::SignIn, command, &json!({}))
 }
 
 /// The provider and the browser do once what they were asked.
@@ -332,9 +356,9 @@ pub(crate) fn respond(desk: &Desk) {
     }
 }
 
-/// Signs the user in, and returns the answer the launcher got.
+/// Signs the user in, and returns the answer the sign-in page got.
 pub(crate) fn sign_in(desk: &Desk) -> Answered {
-    let answer = launcher(desk, Command::SignIn);
+    let answer = sign_in_page(desk, Command::SignIn);
     // The sign-in page's address, the page itself, and the code.
     for _ in 0..3 {
         respond(desk);
@@ -345,15 +369,23 @@ pub(crate) fn sign_in(desk: &Desk) -> Answered {
 /// A desk where alice has signed in, with her start workspace open.
 pub(crate) fn signed_in() -> Desk {
     let desk = desk_with_sign_in();
+    signed_in_on(&desk);
+    desk
+}
+
+/// Starts `desk` and signs alice in, then opens every window it asks for. Returns those.
+pub(crate) fn signed_in_on(desk: &Desk) -> Vec<WindowSpec> {
     desk.runtime.start();
-    sign_in(&desk);
+    sign_in(desk);
+    let mut opened = Vec::new();
     for request in desk.host.take() {
         if let Request::Open(spec) = request {
             desk.opened(&spec.instance);
+            opened.push(spec);
         }
     }
     desk.events.take();
-    desk
+    opened
 }
 
 pub(crate) fn app(id: &str) -> AppId {

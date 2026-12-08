@@ -22,10 +22,13 @@ const fdc3 =
   }));
 ```
 
-When more than one app or window can handle a raised intent, the runtime asks the user in its
-resolver window. It lists a new window of each app whose manifest entry declares the intent,
-and each open window listening for it, under the names in the manifest. Cancelling rejects the
-raise with `UserCancelledResolution`.
+When more than one app or window can handle a raised intent, the desk's intent resolver
+[module](modules.md) asks the user. It lists a new window of each app whose manifest entry
+declares the intent, and each open window listening for it, under the names in the manifest, with
+each open window's number, user channel and whether it is in use. A raise with `newInstance: true`
+lists only new windows, and one with `false` only open ones. Cancelling rejects the raise with
+`UserCancelledResolution`, and so does a desk without a resolver, such as one with
+`"modules": []`.
 
 An app opened with `fdc3.open` has 30 seconds to join the desktop agent, or the opener's call fails
 with `ApiTimeout`. If it is opened with a context, it must also listen for that type by then, or the
@@ -107,9 +110,14 @@ await fdc3.raiseIntent('ViewChart', { type: 'fdc3.instrument', id: { ticker: 'AA
 - `fdc3.close()` closes the app's window, but the test's page stays, so do not wait for the call: as
   FDC3 says, nothing answers it.
 - `chooseIntent(appIntents, context)` picks the app or instance when the agent leaves the
-  choice to the user, as the runtime's resolver window does. It returns the
-  `{ intent, appId }` to raise at, or nothing when the user cancels. Without it the user
-  cancels every choice, so a raise that needs one rejects with `UserCancelledResolution`.
+  choice to the user, as the desk's intent resolver does. It returns the `{ intent, appId }` to
+  raise at, or nothing when the user cancels. Without it the resolver in `modules` asks, and on a
+  desk without one a raise that needs the user rejects with `UserCancelledResolution`.
+- `modules` runs [modules](modules.md#testing) on the desk, each from its manifest and its
+  definition.
+- `desk.systemNotifications` lists the `{ title, body }` of each
+  [notification](platform.md#notifications) the operating system showed, as the shell would: on a
+  desk without a notification center, or once one has waited ten seconds for the center.
 
 ## A desktop agent over another transport
 

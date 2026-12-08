@@ -2,7 +2,7 @@
 
 use qordia_core::{InstanceId, Limit, json_length};
 use qordia_types::fdc3::{AppProvidableContextMetadata, ChannelError, Context, ContextMetadata};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::agent::Agent;
 use crate::codec;
@@ -62,6 +62,25 @@ impl Agent {
         let metadata = codec::context_metadata(turn, source, said);
         Delivery::new(context, metadata, about)
     }
+}
+
+/// `value` as a JSON object, or `None` when it is not one.
+pub(crate) fn object(value: Value) -> Option<Map<String, Value>> {
+    match value {
+        Value::Object(fields) => Some(fields),
+        _ => None,
+    }
+}
+
+/// `context` and its `metadata` as JSON objects, as pages hear of them and workspaces keep them.
+/// `None` for a context that is not an object.
+pub(crate) fn objects(
+    context: &Context,
+    metadata: &ContextMetadata,
+) -> Option<(Map<String, Value>, Map<String, Value>)> {
+    let context = object(context.0.clone())?;
+    let metadata = object(serde_json::to_value(metadata).ok()?)?;
+    Some((context, metadata))
 }
 
 /// The type of a context an app sent.

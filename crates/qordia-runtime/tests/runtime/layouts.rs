@@ -5,16 +5,16 @@ use std::sync::Arc;
 
 use qordia_core::{InstanceId, Limit};
 use qordia_permissions::Command;
-use qordia_runtime::Caller;
+use qordia_runtime::RuntimeError;
 use qordia_types::ErrorCode;
 use qordia_windows::fakes::{Request, monitor};
 use qordia_windows::{Area, Corner, HostEvent, Spot, WindowSpec};
 use serde_json::{Value, json};
 
-use crate::support::{Answered, Desk, app, desk, desk_for, launcher, sign_in, signed_in};
+use crate::support::{Answered, Desk, app, desk, desk_for, sign_in, sign_in_page, signed_in};
 
 const SAVED: Duration = Duration::from_millis(500);
-const CHANNEL: &str = "fdc3.channel.1";
+pub(crate) const CHANNEL: &str = "fdc3.channel.1";
 
 fn opened(requests: &[Request]) -> Vec<&WindowSpec> {
     let specs = requests.iter().filter_map(|request| match request {
@@ -48,7 +48,7 @@ fn joined(desk: &Desk, app_id: &str) -> InstanceId {
     instance
 }
 
-fn move_to(desk: &Desk, instance: &InstanceId, x: i32, y: i32) {
+pub(crate) fn move_to(desk: &Desk, instance: &InstanceId, x: i32, y: i32) {
     let moved = HostEvent::Moved {
         instance: instance.clone(),
         corner: Corner { x, y, dpi: 96 },
@@ -56,11 +56,11 @@ fn move_to(desk: &Desk, instance: &InstanceId, x: i32, y: i32) {
     desk.runtime.on_host_event(&moved).unwrap();
 }
 
-fn instrument(ticker: &str) -> Value {
+pub(crate) fn instrument(ticker: &str) -> Value {
     json!({ "type": "fdc3.instrument", "id": { "ticker": ticker } })
 }
 
-fn broadcast(desk: &Desk, from: &InstanceId, context: &Value) {
+pub(crate) fn broadcast(desk: &Desk, from: &InstanceId, context: &Value) {
     let payload = json!({ "channelId": CHANNEL, "context": context });
     desk.post(from, "broadcastRequest", &payload);
 }
@@ -72,7 +72,7 @@ fn ask(desk: &Desk, from: &InstanceId, kind: &str, payload: &Value) -> Value {
     desk.one_sent().1["payload"].clone()
 }
 
-fn current(desk: &Desk, from: &InstanceId) -> Value {
+pub(crate) fn current(desk: &Desk, from: &InstanceId) -> Value {
     let payload = json!({ "channelId": CHANNEL, "contextType": null });
     ask(desk, from, "getCurrentContextRequest", &payload)
 }
@@ -182,6 +182,25 @@ fn workspaces_are_saved_restored_and_deleted() {
 }
 
 #[test]
+fn a_workspace_reopens_on_the_monitors_seen_last_when_the_host_cannot_tell() {
+    let (desk, dock) = with_dock();
+    desk.runtime.tick();
+    let saved = save(&desk, &dock, "Morning");
+    desk.wait(SAVED);
+    assert_eq!(saved.ok(), Value::Null);
+    desk.host.plug(vec![]);
+    desk.host.take();
+    let morning = json!({ "name": "Morning" });
+    desk.call(&dock, Command::RestoreWorkspace, &morning).ok();
+    let requests = desk.serve();
+    let placed: Vec<_> = opened(&requests)
+        .iter()
+        .map(|spec| (spec.app.as_str(), spec.spot.is_some()))
+        .collect();
+    assert_eq!(placed, [("blotter", true), ("chart", true), ("dock", true)]);
+}
+
+#[test]
 fn only_so_many_saves_wait_at_once() {
     let (desk, dock) = with_dock();
     let mut saves: Vec<Answered> = Vec::new();
@@ -235,7 +254,7 @@ fn each_user_gets_their_own_desk() {
     let chart = joined(&desk, "chart");
     broadcast(&desk, &chart, &instrument("IBM"));
     let sign_out = || {
-        launcher(&desk, Command::SignOut);
+        sign_in_page(&desk, Command::SignOut);
         desk.wait(Duration::from_secs(1));
         desk.serve()
     };
@@ -328,9 +347,11 @@ fn nothing_else_opens_while_a_layout_waits() {
         "openRequest",
         &json!({ "app": { "appId": "chart" } }),
     );
-    let chart = json!({ "appId": "chart" });
-    let refused = desk.call_as(&Caller::Launcher, Command::LaunchApp, &chart);
-    assert_eq!(refused.error().0, ErrorCode::Conflict);
+    let refused = desk.runtime.launch_app(&app("chart"));
+    assert!(
+        matches!(refused, Err(RuntimeError::Unsettled)),
+        "{refused:?}"
+    );
     assert_eq!(apps(&desk.host.take()), [""; 0]);
     for event in closing.iter().filter_map(Request::report) {
         desk.runtime.on_host_event(&event).unwrap();

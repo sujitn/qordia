@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 qordia-core = { workspace = true }
 qordia-manifest = { workspace = true }
+qordia-modules = { workspace = true }
 qordia-types = { workspace = true }
 serde = { workspace = true, features = ["rc"] }
 serde_json = { workspace = true }

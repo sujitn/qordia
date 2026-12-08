@@ -8,15 +8,23 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# Recording fakes of the runtime's own ports: its event sink, the system notifier and hotkeys.
+fakes = []
+
 [dependencies]
+base64 = { workspace = true }
+futures-util = { workspace = true, features = ["alloc"] }
 qordia-auth = { workspace = true }
 qordia-core = { workspace = true }
 qordia-fdc3 = { workspace = true }
 qordia-manifest = { workspace = true }
+qordia-modules = { workspace = true }
 qordia-permissions = { workspace = true }
 qordia-types = { workspace = true }
 qordia-windows = { workspace = true }
 qordia-workspace = { workspace = true }
+semver = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
@@ -28,8 +36,11 @@ proptest = { workspace = true }
 qordia-auth = { workspace = true, features = ["fakes"] }
 qordia-core = { workspace = true, features = ["fakes"] }
 qordia-fdc3 = { workspace = true, features = ["fakes"] }
+qordia-modules = { workspace = true, features = ["fakes"] }
+qordia-runtime = { workspace = true, features = ["fakes"] }
 qordia-windows = { workspace = true, features = ["fakes"] }
 qordia-workspace = { workspace = true, features = ["fakes"] }
+tempfile = { workspace = true }
 
 [lints]
 workspace = true

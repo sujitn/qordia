@@ -18,6 +18,7 @@ const STATE: WindowState = WindowState {
         dpi: 96,
     },
     size: Size::DEFAULT,
+    maximised: false,
     focused: true,
 };
 
@@ -107,6 +108,7 @@ fn an_open_window_keeps_what_the_host_last_reported() {
     let resized = HostEvent::Resized {
         instance: instance.clone(),
         size: Size::MIN,
+        maximised: true,
     };
     let reports = [
         (moved(&instance, 5), WindowEventType::WindowMoved),
@@ -127,6 +129,7 @@ fn an_open_window_keeps_what_the_host_last_reported() {
             dpi: 96,
         },
         size: Size::MIN,
+        maximised: true,
         focused: true,
     };
     assert_eq!(registry.window(&instance).unwrap().state, expected);
@@ -226,6 +229,7 @@ enum Op {
     Opened(u8),
     Failed(u8),
     Closed(u8),
+    CloseRequested(u8),
     Moved(u8),
 }
 
@@ -235,6 +239,7 @@ fn op() -> impl Strategy<Value = Op> {
         any::<u8>().prop_map(Op::Opened),
         any::<u8>().prop_map(Op::Failed),
         any::<u8>().prop_map(Op::Closed),
+        any::<u8>().prop_map(Op::CloseRequested),
         any::<u8>().prop_map(Op::Moved),
     ]
 }
@@ -259,6 +264,14 @@ proptest! {
                 Op::Opened(n) => pick(&issued, n).map(|i| opened(&i)),
                 Op::Failed(n) => pick(&issued, n).map(|i| failed(&i)),
                 Op::Closed(n) => pick(&issued, n).map(HostEvent::Closed),
+                Op::CloseRequested(n) => {
+                    let kept = pick(&issued, n).map(HostEvent::CloseRequested);
+                    let before = registry.len();
+                    let change = kept.map(|event| registry.apply(&event));
+                    prop_assert!(change.is_none_or(|change| change == Ok(Change::Ignored)));
+                    prop_assert_eq!(registry.len(), before);
+                    continue;
+                }
                 Op::Moved(n) => pick(&issued, n).map(|i| moved(&i, n.into())),
             };
             if let Some(event) = event {
@@ -272,4 +285,22 @@ proptest! {
         }
         prop_assert!(registry.is_empty());
     }
+}
+
+#[test]
+fn windows_take_their_place_among_their_apps_in_the_order_they_were_reserved() {
+    let mut registry = WindowRegistry::new();
+    let ids = SequentialIdGen::default();
+    let (chart, news) = (app("chart"), app("news"));
+    // Ids that sort against the order the windows open in, as random ones may.
+    let late = InstanceId::parse("00000000-0000-0000-0000-000000000009").unwrap();
+    let first = registry.reserve(&chart, &ids).unwrap();
+    registry.reserve(&news, &ids).unwrap();
+    registry.reserve_as(&chart, late.clone()).unwrap();
+    let second = registry.reserve(&chart, &ids).unwrap();
+    let places = [&first, &late, &second].map(|instance| registry.place(instance));
+    assert_eq!(places, [Some(1), Some(2), Some(3)]);
+    registry.apply(&failed(&first)).unwrap();
+    assert_eq!(registry.place(&second), Some(2));
+    assert_eq!(registry.place(&first), None);
 }

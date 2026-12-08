@@ -1,12 +1,23 @@
-//! One running desk and its use cases: what pages call, app windows, and the desktop agent.
+//! One running desk and its use cases: what pages call, app and module windows, and the
+//! desktop agent.
 
+mod answers;
 mod calls;
 mod choices;
+mod choosing;
+mod commanding;
+mod edges;
 mod fdc3;
+mod hotkeys;
+mod inspecting;
+mod intercepting;
 mod layouts;
+mod modules;
 mod monitors;
+mod notifying;
 mod saving;
 mod session;
+mod settings;
 mod state;
 mod sync;
 mod windows;
@@ -17,27 +28,40 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use core::time::Duration;
 use qordia_auth::{Broker, Browser, Entropy, IdpClient, Presence, SecretStore};
-use qordia_core::{AppId, Clock, IdGen, InstanceId, lock};
+use qordia_core::{AppId, AppKey, Clock, IdGen, InstanceId, lock};
 use qordia_fdc3::{Agent, Directory, Transport};
 use qordia_manifest::{App, Manifest};
-use qordia_permissions::Access;
-use qordia_windows::{WindowError, WindowHost, WindowRegistry};
+use qordia_modules::Registry;
+use qordia_permissions::{Access, Principal};
+use qordia_windows::{Kind, WindowError, WindowHost, WindowRegistry};
 use qordia_workspace::{Documents, StateStore};
 
-pub use calls::{Answer, AppSummary, Caller, Reply};
-pub use choices::IntentChoice;
+pub use answers::{Answer, Reply};
+pub use calls::Caller;
+pub use choosing::Chosen;
 
+use crate::activity::Activity;
 use crate::error::RuntimeError;
-use crate::events::EventSink;
+use crate::events::{EventSink, Hotkeys, SystemNotifier};
+use crate::reloading::Reloading;
 use crate::state::StateSync;
+use choosing::Choosing;
+use edges::Edges;
+use intercepting::Intercepting;
 use layouts::Layout;
+use modules::ModuleWindows;
 use monitors::Monitors;
+use notifying::Notifying;
 use session::Session;
 use windows::{Owned, Start, Waiting};
 
 /// How often the host lets time pass, with [`Runtime::tick`]. A wait times out at most this
 /// long after its deadline.
 pub const TICK: Duration = Duration::from_millis(500);
+
+/// How long a choice or a notification waits for the page of its module to listen, as the desk
+/// starts or someone signs in.
+const LISTEN_WAIT: Duration = Duration::from_secs(10);
 
 /// The adapters the runtime drives. Shared, so the composition root can keep a handle.
 pub struct Ports {
@@ -47,6 +71,10 @@ pub struct Ports {
     pub ids: Arc<dyn IdGen>,
     /// Where events go.
     pub events: Arc<dyn EventSink>,
+    /// The operating system's notifications.
+    pub notifier: Arc<dyn SystemNotifier>,
+    /// The keys the operating system gives the desk.
+    pub hotkeys: Arc<dyn Hotkeys>,
     /// Carries the desktop agent's messages to app instances.
     pub transport: Arc<dyn Transport>,
     /// The time.
@@ -67,12 +95,26 @@ pub struct Ports {
     pub sync: Option<StateSync>,
 }
 
-/// One running desk: its manifest, its windows, its FDC3 desktop agent and the ports it works
-/// through.
+/// One running desk: its manifest and modules, its windows, its FDC3 desktop agent and the ports
+/// it works through.
 pub struct Runtime {
     manifest: Manifest,
+    modules: Registry,
     registry: Mutex<WindowRegistry>,
+    module_windows: Mutex<ModuleWindows>,
+    /// The strip each module window keeps while it shows. Held across the calls to the host that
+    /// keep or give back a strip (see `runtime/edges.rs`), never across any other port call, and
+    /// never taken while `module_windows` is held.
+    edges: Mutex<Edges>,
     agent: Mutex<Agent>,
+    /// The intent choices waiting for the user. Held only to read or write them.
+    choosing: Mutex<Choosing>,
+    /// The notifications waiting for the notification center. Held only to read or write them.
+    notifying: Mutex<Notifying>,
+    /// The page that handles each module's command. Held only to read or write it.
+    handling: Mutex<commanding::Handling>,
+    /// The interceptors that listen, and the broadcasts held for them. Taken last.
+    intercepting: Mutex<Intercepting>,
     waiting: Mutex<Vec<Waiting>>,
     /// Drives the user's session, if the manifest has `auth`.
     broker: Option<Mutex<Broker<Reply>>>,
@@ -86,18 +128,30 @@ pub struct Runtime {
     monitors: Mutex<Monitors>,
     /// Held while apps hear what a state key has become.
     telling: Mutex<()>,
+    /// Which desk window has the keyboard. Held while the hotkeys port is told, so the system
+    /// hears of each change in order; taken before the session and the window registries, never
+    /// after.
+    keyboard: Mutex<Option<InstanceId>>,
     /// Whether the secret store still has a session that is over. Changes with the broker held.
     uncleared: AtomicBool,
+    /// What happened lately, on a desk started with `--dev` only.
+    activity: Option<Activity>,
+    /// The modules on this computer, whose windows load them again when they change, on a desk
+    /// started with `--dev` only.
+    reloading: Option<Reloading>,
+    /// Why each module the desk lists but did not load was left out.
+    left_out: Mutex<Vec<String>>,
     /// Layouts and state.
     documents: Documents,
     ports: Ports,
 }
 
 impl Runtime {
-    /// A runtime for `manifest` with no windows open.
+    /// A runtime for `manifest` and its `modules`, with no windows open.
     #[must_use]
-    pub fn new(manifest: Manifest, ports: Ports) -> Self {
-        let agent = Agent::new(Directory::new(&manifest));
+    pub fn new(manifest: Manifest, modules: Registry, ports: Ports) -> Self {
+        let listed = modules.modules().iter().map(|loaded| &loaded.module);
+        let agent = Agent::new(Directory::new(&manifest, listed));
         let broker = manifest
             .auth()
             .map(|auth| Broker::new(manifest.desk_id(), auth));
@@ -108,8 +162,15 @@ impl Runtime {
         };
         Self {
             manifest,
+            modules,
             registry: Mutex::new(WindowRegistry::new()),
+            module_windows: Mutex::default(),
+            edges: Mutex::default(),
             agent: Mutex::new(agent),
+            choosing: Mutex::default(),
+            notifying: Mutex::default(),
+            handling: Mutex::default(),
+            intercepting: Mutex::default(),
             waiting: Mutex::new(Vec::new()),
             session: Mutex::new(Session::new(broker.as_ref())),
             broker: broker.map(Mutex::new),
@@ -117,7 +178,11 @@ impl Runtime {
             layout: Mutex::new(Layout::default()),
             monitors: Mutex::new(Monitors::default()),
             telling: Mutex::new(()),
+            keyboard: Mutex::default(),
             uncleared: AtomicBool::new(false),
+            activity: None,
+            reloading: None,
+            left_out: Mutex::default(),
             documents,
             ports,
         }
@@ -132,11 +197,17 @@ impl Runtime {
     /// What each app may do over IPC, for the host to enforce before any window opens.
     #[must_use]
     pub fn access(&self) -> Vec<Access> {
-        self.manifest
-            .apps()
-            .iter()
-            .map(qordia_permissions::decide)
+        let apps = self.manifest.apps().iter();
+        apps.map(|app| qordia_permissions::decide(app.into()))
             .collect()
+    }
+
+    /// What each module may do over IPC, likewise.
+    #[must_use]
+    pub fn module_access(&self) -> Vec<Access> {
+        let modules = self.modules.modules().iter();
+        let modules = modules.map(|loaded| qordia_permissions::decide(Principal::Module(loaded)));
+        modules.collect()
     }
 
     /// Opens a window of `app`. The window counts as launched once the host reports it opened.
@@ -155,8 +226,12 @@ impl Runtime {
         self.layout_tick();
         self.check_monitors();
         self.session_tick();
+        self.interceptors_tick();
         self.fdc3_tick();
+        self.choices_tick();
+        self.notifications_tick();
         self.expire_waiting();
+        self.reload_modules();
     }
 
     /// The manifest's app `id`.
@@ -166,13 +241,22 @@ impl Runtime {
     }
 
     /// The app of `instance`, whose window is opening or open.
+    fn app_of(&self, instance: &InstanceId) -> Result<&App, RuntimeError> {
+        let app = self.registry().app_of(instance).cloned();
+        self.app(&app.ok_or_else(|| WindowError::UnknownInstance(instance.clone()))?)
+    }
+
+    /// The kind and key of the window of `instance`, an app's or a module's, opening or open:
+    /// what the host names it by.
     ///
     /// # Errors
     ///
     /// [`RuntimeError::Window`] for an instance with no window.
-    pub fn app_of(&self, instance: &InstanceId) -> Result<&App, RuntimeError> {
-        let app = self.registry().app_of(instance).cloned();
-        self.app(&app.ok_or_else(|| WindowError::UnknownInstance(instance.clone()))?)
+    pub fn window_key(&self, instance: &InstanceId) -> Result<(Kind, &AppKey), RuntimeError> {
+        Ok(match self.owner_of(instance)? {
+            Principal::App(app) => (Kind::App, &app.key),
+            Principal::Module(loaded) => (Kind::Module, loaded.module.id.key()),
+        })
     }
 
     /// The registry, held only for one statement at a time and never across a call to a port.

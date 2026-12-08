@@ -19,6 +19,11 @@ const REMOVED_FROM_FDC3 = {
   onDisconnect: "addEventListener('disconnect', …)",
 };
 
+const ONLY_PROTOCOL_TALKS_TO_TAURI = {
+  group: ['@tauri-apps/*'],
+  message: 'Only @qordia/protocol may talk to Tauri.',
+};
+
 export default defineConfig(
   {
     ignores: [
@@ -55,19 +60,30 @@ export default defineConfig(
           message: `FDC3 3.0 removed it. Use ${instead}.`,
         })),
       ],
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [
-            { group: ['@tauri-apps/*'], message: 'Only @qordia/protocol may talk to Tauri.' },
-          ],
-        },
-      ],
+      'no-restricted-imports': ['error', { patterns: [ONLY_PROTOCOL_TALKS_TO_TAURI] }],
     },
   },
   {
     files: ['packages/protocol/**'],
     rules: { 'no-restricted-imports': 'off' },
+  },
+  {
+    // Qordia's own modules use only what a third party's can, as does the example module.
+    files: ['modules/**', 'examples/modules/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ONLY_PROTOCOL_TALKS_TO_TAURI,
+            {
+              group: ['@qordia/*/**', '../../**'],
+              message: "A module imports only Qordia packages' public entries, as any module can.",
+            },
+          ],
+        },
+      ],
+    },
   },
   {
     // The example apps in plain JavaScript, as a page loads them.

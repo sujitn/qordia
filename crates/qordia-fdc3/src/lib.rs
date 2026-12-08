@@ -18,7 +18,10 @@ mod delivery;
 mod directory;
 #[cfg(any(test, feature = "fakes"))]
 pub mod fakes;
+mod holding;
+mod inspect;
 mod intents;
+mod outbox;
 mod private;
 mod raise;
 mod resolve;
@@ -28,6 +31,8 @@ mod user;
 mod waiting;
 mod workspace;
 
-pub use agent::{Agent, Close, Input, Launch, Outbox, Rejection, Transport};
-pub use codec::AgentMessage;
-pub use directory::Directory;
+pub use agent::{Agent, Input, Rejection};
+pub use codec::{AgentMessage, summary};
+pub use directory::{Directory, app_metadata};
+pub use holding::{Held, Ticket};
+pub use outbox::{Close, Launch, Outbox, Transport};

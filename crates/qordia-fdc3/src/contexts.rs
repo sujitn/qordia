@@ -4,7 +4,7 @@
 use std::ops::ControlFlow::{self, Break, Continue};
 use std::sync::Arc;
 
-use qordia_core::{InstanceId, Limit};
+use qordia_core::{InstanceId, Limit, Timestamp};
 use qordia_types::fdc3::{
     AddContextListenerErrorResponsePayload, AddContextListenerRequestPayload,
     AddContextListenerResponsePayload, AddContextListenerSuccessResponsePayload, AgentEvent,
@@ -19,22 +19,24 @@ use qordia_types::fdc3::{
 use crate::agent::Agent;
 use crate::codec;
 use crate::connection::Listener;
+use crate::delivery::Delivery;
 use crate::private::PrivateEvent;
 use crate::turn::Turn;
 
 impl Agent {
-    /// Answers a context request, or gives the request back.
+    /// Answers a context request that `from` sent at `arrived`, or gives the request back. A
+    /// held broadcast is answered once released.
     pub(crate) fn context_request(
         &mut self,
         turn: &mut Turn<'_>,
         from: &InstanceId,
         request: AppRequest,
-    ) -> ControlFlow<AgentResponse, AppRequest> {
-        Break(match request {
-            AppRequest::BroadcastRequest { meta, payload } => AgentResponse::BroadcastResponse {
-                meta: self.reply(turn, from, &meta),
-                payload: codec::done(self.publish(turn, from, payload)),
-            },
+        arrived: Timestamp,
+    ) -> ControlFlow<Option<AgentResponse>, AppRequest> {
+        Break(Some(match request {
+            AppRequest::BroadcastRequest { meta, payload } => {
+                return Break(self.broadcast(turn, from, meta, payload, arrived));
+            }
             AppRequest::ClearContextRequest { meta, payload } => {
                 AgentResponse::ClearContextResponse {
                     meta: self.reply(turn, from, &meta),
@@ -66,25 +68,40 @@ impl Agent {
                 }
             }
             other => return Continue(other),
-        })
+        }))
     }
 
-    /// Sends a context to every other instance listening on its channel for its type, once
-    /// each, then keeps it as the channel's latest of that type.
-    fn publish(
-        &mut self,
-        turn: &mut Turn<'_>,
+    /// The channel a broadcast from `from` is for, and what it delivers.
+    ///
+    /// # Errors
+    ///
+    /// When `from` may not use the channel, or the context cannot be delivered.
+    pub(crate) fn broadcast_delivery(
+        &self,
+        turn: &Turn<'_>,
         from: &InstanceId,
         payload: BroadcastRequestPayload,
-    ) -> Result<(), ChannelError> {
+    ) -> Result<(String, Delivery), ChannelError> {
         let id = payload.channel_id;
         self.channels.usable(&id, from)?;
         let delivery = self.delivery(turn, from, payload.context, payload.metadata)?;
+        Ok((id, delivery))
+    }
+
+    /// Sends a context `from` broadcast on the channel `id` to every other instance listening
+    /// there for its type, once each, then keeps it as the channel's latest of that type.
+    pub(crate) fn send_broadcast(
+        &mut self,
+        turn: &mut Turn<'_>,
+        from: &InstanceId,
+        id: &str,
+        delivery: Delivery,
+    ) {
         let event = |turn: &Turn<'_>| {
             Arc::new(AgentEvent::BroadcastEvent {
                 meta: turn.event_meta(),
                 payload: BroadcastEventPayload {
-                    channel_id: Some(id.clone()),
+                    channel_id: Some(id.to_owned()),
                     context: delivery.context.clone(),
                     metadata: delivery.metadata.clone(),
                 },
@@ -92,15 +109,14 @@ impl Agent {
         };
         let mut sent = None;
         for (instance, connection) in &self.connections {
-            if instance != from && connection.listens(&id, &delivery.context_type) {
+            if instance != from && connection.listens(id, &delivery.context_type) {
                 let event = sent.get_or_insert_with(|| event(turn));
                 turn.send_event(instance, event);
             }
         }
-        if let Some(channel) = self.channels.get_mut(&id) {
+        if let Some(channel) = self.channels.get_mut(id) {
             channel.keep(delivery);
         }
-        Ok(())
     }
 
     /// Forgets the channel's context of one type, or all of them, and tells every other instance

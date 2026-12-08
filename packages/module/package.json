@@ -1,7 +1,7 @@
 {
   "name": "@qordia/module",
   "version": "0.0.0",
-  "description": "defineModule() and the contribution-point types for Qordia modules. Stub until M6.",
+  "description": "defineModule() and the context a Qordia module's code gets.",
   "license": "MIT OR Apache-2.0",
   "repository": {
     "type": "git",
@@ -26,5 +26,10 @@
   "scripts": {
     "build": "tsup src/index.ts --format esm --dts --clean",
     "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@finos/fdc3-standard": "3.0.0",
+    "@qordia/platform": "workspace:*",
+    "@qordia/protocol": "workspace:*"
   }
 }

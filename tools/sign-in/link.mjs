@@ -6,7 +6,7 @@ import { writeFileSync } from 'node:fs';
 
 import { page, until } from '../runtime/devtools.mjs';
 import { RUNTIME, drive } from '../runtime/launch.mjs';
-import { LAUNCHER, clickSignIn, serveSignIn } from './serve.mjs';
+import { SIGN_IN_PAGE, clickSignIn, serveSignIn } from './serve.mjs';
 
 const DESK = 'target/sign-in/link.json';
 const LOG = 'target/sign-in/link.log';
@@ -36,15 +36,15 @@ try {
 
 /** @param {number} port */
 async function test(port) {
-  const launcher = await page(port, LAUNCHER, 30_000);
-  await clickSignIn(launcher);
+  const signIn = await page(port, SIGN_IN_PAGE, 30_000);
+  await clickSignIn(signIn);
   const state = new URL(await visited).searchParams.get('state') ?? '';
   match(state, /^link-test\./);
   equal(follow('link-test.forged'), 0);
   equal(follow(state), 0);
   // The forged link would have ended the sign-in with its own error.
   const status = `document.querySelector('#status').textContent.endsWith(${JSON.stringify(state)})`;
-  await until(launcher, status, 10_000);
+  await until(signIn, status, 10_000);
 }
 
 /**

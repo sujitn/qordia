@@ -1,0 +1,15 @@
+{
+  "$schema": "https://qordia.dev/schemas/module-manifest.v1.json",
+  "id": "acme.audit-log",
+  "version": "0.0.0",
+  "engine": "*",
+  "title": "Audit log",
+  "description": "Logs each context the desk's apps broadcast, through an interceptor, and shows the latest in its window.",
+  "main": "dist/index.js",
+  "permissions": ["broadcasts.intercept"],
+  "window": { "width": 560, "height": 360 },
+  "contributes": {
+    "interceptors": [{ "id": "acme.audit-log.broadcasts", "on": "fdc3.broadcast", "order": 100 }],
+    "commands": [{ "id": "acme.audit-log.show", "title": "Show the audit log", "tray": true }]
+  }
+}

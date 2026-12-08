@@ -8,7 +8,7 @@ use qordia_types::workspace_v1::{SavedChannel, SavedContext, SavedWindow};
 use serde_json::Value;
 
 use crate::agent::Agent;
-use crate::delivery::Delivery;
+use crate::delivery::{Delivery, objects};
 
 impl Agent {
     /// The user and app channels that hold a context, with their contexts.
@@ -60,14 +60,8 @@ impl Agent {
 }
 
 fn save(kept: &Delivery) -> Option<SavedContext> {
-    let object = |value| match value {
-        Value::Object(fields) => Some(fields),
-        _ => None,
-    };
-    Some(SavedContext {
-        context: object(kept.context.0.clone())?,
-        metadata: object(serde_json::to_value(&kept.metadata).ok()?)?,
-    })
+    let (context, metadata) = objects(&kept.context, &kept.metadata)?;
+    Some(SavedContext { context, metadata })
 }
 
 /// The context in `saved`, unless no app could have sent it. Its source is the instance that is

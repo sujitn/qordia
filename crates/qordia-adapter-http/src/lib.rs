@@ -42,7 +42,7 @@ impl HttpFetch {
     ///
     /// [`FetchError::Failed`] when the TLS stack cannot be set up.
     pub fn new(timeout: Duration) -> Result<Self, FetchError> {
-        let client = client(Policy::custom(redirect), timeout)
+        let client = client(Policy::custom(redirect), timeout, Connections::Kept)
             .map_err(|error| FetchError::Failed(error.to_string()))?;
         Ok(Self { client, timeout })
     }
@@ -62,9 +62,31 @@ impl HttpFetch {
     }
 }
 
+/// How long a client keeps a connection open for its next request to the same server.
+#[derive(Clone, Copy)]
+enum Connections {
+    Kept,
+    /// For [`BRIEFLY`]: requests sent back to back share one, but none goes out on one that has
+    /// idled long enough for the server to be closing it.
+    Briefly,
+    EachRequest,
+}
+
+/// Well short of the 5 s a Node server keeps an idle connection open.
+const BRIEFLY: Duration = Duration::from_secs(1);
+
 /// Every client of the desk is made here, so they all use the same TLS and proxy settings.
-fn client(redirects: Policy, timeout: Duration) -> reqwest::Result<reqwest::Client> {
+fn client(
+    redirects: Policy,
+    timeout: Duration,
+    connections: Connections,
+) -> reqwest::Result<reqwest::Client> {
     let client = reqwest::Client::builder().redirect(redirects);
+    let client = match connections {
+        Connections::Kept => client,
+        Connections::Briefly => client.pool_idle_timeout(BRIEFLY),
+        Connections::EachRequest => client.pool_max_idle_per_host(0),
+    };
     client.timeout(timeout).build()
 }
 

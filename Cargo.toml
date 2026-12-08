@@ -21,8 +21,10 @@ qordia-auth = { path = "crates/qordia-auth" }
 qordia-core = { path = "crates/qordia-core" }
 qordia-fdc3 = { path = "crates/qordia-fdc3" }
 qordia-manifest = { path = "crates/qordia-manifest" }
+qordia-modules = { path = "crates/qordia-modules" }
 qordia-permissions = { path = "crates/qordia-permissions" }
 qordia-runtime = { path = "crates/qordia-runtime" }
+qordia-sys-windows = { path = "crates/qordia-sys-windows" }
 qordia-types = { path = "crates/qordia-types" }
 qordia-windows = { path = "crates/qordia-windows" }
 qordia-workspace = { path = "crates/qordia-workspace" }
@@ -35,6 +37,7 @@ getrandom = "0.4"
 jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
 keyring-core = "1.1"
 native-tls = "0.2"
+notify-rust = "4.19"
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["CGEventSource", "CGEventTypes"] }
 percent-encoding = "2"
 postgres-native-tls = "0.5"
@@ -46,6 +49,7 @@ rfd = { version = "0.18", default-features = false, features = ["common-controls
 rusqlite = { version = "0.43", features = ["bundled"] }
 schemars = "0.8"
 secrecy = "0.10"
+semver = "1"
 serde = { version = "1", features = ["derive"] }
 # Without `float_roundtrip`, about one price in ten changes in its last digit on the way through.
 serde_json = { version = "1", features = ["float_roundtrip"] }
@@ -56,6 +60,7 @@ tauri = "2.13"
 tauri-build = "2.8"
 tauri-plugin = "2.8"
 tauri-plugin-deep-link = "2.6"
+tauri-plugin-global-shortcut = "2.4"
 tauri-plugin-single-instance = "2.5"
 tempfile = "3"
 thiserror = "2"
@@ -71,10 +76,12 @@ url = { version = "2.5", features = ["serde"] }
 wasm-bindgen = "=0.2.130"
 webbrowser = "1.2"
 windows-native-keyring-store = { version = "1.1", default-features = false }
+windows-sys = { version = "0.61", features = ["Win32_UI_Shell"] }
 winsafe = { version = "0.0.29", features = ["user"] }
 
 # Lints from docs/ENGINEERING_STANDARDS.md, section 1. Every crate opts in with
-# `[lints] workspace = true`; `cargo xtask check hygiene` enforces that.
+# `[lints] workspace = true`, except a `qordia-sys-*` crate, which copies them with `unsafe_code`
+# denied (ADR 0010); `cargo xtask check hygiene` enforces both.
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_docs = "warn"
@@ -94,3 +101,4 @@ dbg_macro = "deny"
 too_many_lines = "deny"
 cognitive_complexity = "deny"
 excessive_nesting = "deny"
+undocumented_unsafe_blocks = "deny"

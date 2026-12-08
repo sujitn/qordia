@@ -11,7 +11,7 @@ use qordia_workspace::{Key, UserKey, VERSION, check_value};
 use serde_json::Value;
 
 use super::Runtime;
-use super::calls::{Answer, Reply};
+use super::answers::{Answer, Reply};
 use super::layouts::{Phase, SETTLE_TIMEOUT};
 use crate::error::{RuntimeError, to_platform_error};
 use crate::events::Event;
@@ -75,7 +75,7 @@ impl Runtime {
         let event = Event::Workspace(WorkspaceEvent {
             type_: WorkspaceEventType::WorkspaceSaving,
         });
-        self.ports.events.publish(&event, &audience);
+        self.announce(&event, &audience);
     }
 
     /// Whether the desk is being saved.
@@ -169,6 +169,8 @@ impl Runtime {
 
     /// The desk as it is, with the windows of `user`.
     fn snapshot(&self, user: &UserKey) -> Result<WorkspaceSnapshot, RuntimeError> {
+        // Not the monitors seen last: windows on one that has gone would be left out. The next
+        // save tries again.
         let monitors = self.ports.host.monitors();
         if monitors.is_empty() {
             return Err(HostError::Failed("there is no monitor".to_owned()).into());

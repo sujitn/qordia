@@ -16,6 +16,13 @@ The runtime looks in this order:
 
 A URL must be https, or http on `localhost`, `127.0.0.1` or `[::1]` for local development.
 
+`--dev` starts the desk for a developer: it gets Qordia's inspector after the modules it lists, a
+module granted `desk.inspect` may inspect it (see
+[Inspecting the desk](modules.md#inspecting-the-desk)), and a module on this computer reloads when
+it changes (see [Changing a module while the desk runs](modules.md#changing-a-module-while-the-desk-runs)).
+Only an argument of its own turns it on: no `qordia://` link can, and starting a desk that already
+runs does not change it.
+
 ## A small desk
 
 ```json
@@ -39,14 +46,14 @@ A URL must be https, or http on `localhost`, `127.0.0.1` or `[::1]` for local de
 | Field | Required | What it is |
 |---|---|---|
 | `platform.id` | yes | The desk's id: lowercase letters, digits and hyphens, starting and ending with a letter or digit. Each desk keeps its own data and storage under it. For a manifest loaded from a URL, the desk is named after this id and the manifest's origin, and the two together are at most 100 characters. |
-| `platform.name` | yes | Display name for the tray, the launcher and prompts. |
+| `platform.name` | yes | Display name for the tray, the sign-in page and prompts. |
 | `platform.icon` | no | PNG icon for the tray and windows: a path relative to the manifest, or an https URL. |
-| `platform.startWorkspace` | no | The workspace to open at start-up. Without it, the launcher opens. |
+| `platform.startWorkspace` | no | The workspace to open at start-up. Without it, no app opens, and the user opens apps from the dock or the launcher. |
 | `apps` | yes | The desk's apps, as FDC3 App Directory v2 records (below). |
 | `workspaces` | no | Named sets of apps to open together: `{ "id", "title", "apps": [{ "appId" }] }`. |
 | `auth` | no | How users sign in ([below](#sign-in)). Without it, nobody does. |
 | `state` | no | How layouts and app state are kept ([below](#layouts-and-state)). |
-| `modules` | no | Platform modules. Accepted and checked now; they take effect in a later release. |
+| `modules` | no | Modules that extend the desk ([below](#modules)). Without it, the desk gets Qordia's own. |
 
 ### Apps
 
@@ -85,8 +92,53 @@ Qordia adds three fields:
   - `state.shared`: read and change the state that apps share.
   - `workspaces.manage`: save, restore, list and delete the user's workspaces.
   - `auth.signOut`: sign the user out of the desk.
+  - `channels.manage`: put the window of any app on a user channel, or take it off.
 - `auth.scopes`: the OAuth scopes the app may get access tokens for. `openid`, `profile` and `email`
   also let it know the user's id, name and email address.
+
+### Modules
+
+Modules add to the desk: its dock, launcher, notification center and intent resolver are modules,
+and so is anything a company adds. Without a `modules` list, the desk gets Qordia's own, which come
+with the runtime: its launcher, intent resolver, notification center and dock. With one, it gets
+exactly the modules listed, so `"modules": []` gives none, except that a desk started with `--dev`
+also gets Qordia's inspector. A desk lists at most 16.
+
+The first command a module puts in the tray menu (`"tray": true`) is the desk's home: the menu leads
+with it, and a click on the tray icon or starting the desk again runs it. Qordia's own modules make
+the launcher the home. While nobody is signed in, both show the sign-in page instead. If the home
+does not run, as before the launcher's page has loaded, a system notification says why. A desk whose
+modules put no command in the tray has no home, so while someone is signed in those do nothing;
+started with `--dev`, the inspector is its home. On Linux the tray icon takes no clicks, so only the
+menu and a second start do.
+
+```json
+"modules": [
+  { "source": "@qordia/launcher", "hotkeys": { "qordia.launcher.show": "Ctrl+Alt+Space" } },
+  { "source": "./modules/channel-log", "settings": { "level": "all" } },
+  { "source": "https://modules.acme.example/news/", "permissions": ["apps.launch"] }
+]
+```
+
+- `source` (required): an npm package name, the path of the module's folder relative to this
+  manifest (starting with `./`), or the URL of its folder. Each holds a `qordia-module.json`. Each
+  module is listed once.
+- `permissions`: the most the module may have. It gets the permissions its own `qordia-module.json`
+  asks for that are also listed here, so `[]` gives it none. A module from a URL other than
+  localhost must have this list, because its manifest could change after the desk listed it.
+- `settings`: values for the settings the module declares, by name.
+- `hotkeys`: keys for the module's commands, by command id, in place of the module's own. They
+  work while a window of the desk has the keyboard; see [hotkeys](modules.md#commands-and-dock-items).
+
+Five permissions are for modules only, and a manifest that gives one to an app is rejected:
+- `intents.resolve`: answer the user's intent choices. Only the first module granted it does.
+- `notifications.manage`: receive the desk's notifications, and have the operating system show them. Only the first module granted it does.
+- `broadcasts.intercept`: see each context apps broadcast before it is delivered, and stop it.
+- `desk.inspect`: see the desk's windows, channels, contexts, listeners and modules, on a desk
+  started with `--dev` only.
+- `screen.reserve`: keep a strip along an edge of the primary monitor for the module's window while
+  it shows, so other windows maximise beside it. Only Windows keeps one (see
+  [its window](modules.md#its-window)).
 
 ### Sign-in
 

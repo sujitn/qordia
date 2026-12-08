@@ -1,0 +1,195 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://qordia.dev/schemas/ipc/qordia/desk-snapshot.v1.json",
+  "title": "DeskSnapshot",
+  "description": "What the desk is doing, for a developer: its windows, modules, FDC3 channels and listeners, and what happened lately. Only a module granted `desk.inspect`, on a desk started with `--dev`, gets it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["windows", "modules", "leftOut", "channels", "instances", "activity"],
+  "properties": {
+    "windows": {
+      "description": "The open app windows.",
+      "type": "array",
+      "items": { "$ref": "windows.v1.json#/definitions/WindowInfo" }
+    },
+    "modules": {
+      "description": "The modules the desk loaded, in its order.",
+      "type": "array",
+      "items": { "$ref": "#/definitions/InspectedModule" }
+    },
+    "leftOut": {
+      "description": "Why each module the desk lists but did not load was left out.",
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "channels": {
+      "description": "The FDC3 channels: the user channels, then the app and private channels apps made.",
+      "type": "array",
+      "items": { "$ref": "#/definitions/InspectedChannel" }
+    },
+    "instances": {
+      "description": "The app and module instances connected to FDC3.",
+      "type": "array",
+      "items": { "$ref": "#/definitions/InspectedInstance" }
+    },
+    "activity": {
+      "description": "What happened lately, oldest first: the latest FDC3 messages, connections and events.",
+      "type": "array",
+      "items": { "$ref": "#/definitions/ActivityEntry" }
+    }
+  },
+  "definitions": {
+    "InspectedModule": {
+      "title": "InspectedModule",
+      "description": "A module the desk loaded.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version", "title", "permissions", "instanceId", "shown"],
+      "properties": {
+        "id": { "description": "Its id.", "type": "string" },
+        "version": { "description": "Its version.", "type": "string" },
+        "title": { "description": "Its name for people.", "type": "string" },
+        "permissions": {
+          "description": "The permissions it was granted: those its `qordia-module.json` asks for that the desk allows it.",
+          "type": "array",
+          "items": { "$ref": "../../platform-manifest.v1.json#/definitions/Permission" }
+        },
+        "instanceId": {
+          "description": "Its window's instance, or `null` while it has none.",
+          "type": ["string", "null"]
+        },
+        "shown": { "description": "Whether its window shows.", "type": "boolean" }
+      }
+    },
+    "InspectedChannel": {
+      "title": "InspectedChannel",
+      "description": "An FDC3 channel and the contexts on it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "members", "contexts"],
+      "properties": {
+        "id": { "description": "Its id.", "type": "string" },
+        "type": {
+          "description": "What kind of channel it is.",
+          "type": "string",
+          "enum": ["user", "app", "private"]
+        },
+        "members": {
+          "description": "For a private channel, the instances that may use it. Empty for the others, which any instance may use.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "contexts": {
+          "description": "The latest context of each type on it, most recent first.",
+          "type": "array",
+          "items": { "$ref": "#/definitions/InspectedContext" }
+        }
+      }
+    },
+    "InspectedContext": {
+      "title": "InspectedContext",
+      "description": "The latest context of one type on a channel.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "bytes", "context", "metadata"],
+      "properties": {
+        "type": { "description": "Its context type.", "type": "string" },
+        "bytes": {
+          "description": "The size of what its app sent, in bytes.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "context": {
+          "description": "The FDC3 context, or `null` when the snapshot has no room left for it.",
+          "type": ["object", "null"]
+        },
+        "metadata": {
+          "description": "Its FDC3 context metadata: who sent it and when. For a context left out, only what the desk gave it.",
+          "type": "object"
+        }
+      }
+    },
+    "InspectedInstance": {
+      "title": "InspectedInstance",
+      "description": "An app or module instance connected to FDC3.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["instanceId", "appId", "channel", "listeners"],
+      "properties": {
+        "instanceId": { "description": "The instance.", "type": "string" },
+        "appId": { "description": "Its app's or module's id.", "type": "string" },
+        "channel": {
+          "description": "The user channel it is on, or `null`.",
+          "type": ["string", "null"]
+        },
+        "listeners": {
+          "description": "Its listeners.",
+          "type": "array",
+          "items": { "$ref": "#/definitions/InspectedListener" }
+        }
+      }
+    },
+    "InspectedListener": {
+      "title": "InspectedListener",
+      "description": "One FDC3 listener of an instance.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "channel", "intent", "event", "contextTypes"],
+      "properties": {
+        "kind": {
+          "description": "What it listens for: contexts, an intent, the agent's events, or another member's events on a private channel.",
+          "type": "string",
+          "enum": ["context", "intent", "event", "privateChannel"]
+        },
+        "channel": {
+          "description": "The channel it listens on, or `null` for the instance's user channel, whichever it is, or for an intent.",
+          "type": ["string", "null"]
+        },
+        "intent": {
+          "description": "The intent it handles, if it is an intent listener.",
+          "type": ["string", "null"]
+        },
+        "event": {
+          "description": "The event type it hears, or `null` for every type or for a context or intent listener.",
+          "type": ["string", "null"]
+        },
+        "contextTypes": {
+          "description": "The context types it takes. Empty for every type.",
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "ActivityEntry": {
+      "title": "ActivityEntry",
+      "description": "Something that happened on the desk.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["at", "instanceId", "what", "detail", "count"],
+      "properties": {
+        "at": {
+          "description": "When, in milliseconds since the Unix epoch: the last time, when it happened more than once in a row.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "instanceId": {
+          "description": "The instance it came from or is about, or `null` when the runtime did it.",
+          "type": ["string", "null"]
+        },
+        "what": {
+          "description": "What happened: an FDC3 message's type, such as `broadcastRequest`, or empty for a message without one; `connected` or `disconnected`; `userChannelSet`; an event's type, such as `notification.created`; `interceptor.blocked`, for a broadcast an interceptor stopped, `interceptor.timedOut`, for an interceptor that did not answer in time, or `interceptor.skipped`, for interceptors not asked before a broadcast's time ran out; `module.reloaded`, for a module's window loaded again as the module changed on disk; or `module.changed`, for a module whose manifest changed, which applies once the desk starts again.",
+          "type": "string"
+        },
+        "detail": {
+          "description": "What it was about, such as the context type and channel of a broadcast, or who an event went to, and why the agent refused a message it refused. May be empty.",
+          "type": "string"
+        },
+        "count": {
+          "description": "How many times in a row it happened, with the same instance and detail.",
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    }
+  }
+}

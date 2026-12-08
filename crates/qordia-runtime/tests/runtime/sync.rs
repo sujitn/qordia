@@ -9,8 +9,7 @@ use std::thread;
 use qordia_auth::{AccessToken, IdpError, Report};
 use qordia_core::{InstanceId, lock};
 use qordia_permissions::Command;
-use qordia_runtime::{Caller, StateService};
-use qordia_types::ErrorCode;
+use qordia_runtime::{RuntimeError, StateService};
 use qordia_types::state_v1::{Capabilities, StateDocument};
 use qordia_workspace::fakes::{MemoryStore, document, documents};
 use qordia_workspace::{
@@ -19,8 +18,11 @@ use qordia_workspace::{
 };
 use serde_json::{Value, json};
 
+use crate::choosing::registry_of;
 use crate::layouts::{apps, open, save};
-use crate::support::{Desk, ISSUER, desk_with, manifest_with_sign_in, respond, sign_in};
+use crate::modules::module_window;
+use crate::settings::{changed, set as set_setting, toasts};
+use crate::support::{Desk, ISSUER, app, desk_with, manifest_with_sign_in, respond, sign_in};
 
 const THEME: &str = "shared/theme";
 
@@ -133,8 +135,15 @@ fn synced(owner: Owner) -> Place {
 
 /// The desk on a computer that is new to alice, who has just signed in.
 fn computer(service: &Service) -> Desk {
+    computer_with(service, &[])
+}
+
+/// The desk on a computer that is new to alice, with a module for each manifest in `modules`.
+fn computer_with(service: &Service, modules: &[Value]) -> Desk {
     let service = Arc::new(service.clone());
-    let desk = desk_with(manifest_with_sign_in(), Arc::default(), Some(service));
+    let manifest = manifest_with_sign_in();
+    let modules = registry_of(&manifest, modules);
+    let desk = desk_with(manifest, modules, Arc::default(), Some(service));
     desk.runtime.start();
     sign_in(&desk);
     desk
@@ -198,9 +207,11 @@ fn a_layout_follows_the_user_to_a_new_computer() {
     let office = computer(&service);
     office.wait(Duration::from_millis(4999));
     assert_eq!(apps(&office.serve()), [""; 0], "it waits for the service");
-    let chart = json!({ "appId": "chart" });
-    let refused = office.call_as(&Caller::Launcher, Command::LaunchApp, &chart);
-    assert_eq!(refused.error().0, ErrorCode::Conflict);
+    let refused = office.runtime.launch_app(&app("chart"));
+    assert!(
+        matches!(refused, Err(RuntimeError::Unsettled)),
+        "{refused:?}"
+    );
     sync(&office).unwrap();
     assert_eq!(apps(&office.serve()), ["blotter", "chart", "dock"]);
 }
@@ -283,6 +294,27 @@ fn apps_hear_of_state_from_another_computer() {
         (&json!("team"), &json!("limits"))
     );
     assert!(audience.contains(&here));
+}
+
+#[test]
+fn a_module_hears_of_its_setting_from_another_computer() {
+    let service = Service::default();
+    let (home, office) = (
+        computer_with(&service, &[toasts()]),
+        computer_with(&service, &[toasts()]),
+    );
+    let (there, here) = (
+        module_window(&home).instance,
+        module_window(&office).instance,
+    );
+    for desk in [&home, &office] {
+        sync(desk).unwrap();
+        desk.events.take();
+    }
+    set_setting(&home, &there, "seconds", &json!(8)).ok();
+    sync(&home).unwrap();
+    sync(&office).unwrap();
+    assert_eq!(office.events.take(), [(changed(8), vec![here])]);
 }
 
 #[test]

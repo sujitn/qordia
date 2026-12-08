@@ -1,8 +1,31 @@
 import { QordiaError } from './error';
-import type { SessionEvent, StateEvent, WindowEvent, WorkspaceEvent } from './generated/index';
+import type {
+  ChoiceCancelled,
+  ChoiceRequested,
+  CommandRun,
+  InterceptionRequested,
+  MonitorsChanged,
+  SettingChanged,
+  NotificationCreated,
+  SessionEvent,
+  StateEvent,
+  WindowEvent,
+  WorkspaceEvent,
+} from './generated/index';
 
 /** What the runtime tells pages. */
-export type DeskEvent = WindowEvent | SessionEvent | StateEvent | WorkspaceEvent;
+export type DeskEvent =
+  | WindowEvent
+  | SessionEvent
+  | StateEvent
+  | WorkspaceEvent
+  | ChoiceRequested
+  | ChoiceCancelled
+  | NotificationCreated
+  | CommandRun
+  | SettingChanged
+  | InterceptionRequested
+  | MonitorsChanged;
 
 /** The IPC that carries a page's calls, such as Tauri's. Calls reject with a `QordiaError`. */
 export interface Ipc {

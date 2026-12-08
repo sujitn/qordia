@@ -19,6 +19,7 @@ mod process;
 mod protocol;
 mod purity;
 mod repo;
+mod shared;
 
 use std::process::ExitCode;
 

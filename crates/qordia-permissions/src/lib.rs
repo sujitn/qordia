@@ -1,6 +1,6 @@
-//! Turns manifest permissions into decisions: which IPC commands an app may call, whose windows
-//! it may see and control, whose state it may use, and which files of a static bundle a request may
-//! read.
+//! Turns manifest permissions into decisions: which IPC commands an app or a module may call,
+//! whose windows it may see and control, whose state it may use, and which files of a static
+//! bundle a request may read.
 //!
 //! Domain crate: pure Rust with no Tauri, no I/O and no async runtime. The runtime applies these
 //! decisions to every call, and the Tauri adapter translates them into capabilities and file
@@ -13,16 +13,33 @@ mod command;
 use std::collections::BTreeSet;
 
 use qordia_core::{AppId, AppKey, Classify, ErrorCode};
-use qordia_manifest::{App, AppSource, Permission};
+use qordia_manifest::{App, AppSource, Permission, for_modules_only};
+use qordia_modules::{Loaded, ModuleId};
 use qordia_types::state_event_v1::StateScope;
 
 pub use bundle::{PathRejection, bundle_file};
 pub use command::Command;
+use command::Grant;
 
-/// Why an app may not do what it asked.
+/// Who calls: one of the desk's apps, or one of its modules.
+#[derive(Clone, Copy, Debug)]
+pub enum Principal<'a> {
+    /// An app, with the permissions its entry in the desk's manifest lists.
+    App(&'a App),
+    /// A module, with the permissions it asks for within the desk's ceiling.
+    Module(&'a Loaded),
+}
+
+impl<'a> From<&'a App> for Principal<'a> {
+    fn from(app: &'a App) -> Self {
+        Self::App(app)
+    }
+}
+
+/// Why an app or a module may not do what it asked. Each names the file to change.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Denied {
-    /// Its manifest entry lacks a permission.
+    /// An app's entry in the desk's manifest lacks a permission.
     #[error("app `{app}` needs the `{needs}` permission in the desk's manifest")]
     Permission {
         /// The app.
@@ -30,9 +47,36 @@ pub enum Denied {
         /// The permission that would allow it.
         needs: Permission,
     },
+    /// A module's manifest does not ask for a permission.
+    #[error("module `{module}` needs the `{needs}` permission in its qordia-module.json")]
+    NotAsked {
+        /// The module.
+        module: ModuleId,
+        /// The permission that would allow it.
+        needs: Permission,
+    },
+    /// A module asks for a permission that the desk's entry for it leaves out.
+    #[error(
+        "module `{module}` needs the `{needs}` permission in its entry's `permissions` in the desk's manifest"
+    )]
+    Ceiling {
+        /// The module.
+        module: ModuleId,
+        /// The permission that would allow it.
+        needs: Permission,
+    },
+    /// Only apps may call the command.
+    #[error("`{}` is for apps, not modules", .0.name())]
+    AppsOnly(Command),
+    /// Only modules may call the command.
+    #[error("`{}` is for modules, not apps", .0.name())]
+    ModulesOnly(Command),
     /// Only the runtime's own windows may call the command.
-    #[error("`{}` is not for apps", .0.name())]
+    #[error("`{}` is for the runtime's own pages", .0.name())]
     Reserved(Command),
+    /// The runtime's sign-in page only signs the user in or out.
+    #[error("the sign-in page cannot call `{}`", .0.name())]
+    NotForSignIn(Command),
 }
 
 impl Classify for Denied {
@@ -41,121 +85,103 @@ impl Classify for Denied {
     }
 }
 
-/// Who may call a command.
-enum Grant {
-    /// Every app: the FDC3 API, the standard contract between a desktop agent and its apps,
-    /// and what an app may do with its own windows.
-    Everyone,
-    /// Apps that list this permission.
-    Listed(Permission),
-    /// The runtime's own pages.
-    BuiltIn,
-}
-
-const fn grant(command: Command) -> Grant {
-    match command {
-        Command::ListApps | Command::LaunchApp => Grant::Listed(Permission::AppsLaunch),
-        Command::SignOut => Grant::Listed(Permission::AuthSignOut),
-        Command::SaveWorkspace
-        | Command::RestoreWorkspace
-        | Command::ListWorkspaces
-        | Command::DeleteWorkspace
-        | Command::SetDefaultWorkspace => Grant::Listed(Permission::WorkspacesManage),
-        Command::AnswerChoice | Command::GetSession | Command::SignIn | Command::CancelSignIn => {
-            Grant::BuiltIn
-        }
-        Command::Fdc3Connect
-        | Command::Fdc3Post
-        | Command::Fdc3ChooseIntent
-        | Command::CloseWindow
-        | Command::CurrentWindow
-        | Command::DeleteState
-        | Command::FocusWindow
-        | Command::GetManifest
-        | Command::GetSavedState
-        | Command::GetState
-        | Command::GetToken
-        | Command::GetUser
-        | Command::ListWindows
-        | Command::MoveWindow
-        | Command::ResizeWindow
-        | Command::SaveAppState
-        | Command::SetState
-        | Command::WatchEvents => Grant::Everyone,
+/// The permission a manifest must list to call `command`, if one does.
+#[must_use]
+pub const fn listed_permission(command: Command) -> Option<Permission> {
+    match command.grant() {
+        Grant::Listed(permission) => Some(permission),
+        _ => None,
     }
 }
 
-/// Whether `app` may call `command` at all. [`check_window`] decides for which windows, and
+/// Whether `who` may call `command` at all. [`check_window`] decides for which windows, and
 /// [`check_state`] for which state.
 ///
 /// # Errors
 ///
 /// [`Denied`] when it may not.
-pub fn check_command(app: &App, command: Command) -> Result<(), Denied> {
-    match grant(command) {
-        Grant::Everyone => Ok(()),
-        Grant::Listed(permission) => listed(app, permission),
-        Grant::BuiltIn => Err(Denied::Reserved(command)),
+pub fn check_command(who: Principal<'_>, command: Command) -> Result<(), Denied> {
+    match (command.grant(), who) {
+        (Grant::Everyone, _)
+        | (Grant::Apps, Principal::App(_))
+        | (Grant::Modules, Principal::Module(_)) => Ok(()),
+        (Grant::Apps, Principal::Module(_)) => Err(Denied::AppsOnly(command)),
+        (Grant::Modules, Principal::App(_)) => Err(Denied::ModulesOnly(command)),
+        (Grant::Listed(permission), Principal::App(_)) if for_modules_only(permission) => {
+            Err(Denied::ModulesOnly(command))
+        }
+        (Grant::Listed(permission), who) => listed(who, permission),
+        (Grant::BuiltIn, _) => Err(Denied::Reserved(command)),
     }
 }
 
-/// Whether `app` may see, control and hear from the windows of the app `owner`: its own
-/// always, and any other's with `windows.manage`.
+/// Whether `who` may see, control and hear from the windows of the app `owner`: an app its own
+/// always, and any app's with `windows.manage`.
 ///
 /// # Errors
 ///
 /// [`Denied`] when it may not.
-pub fn check_window(app: &App, owner: &AppId) -> Result<(), Denied> {
-    if app.id == *owner {
-        return Ok(());
+pub fn check_window(who: Principal<'_>, owner: &AppId) -> Result<(), Denied> {
+    match who {
+        Principal::App(app) if app.id == *owner => Ok(()),
+        who => listed(who, Permission::WindowsManage),
     }
-    listed(app, Permission::WindowsManage)
 }
 
-/// Whether `app` may use the state in `scope`: its own always, and what apps share with
+/// Whether `who` may use the state in `scope`: its own always, and what apps share with
 /// `state.shared`.
 ///
 /// # Errors
 ///
 /// [`Denied`] when it may not.
-pub fn check_state(app: &App, scope: StateScope) -> Result<(), Denied> {
+pub fn check_state(who: Principal<'_>, scope: StateScope) -> Result<(), Denied> {
     match scope {
         StateScope::App => Ok(()),
         StateScope::User | StateScope::Team | StateScope::Machine => {
-            listed(app, Permission::StateShared)
+            listed(who, Permission::StateShared)
         }
     }
 }
 
-fn listed(app: &App, permission: Permission) -> Result<(), Denied> {
-    if app.permissions.contains(&permission) {
-        return Ok(());
+fn listed(who: Principal<'_>, needs: Permission) -> Result<(), Denied> {
+    match who {
+        Principal::App(app) if app.permissions.contains(&needs) => Ok(()),
+        Principal::Module(loaded) if loaded.granted.contains(&needs) => Ok(()),
+        Principal::App(app) => Err(Denied::Permission {
+            app: app.id.clone(),
+            needs,
+        }),
+        Principal::Module(loaded) => {
+            let module = loaded.module.id.clone();
+            if loaded.module.permissions.contains(&needs) {
+                Err(Denied::Ceiling { module, needs })
+            } else {
+                Err(Denied::NotAsked { module, needs })
+            }
+        }
     }
-    Err(Denied::Permission {
-        app: app.id.clone(),
-        needs: permission,
-    })
 }
 
-/// The commands the built-in launcher page gets: it signs the user in, lists the desk's apps and
-/// launches them. Until M6 the launcher is part of the runtime, not an app.
-#[must_use]
-pub fn launcher_commands() -> BTreeSet<Command> {
-    BTreeSet::from([
-        Command::ListApps,
-        Command::LaunchApp,
-        Command::GetSession,
-        Command::SignIn,
-        Command::CancelSignIn,
-        Command::SignOut,
-    ])
+/// Whether the runtime's own sign-in page may call `command`: those for the runtime's own pages,
+/// reading the session and signing out.
+///
+/// # Errors
+///
+/// [`Denied::NotForSignIn`] when it may not.
+pub fn check_sign_in(command: Command) -> Result<(), Denied> {
+    match (command.grant(), command) {
+        (Grant::BuiltIn, _) | (_, Command::GetSession | Command::SignOut) => Ok(()),
+        _ => Err(Denied::NotForSignIn(command)),
+    }
 }
 
-/// The commands the built-in intent resolver page gets: it answers the choice it shows, and
-/// nothing else. Until M6 the resolver is part of the runtime, not an app.
+/// The commands [`check_sign_in`] allows.
 #[must_use]
-pub fn resolver_commands() -> BTreeSet<Command> {
-    BTreeSet::from([Command::AnswerChoice])
+pub fn sign_in_commands() -> BTreeSet<Command> {
+    let commands = Command::ALL.into_iter();
+    commands
+        .filter(|&command| check_sign_in(command).is_ok())
+        .collect()
 }
 
 /// Where an app's commands may be called from.
@@ -179,17 +205,26 @@ pub struct Access {
     pub commands: BTreeSet<Command>,
 }
 
-/// The access an app gets: the commands [`check_command`] allows it, from its own origin only.
+/// The access an app or a module gets, from its own origin only: the commands
+/// [`check_command`] allows it. A module also gets those a permission could grant it, so that
+/// calling one without the permission reaches the runtime, whose refusal names the file to
+/// change. A module's page is the runtime's, so local, even for a module from a URL.
 #[must_use]
-pub fn decide(app: &App) -> Access {
-    let origin = match &app.source {
-        AppSource::Bundle { .. } => Origin::Local,
-        AppSource::Remote(url) => Origin::Remote(url.origin()),
+pub fn decide(who: Principal<'_>) -> Access {
+    let (key, origin) = match who {
+        Principal::App(app) => match &app.source {
+            AppSource::Bundle { .. } => (&app.key, Origin::Local),
+            AppSource::Remote(url) => (&app.key, Origin::Remote(url.origin())),
+        },
+        Principal::Module(loaded) => (loaded.module.id.key(), Origin::Local),
     };
     let commands = Command::ALL.into_iter();
-    let commands = commands.filter(|command| check_command(app, *command).is_ok());
+    let commands = commands.filter(|command| match (who, command.grant()) {
+        (Principal::Module(_), Grant::Listed(_)) => true,
+        _ => check_command(who, *command).is_ok(),
+    });
     Access {
-        key: app.key.clone(),
+        key: key.clone(),
         origin,
         commands: commands.collect(),
     }
@@ -212,7 +247,7 @@ mod tests {
 
     #[test]
     fn an_app_without_permissions_gets_fdc3_and_its_own_windows() {
-        let access = decide(&app("chart/index.html", ""));
+        let access = decide((&app("chart/index.html", "")).into());
         assert_eq!(access.key.as_str(), "chart-app");
         assert_eq!(access.origin, Origin::Local);
         for (command, allowed) in [
@@ -222,6 +257,11 @@ mod tests {
             (Command::LaunchApp, false),
             (Command::SignOut, false),
             (Command::SignIn, false),
+            (Command::ShowWindow, false),
+            (Command::ListMonitors, false),
+            (Command::ReserveEdge, false),
+            (Command::GetSession, false),
+            (Command::CurrentModule, true),
         ] {
             assert_eq!(access.commands.contains(&command), allowed, "{command:?}");
         }
@@ -230,13 +270,13 @@ mod tests {
     #[test]
     fn a_remote_app_is_bound_to_its_own_origin() {
         let url = "https://charts.acme.example:8443/app/?x=1";
-        let access = decide(&app(url, r#""apps.launch""#));
+        let access = decide((&app(url, r#""apps.launch""#)).into());
         let origin = Url::parse("https://charts.acme.example:8443")
             .unwrap()
             .origin();
         assert_eq!(access.origin, Origin::Remote(origin));
         assert!(access.commands.contains(&Command::LaunchApp));
-        let default_port = decide(&app("https://charts.acme.example/", ""));
+        let default_port = decide((&app("https://charts.acme.example/", "")).into());
         let origin = Url::parse("https://charts.acme.example").unwrap().origin();
         assert_eq!(default_port.origin, Origin::Remote(origin));
     }
@@ -244,14 +284,22 @@ mod tests {
     #[test]
     fn a_denied_command_names_the_permission_it_needs() {
         let chart = app("chart/index.html", "");
-        let denied = check_command(&chart, Command::LaunchApp).unwrap_err();
+        let denied = check_command((&chart).into(), Command::LaunchApp).unwrap_err();
         assert_eq!(
             denied.to_string(),
             "app `Chart.App` needs the `apps.launch` permission in the desk's manifest"
         );
         assert_eq!(denied.code(), ErrorCode::PermissionDenied);
-        let reserved = check_command(&chart, Command::AnswerChoice).unwrap_err();
-        assert_eq!(reserved.to_string(), "`answer_choice` is not for apps");
+        let for_modules = check_command((&chart).into(), Command::AnswerChoice).unwrap_err();
+        assert_eq!(
+            for_modules.to_string(),
+            "`answer_choice` is for modules, not apps"
+        );
+        let reserved = check_command((&chart).into(), Command::SignIn).unwrap_err();
+        assert_eq!(
+            reserved.to_string(),
+            "`sign_in` is for the runtime's own pages"
+        );
     }
 
     #[test]
@@ -261,14 +309,31 @@ mod tests {
             AppId::parse("news").unwrap(),
         );
         let chart = app("chart/index.html", r#""apps.launch""#);
-        assert_eq!(check_window(&chart, &own), Ok(()));
+        let chart = Principal::App(&chart);
+        assert_eq!(check_window(chart, &own), Ok(()));
         let needs = Permission::WindowsManage;
         let denied = Denied::Permission {
             app: own.clone(),
             needs,
         };
-        assert_eq!(check_window(&chart, &other), Err(denied));
+        assert_eq!(check_window(chart, &other), Err(denied));
         let dock = app("chart/index.html", r#""windows.manage""#);
-        assert_eq!(check_window(&dock, &other), Ok(()));
+        assert_eq!(check_window((&dock).into(), &other), Ok(()));
+    }
+
+    #[test]
+    fn the_sign_in_page_gets_the_session_calls_only() {
+        let session = [
+            Command::GetSession,
+            Command::SignIn,
+            Command::CancelSignIn,
+            Command::SignOut,
+        ];
+        assert_eq!(sign_in_commands(), BTreeSet::from(session));
+        let refused = check_sign_in(Command::ListApps).unwrap_err();
+        assert_eq!(
+            refused.to_string(),
+            "the sign-in page cannot call `list_apps`"
+        );
     }
 }

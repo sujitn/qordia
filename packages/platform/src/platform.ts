@@ -2,7 +2,9 @@ import type { Connection } from '@qordia/protocol';
 
 import { type ThisApp, createApp } from './app';
 import { type Auth, createAuth } from './auth';
+import { type UserChannels, createChannels } from './channels';
 import type { Events } from './events';
+import { type Notifications, createNotifications } from './notifications';
 import { type State, createState } from './state';
 import { type Windows, createWindows } from './windows';
 import { type Workspaces, createWorkspaces } from './workspaces';
@@ -15,6 +17,8 @@ export interface Platform {
   auth: Auth;
   state: State;
   workspaces: Workspaces;
+  notifications: Notifications;
+  channels: UserChannels;
 }
 
 /** The platform over `connection`, for tests. Apps use their page's, which this package exports. */
@@ -33,5 +37,7 @@ export function createPlatform(connection: Connection): Platform {
     auth: createAuth(connection),
     state: createState(connection),
     workspaces: createWorkspaces(connection),
+    notifications: createNotifications(connection),
+    channels: createChannels(connection),
   };
 }

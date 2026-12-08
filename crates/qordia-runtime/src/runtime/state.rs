@@ -10,7 +10,8 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::Runtime;
-use super::calls::{Answer, read};
+use super::answers::Answer;
+use super::calls::read;
 use crate::error::RuntimeError;
 use crate::events::Event;
 
@@ -77,7 +78,7 @@ impl Runtime {
     ) -> Result<StateKey, RuntimeError> {
         let Named { scope, key } = read(args)?;
         let scope = scope.unwrap_or(StateScope::App);
-        check_state(app, scope)?;
+        check_state(app.into(), scope)?;
         let user = lock(&self.owned).get(me).map(|owned| owned.user.clone());
         let user = user.ok_or_else(|| WindowError::UnknownInstance(me.clone()))?;
         let desk = self.manifest.platform().id.clone();
@@ -89,7 +90,7 @@ impl Runtime {
         let (scope, name, own) = at.name();
         let may = |app: &App| match own {
             Some(own) => app.key.as_str() == own,
-            None => check_state(app, scope).is_ok(),
+            None => check_state(app.into(), scope).is_ok(),
         };
         let audience = match at.owner() {
             Owner::User(user) => self.windows_of(user, may),
@@ -107,6 +108,6 @@ impl Runtime {
             key: name.to_owned(),
             value,
         };
-        self.ports.events.publish(&Event::State(event), &audience);
+        self.announce(&Event::State(event), &audience);
     }
 }

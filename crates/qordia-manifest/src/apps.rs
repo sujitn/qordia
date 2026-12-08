@@ -4,14 +4,15 @@
 use std::collections::BTreeSet;
 
 use qordia_core::{AppId, AppKey, Limit, Scope};
-use qordia_types::manifest_v1 as record;
-use qordia_windows::Size;
+use qordia_types::manifest_v1::{self as record, Permission};
+use qordia_windows::{Kind, Size};
 
 use crate::check::{SPLIT, not_blank, within};
 use crate::error::{Issue, Issues};
+use crate::intents::check_intents;
 use crate::location::{self, Base};
 use crate::model::App;
-use crate::{auth, intents, listing};
+use crate::{auth, listing};
 
 const ID_FIX: &str =
     "use visible ASCII characters only, with no spaces, such as `com.acme.blotter`";
@@ -73,9 +74,21 @@ fn app(
     );
     let source = issues.keep(base.resolve(&record.details.url, &at("details.url")));
     let window = record.window.clone().unwrap_or_default();
-    let size = issues.keep(size(&window, &at("window")));
+    let size = window_size(Kind::App, window.width, window.height, &at("window"));
+    let size = issues.keep(size);
     let listing = listing::check(record, &at, base, issues);
-    let intents = intents::check(record, &at("interop.intents.listensFor"), issues);
+    let handled = record.interop.as_ref().and_then(|i| i.intents.as_ref());
+    let path = at("interop.intents.listensFor");
+    let intents = handled.map_or_else(Default::default, |intents| {
+        check_intents(&intents.listens_for, Limit::IntentsPerApp, &path, issues)
+    });
+    for (j, permission) in record.permissions.iter().enumerate() {
+        if for_modules_only(*permission) {
+            let problem = format!("`{permission}` is for modules only");
+            let fix = "remove it from the app";
+            issues.push(Issue::new(at(&format!("permissions[{j}]")), problem, fix));
+        }
+    }
     let listed = record.auth.as_ref().map_or(&[][..], |auth| &auth.scopes);
     let scopes = auth::within_desk(listed, &at("auth.scopes"), scopes, issues);
     Some(App {
@@ -93,10 +106,21 @@ fn app(
     })
 }
 
-fn size(window: &record::WindowOptions, path: &str) -> Result<Size, Issue> {
-    let width = window.width.unwrap_or(i64::from(Size::DEFAULT.width()));
-    let height = window.height.unwrap_or(i64::from(Size::DEFAULT.height()));
-    Size::new(width, height).map_err(|error| {
+/// The initial size of a window of `kind`, from the `width` and `height` of the object at `path`,
+/// each [`Size::DEFAULT`]'s when not given.
+///
+/// # Errors
+///
+/// An [`Issue`] at `path` when the size is out of range.
+pub fn window_size(
+    kind: Kind,
+    width: Option<i64>,
+    height: Option<i64>,
+    path: &str,
+) -> Result<Size, Issue> {
+    let width = width.unwrap_or(i64::from(Size::DEFAULT.width()));
+    let height = height.unwrap_or(i64::from(Size::DEFAULT.height()));
+    Size::of(kind, width, height).map_err(|error| {
         Issue::new(
             path,
             error.to_string(),
@@ -118,6 +142,25 @@ fn clash(apps: &[App], app: &App, i: usize) -> Option<Issue> {
         app.id, other.id
     );
     Some(Issue::new(path, problem, "rename one of the two apps"))
+}
+
+/// Whether only modules may have `permission`. A manifest that grants it to an app is rejected.
+/// Every permission is named, so a new one must be placed.
+#[must_use]
+pub const fn for_modules_only(permission: Permission) -> bool {
+    match permission {
+        Permission::IntentsResolve
+        | Permission::NotificationsManage
+        | Permission::BroadcastsIntercept
+        | Permission::DeskInspect
+        | Permission::ScreenReserve => true,
+        Permission::AppsLaunch
+        | Permission::WindowsManage
+        | Permission::StateShared
+        | Permission::WorkspacesManage
+        | Permission::AuthSignOut
+        | Permission::ChannelsManage => false,
+    }
 }
 
 #[cfg(test)]

@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { call, closed, evaluate, invoke, page, until } from '../runtime/devtools.mjs';
 import { build, drive, forget, testApp, writeDesk } from '../runtime/launch.mjs';
 import { record } from '../runtime/record.mjs';
-import { LAUNCHER, clickSignIn, serveSignIn } from './serve.mjs';
+import { SIGN_IN_PAGE, clickSignIn, serveSignIn } from './serve.mjs';
 import { signIn } from './user.mjs';
 
 const DIR = 'target/sign-in';
@@ -68,7 +68,7 @@ function desk() {
 
 /** @param {number} port */
 async function test(port) {
-  await clickSignIn(await open(port, LAUNCHER));
+  await clickSignIn(await open(port, SIGN_IN_PAGE));
   const trades = await open(port, 'app-trades');
   const news = await open(port, 'app-news');
 
@@ -81,16 +81,16 @@ async function test(port) {
 
   gone.add('alice');
   equal(await refusal(trades, ['prices.read']), 'unauthenticated');
-  await page(port, LAUNCHER, 10_000);
+  await page(port, SIGN_IN_PAGE, 10_000);
   gone.clear();
-  await clickSignIn(await open(port, LAUNCHER));
+  await clickSignIn(await open(port, SIGN_IN_PAGE));
   await until(trades, `${invoke('get_user')}.then(() => true, () => false)`, 10_000);
   await call(trades, 'get_token', { scopes: ['prices.read'] });
 
   const stored = await Promise.all([trades, news].map((target) => evaluate(target, STORED)));
   await call(trades, 'sign_out');
   await closed(port, '//app-', 10_000);
-  await page(port, LAUNCHER, 10_000);
+  await page(port, SIGN_IN_PAGE, 10_000);
   ok(issued.length > 3, 'the provider replaced refresh tokens');
   const seen = [readFileSync(LOG, 'utf8'), ...stored.map(String), ...records.map((got) => got())];
   ok(seen.join('\n').includes(String(token)), 'the records have what pages get');

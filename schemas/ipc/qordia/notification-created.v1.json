@@ -1,0 +1,81 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://qordia.dev/schemas/ipc/qordia/notification-created.v1.json",
+  "title": "NotificationCreated",
+  "description": "An app or module created a notification. Only the module that manages notifications hears of it, once it listens.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type", "notification"],
+  "properties": {
+    "type": {
+      "type": "string",
+      "enum": ["notification.created"]
+    },
+    "notification": {
+      "$ref": "#/definitions/Notification"
+    }
+  },
+  "definitions": {
+    "Notification": {
+      "title": "Notification",
+      "description": "A notification, as the desk passes it to the module that shows it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "app", "title", "actions"],
+      "properties": {
+        "id": {
+          "description": "Its id, which the call that created it answered with.",
+          "type": "string"
+        },
+        "app": {
+          "$ref": "choice-requested.v1.json#/definitions/ChoiceApp"
+        },
+        "title": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        },
+        "context": {
+          "description": "The FDC3 context it is about, which its buttons raise their intents with unless they have their own.",
+          "type": "object"
+        },
+        "actions": {
+          "description": "Its buttons: those it asked for, then those the desk's modules contribute for its context's type.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/NotificationButton"
+          }
+        },
+        "metadata": {
+          "description": "The FDC3 `AppProvidableContextMetadata` it came with, unchanged, for the intents its buttons raise.",
+          "type": "object"
+        }
+      }
+    },
+    "NotificationButton": {
+      "title": "NotificationButton",
+      "description": "A button on a notification, which raises an FDC3 intent.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "intent"],
+      "properties": {
+        "title": {
+          "description": "The button's text.",
+          "type": "string"
+        },
+        "intent": {
+          "type": "string"
+        },
+        "context": {
+          "description": "The FDC3 context to raise it with, if not the notification's.",
+          "type": "object"
+        },
+        "app": {
+          "description": "The FDC3 `AppIdentifier` of the app, or its instance, to raise it at, if not the user's pick.",
+          "type": "object"
+        }
+      }
+    }
+  }
+}

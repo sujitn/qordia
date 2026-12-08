@@ -1,11 +1,28 @@
 {
   "name": "@qordia/dock",
   "version": "0.0.0",
-  "private": true,
-  "description": "First-party dock module: pinned apps, running apps and the channel picker. Stub until M6.",
+  "description": "Qordia's dock: opens the desk's apps, shows their windows and puts them on user channels.",
   "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sujitn/qordia.git",
+    "directory": "modules/dock"
+  },
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "files": [
+    "qordia-module.json",
+    "dist"
+  ],
   "scripts": {
     "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@finos/fdc3-standard": "3.0.0",
+    "@qordia/module": "workspace:*",
+    "@qordia/testing": "workspace:*",
+    "@qordia/ui-kit": "workspace:*"
   }
 }

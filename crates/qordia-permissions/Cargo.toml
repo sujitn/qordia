@@ -12,12 +12,16 @@ publish.workspace = true
 percent-encoding = { workspace = true }
 qordia-core = { workspace = true }
 qordia-manifest = { workspace = true }
+qordia-modules = { workspace = true }
 qordia-types = { workspace = true }
 thiserror = { workspace = true }
 url = { workspace = true }
 
 [dev-dependencies]
 proptest = { workspace = true }
+qordia-modules = { workspace = true, features = ["fakes"] }
+semver = { workspace = true }
+serde_json = { workspace = true }
 
 [lints]
 workspace = true

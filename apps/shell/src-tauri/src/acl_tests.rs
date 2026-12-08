@@ -1,16 +1,22 @@
-//! Acceptance: an app cannot call any IPC command outside its capability. Runs the shell's
-//! real generated context (its real ACL, with the `qordia` plugin's permissions) on Tauri's
-//! mock runtime, and the capabilities `grant` adds from the permission decisions.
+//! Acceptance: an app or a module cannot call any IPC command outside its capability. Runs the
+//! shell's real generated context (its real ACL, with the `qordia` plugin's permissions) on
+//! Tauri's mock runtime, and the capabilities `grant` adds from the permission decisions.
 
 use std::path::Path;
 use std::sync::Arc;
 
-use qordia_adapter_tauri::{LAUNCHER, SystemClock, grant, manage_pages, plugin, window_label};
+use qordia_adapter_tauri::{
+    SIGN_IN, SystemClock, grant, manage_pages, plugin, serve_modules, window_label,
+};
 use qordia_auth::fakes::{FakeBrowser, FakeEntropy, FakeIdp, FakePresence, MemorySecrets};
 use qordia_core::fakes::SequentialIdGen;
 use qordia_core::{AppId, AppKey};
+use qordia_modules::Registry;
+use qordia_modules::fakes::listed;
+use qordia_runtime::fakes::{RecordingHotkeys, RecordingNotifier};
 use qordia_runtime::{ManifestSource, Ports, Runtime, manifest_source};
-use qordia_windows::fakes::FakeWindowHost;
+use qordia_windows::Kind;
+use qordia_windows::fakes::{FakeWindowHost, Request};
 use qordia_workspace::fakes::MemoryStore;
 use serde_json::{Value, json};
 use tauri::ipc::{CallbackFn, InvokeBody};
@@ -24,8 +30,10 @@ const NEWS: &str = "https://news.acme.example";
 
 const DEV: &str = "http://localhost:5173";
 const IPV6: &str = "http://[::1]:3000";
+const DOCK: &str = "https://dock.acme.example";
 
-/// `chart`, `dev` and `ipv6` may list and launch apps; `news` lists no permissions.
+/// `chart`, `dev`, `ipv6` and `acme-dock` may list and launch apps; `news` lists no permissions.
+/// The app `acme-dock` has the key of the module `acme.dock`.
 fn manifest() -> qordia_manifest::Manifest {
     let app = |id: &str, url: &str, permissions: &str| {
         format!(
@@ -38,6 +46,7 @@ fn manifest() -> qordia_manifest::Manifest {
         app("news", NEWS, ""),
         app("dev", DEV, launch),
         app("ipv6", IPV6, launch),
+        app("acme-dock", DOCK, launch),
     ];
     let text = format!(
         r#"{{"platform": {{"id": "acl", "name": "ACL"}}, "apps": [{}]}}"#,
@@ -56,18 +65,43 @@ fn local_page() -> &'static str {
     }
 }
 
+/// The page of the module `acme.dock`, as Tauri serves its scheme on this platform.
+fn module_page() -> &'static str {
+    if cfg!(windows) {
+        "http://module-acme-dock.localhost/"
+    } else {
+        "module-acme-dock://localhost/"
+    }
+}
+
+/// The module `acme.dock`, whose script is at a URL, granted `windows.manage` only.
+fn modules(manifest: &qordia_manifest::Manifest) -> Registry {
+    let dock = json!({"id": "acme.dock", "version": "1.0.0", "engine": "*", "title": "Dock",
+        "main": "index.js", "permissions": ["windows.manage"]});
+    let at = Url::parse("https://modules.acme.example/dock/qordia-module.json").unwrap();
+    let dock = listed(qordia_modules::parse(dock.to_string().as_bytes(), &at).unwrap());
+    let apps: Vec<AppId> = manifest.apps().iter().map(|app| app.id.clone()).collect();
+    let (modules, problems) = Registry::build(vec![dock], &apps, &semver::Version::new(0, 0, 0));
+    assert!(problems.is_empty(), "{problems:?}");
+    modules
+}
+
 fn desk() -> App<MockRuntime> {
-    let app = mock_builder()
-        .plugin(plugin())
-        .build(crate::context())
-        .unwrap();
+    let manifest = manifest();
+    let modules = modules(&manifest);
+    let builder = mock_builder().plugin(plugin());
+    let builder = serve_modules(builder, modules.modules()).unwrap();
+    let app = builder.build(crate::context()).unwrap();
     let pages = manage_pages(&app);
+    let host = Arc::new(FakeWindowHost::new());
     let ports = Ports {
-        host: Arc::new(FakeWindowHost::new()),
+        host: host.clone(),
         state: Arc::new(MemoryStore::new()),
         sync: None,
         ids: Arc::new(SequentialIdGen::new()),
         events: pages.clone(),
+        notifier: Arc::new(RecordingNotifier::default()),
+        hotkeys: Arc::new(RecordingHotkeys::default()),
         transport: pages,
         clock: Arc::new(SystemClock),
         idp: Arc::new(FakeIdp::default()),
@@ -76,17 +110,34 @@ fn desk() -> App<MockRuntime> {
         presence: Arc::new(FakePresence::default()),
         entropy: Arc::new(FakeEntropy::default()),
     };
-    let runtime = Arc::new(Runtime::new(manifest(), ports));
-    grant(&app, &runtime.access()).unwrap();
+    let runtime = Arc::new(Runtime::new(manifest, modules, ports));
+    grant(&app, &runtime.access(), &runtime.module_access()).unwrap();
+    // The desk has no sign-in, so the module's window opens as it starts.
+    runtime.start();
+    let opened = host.take().into_iter().find_map(|request| match request {
+        Request::Open(spec) if spec.kind == Kind::Module => {
+            Some(window_label(spec.kind, &spec.key, &spec.instance))
+        }
+        _ => None,
+    });
+    app.manage(DockLabel(opened.unwrap()));
     app.manage(runtime);
     app
 }
+
+/// The label of the module `acme.dock`'s window.
+struct DockLabel(String);
 
 /// The label of a new window of `app`.
 fn label(desk: &App<MockRuntime>, app: &str) -> String {
     let app = AppId::parse(app).unwrap();
     let instance = desk.state::<Arc<Runtime>>().launch_app(&app).unwrap();
-    window_label(&AppKey::of(&app).unwrap(), &instance)
+    window_label(Kind::App, &AppKey::of(&app).unwrap(), &instance)
+}
+
+/// The label of the window of the module `acme.dock`.
+fn dock_label(desk: &App<MockRuntime>) -> String {
+    desk.state::<DockLabel>().0.clone()
 }
 
 /// Calls `command` with `args` from the window `label`, as a page at `url` would.
@@ -121,6 +172,28 @@ const POST: &str = "plugin:qordia|fdc3_post";
 const CHOOSE: &str = "plugin:qordia|fdc3_choose_intent";
 const CLOSE: &str = "plugin:qordia|close_window";
 const ANSWER: &str = "plugin:qordia|answer_choice";
+const SHOW: &str = "plugin:qordia|show_window";
+const MONITORS: &str = "plugin:qordia|list_monitors";
+const RESERVE: &str = "plugin:qordia|reserve_edge";
+const TOKEN: &str = "plugin:qordia|get_token";
+const WATCH: &str = "plugin:qordia|watch_events";
+const MODULE: &str = "plugin:qordia|current_module";
+const NOTIFY: &str = "plugin:qordia|create_notification";
+const LISTEN: &str = "plugin:qordia|listen_notifications";
+const ON_SYSTEM: &str = "plugin:qordia|show_on_system";
+const COMMANDS: &str = "plugin:qordia|list_commands";
+const DOCK_ITEMS: &str = "plugin:qordia|list_dock_items";
+const RUN: &str = "plugin:qordia|run_command";
+const HANDLE: &str = "plugin:qordia|listen_command";
+const CHOICES: &str = "plugin:qordia|listen_choices";
+const INTERCEPT: &str = "plugin:qordia|listen_interceptor";
+const VERDICT: &str = "plugin:qordia|answer_interceptor";
+const GET_SETTING: &str = "plugin:qordia|get_setting";
+const SET_SETTING: &str = "plugin:qordia|set_setting";
+const JOIN: &str = "plugin:qordia|join_channel";
+const SESSION: &str = "plugin:qordia|get_session";
+const INSPECT: &str = "plugin:qordia|inspect_desk";
+const SHORTCUT: &str = "plugin:global-shortcut|register";
 
 #[test]
 fn an_app_runs_the_commands_its_permissions_grant() {
@@ -136,14 +209,21 @@ fn an_app_runs_the_commands_its_permissions_grant() {
         let (window, page) = (label(&desk, app), format!("{origin}/x"));
         assert!(invoke(&desk, &window, &page, LIST, json!({})).is_ok());
     }
-    // The built-in launcher and intent resolver, on their own local pages.
-    assert!(invoke(&desk, LAUNCHER, local_page(), LIST, json!({})).is_ok());
-    let declined = json!({ "index": null });
-    assert!(invoke(&desk, "resolver-7", local_page(), ANSWER, declined).is_ok());
 }
 
 #[test]
-fn every_app_may_talk_to_the_desktop_agent_and_close_its_window() {
+fn the_sign_in_page_signs_in_and_nothing_else() {
+    let desk = desk();
+    let session = invoke(&desk, SIGN_IN, local_page(), SESSION, json!({}));
+    // The desk has no sign-in, so no session.
+    assert_eq!(session.unwrap(), Value::Null);
+    let why = "the sign-in page, for another call";
+    let cases = [LIST, LAUNCH, NOTIFY].map(|command| (why, SIGN_IN, local_page(), command));
+    assert_denied(&desk, &cases);
+}
+
+#[test]
+fn every_app_may_talk_to_the_desktop_agent_notify_the_user_and_close_its_window() {
     let desk = desk();
     let news = label(&desk, "news");
     let posted = invoke(&desk, &news, NEWS, POST, json!({ "message": "{}" }));
@@ -153,6 +233,8 @@ fn every_app_may_talk_to_the_desktop_agent_and_close_its_window() {
     // With no options, the user has nothing to choose.
     let chosen = invoke(&desk, &news, NEWS, CHOOSE, json!({ "appIntents": [] }));
     assert_eq!(chosen, Ok(Value::Null));
+    let filled = json!({ "notification": { "title": "Filled" } });
+    assert_eq!(invoke(&desk, &news, NEWS, NOTIFY, filled), Ok(json!("1")));
     assert_eq!(
         invoke(&desk, &news, NEWS, CLOSE, json!({})),
         Ok(Value::Null)
@@ -173,8 +255,10 @@ fn every_other_call_is_denied() {
     let cases = [
         ("an app without the permission", news.as_str(), NEWS, LIST),
         ("an app without the permission", &news, NEWS, LAUNCH),
+        ("an app without the permission", &news, NEWS, JOIN),
         ("Tauri's own commands", &chart, CHART, "plugin:window|close"),
         ("Tauri's own commands", &chart, CHART, "plugin:event|emit"),
+        ("the desk's hotkeys", &chart, CHART, SHORTCUT),
         (
             "the right origin in another app's window",
             &news,
@@ -188,10 +272,10 @@ fn every_other_call_is_denied() {
             LIST,
         ),
         (
-            "the launcher's label on a remote page",
-            LAUNCHER,
+            "the sign-in page's label on a remote page",
+            SIGN_IN,
             CHART,
-            LIST,
+            SESSION,
         ),
         (
             "another port on the same host",
@@ -216,24 +300,35 @@ fn every_other_call_is_denied() {
 }
 
 #[test]
-fn only_the_resolver_answers_its_choice_and_it_does_nothing_else() {
+fn an_app_is_denied_the_module_commands() {
     let desk = desk();
     let news = label(&desk, "news");
-    let cases = [
-        ("an app answering", news.as_str(), NEWS, ANSWER),
-        (
-            "the resolver posting FDC3",
-            "resolver-1",
-            local_page(),
-            POST,
-        ),
-        (
-            "the resolver's label on a remote page",
-            "resolver-1",
-            CHART,
-            ANSWER,
-        ),
+    let commands = [
+        MONITORS,
+        LISTEN,
+        ON_SYSTEM,
+        COMMANDS,
+        SHOW,
+        RUN,
+        HANDLE,
+        CHOICES,
+        INTERCEPT,
+        VERDICT,
+        DOCK_ITEMS,
+        GET_SETTING,
+        SET_SETTING,
+        INSPECT,
+        SESSION,
+        RESERVE,
     ];
+    let cases = commands.map(|command| {
+        (
+            "an app, for a module's command",
+            news.as_str(),
+            NEWS,
+            command,
+        )
+    });
     assert_denied(&desk, &cases);
 }
 
@@ -242,8 +337,7 @@ fn only_the_resolver_answers_its_choice_and_it_does_nothing_else() {
 fn tauri_names_bad_arguments_as_the_sdk_expects() {
     let desk = desk();
     let chart = label(&desk, "chart");
-    let watch = "plugin:qordia|watch_events";
-    let error = invoke(&desk, &chart, CHART, watch, json!({})).unwrap_err();
+    let error = invoke(&desk, &chart, CHART, WATCH, json!({})).unwrap_err();
     assert!(
         error.trim_matches('"').starts_with("invalid args"),
         "{error}"
@@ -277,3 +371,5 @@ fn the_link_scheme_matches_the_deep_link_config() {
         })
     ));
 }
+
+mod modules;

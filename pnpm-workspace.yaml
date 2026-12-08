@@ -3,6 +3,7 @@ packages:
   - packages/*
   - modules/*
   - examples/*
+  - examples/modules/*
 
 # pnpm 11 blocks dependency install scripts unless they are listed here.
 allowBuilds:

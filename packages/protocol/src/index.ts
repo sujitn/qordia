@@ -14,3 +14,4 @@ export {
   installConnection,
 } from './connection';
 export { QordiaError } from './error';
+export { wholePosition, wholeSize } from './pixels';

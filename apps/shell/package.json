@@ -6,12 +6,13 @@
   "license": "MIT OR Apache-2.0",
   "type": "module",
   "scripts": {
-    "dev": "tauri dev -- -- --manifest ../../../examples/qordia.json",
+    "dev": "tauri dev -- -- --dev --manifest ../../../examples/qordia.json",
     "tauri": "tauri",
     "typecheck": "tsc -p tsconfig.json",
-    "dev:news": "tauri dev -- -- --manifest ../../../examples/news-desk.json",
-    "dev:sign-in": "tauri dev -- -- --manifest ../../../examples/sign-in-desk.json",
-    "dev:tenant": "tauri dev -- -- --manifest ../../../examples/tenant.local.json"
+    "dev:news": "tauri dev -- -- --dev --manifest ../../../examples/news-desk.json",
+    "dev:audit": "tauri dev -- -- --dev --manifest ../../../examples/audit-desk.json",
+    "dev:sign-in": "tauri dev -- -- --dev --manifest ../../../examples/sign-in-desk.json",
+    "dev:tenant": "tauri dev -- -- --dev --manifest ../../../examples/tenant.local.json"
   },
   "devDependencies": {
     "@tauri-apps/cli": "~2.13.0"

@@ -7,8 +7,8 @@ use qordia_core::{InstanceId, Limit};
 use qordia_types::fdc3::{
     AddIntentListenerErrorResponsePayload, AddIntentListenerRequestPayload,
     AddIntentListenerResponsePayload, AddIntentListenerSuccessResponsePayload, AgentResponse,
-    AppIntent, AppRequest, Context, FindIntentErrorResponsePayload, FindIntentRequestPayload,
-    FindIntentResponsePayload, FindIntentSuccessResponsePayload,
+    AppIntent, AppMetadata, AppRequest, Context, FindIntentErrorResponsePayload,
+    FindIntentRequestPayload, FindIntentResponsePayload, FindIntentSuccessResponsePayload,
     FindIntentsByContextErrorResponsePayload, FindIntentsByContextRequestPayload,
     FindIntentsByContextResponsePayload, FindIntentsByContextSuccessResponsePayload,
     IntentMetadata, ListenerUuid, ResolveError,
@@ -154,8 +154,8 @@ impl Agent {
         found.collect()
     }
 
-    /// The intents the manifest's apps declare for `context_type` with `result_type` (any
-    /// result when `None`), once each, in manifest order.
+    /// The intents the desk's apps and modules declare for `context_type` with `result_type`
+    /// (any result when `None`), once each, in the directory's order.
     pub(crate) fn declared_for(&self, context_type: &str, result_type: Option<&str>) -> Vec<&str> {
         let mut seen = BTreeSet::new();
         let apps = self.directory.apps().iter();
@@ -171,18 +171,20 @@ impl Agent {
     }
 
     /// The apps that handle `wanted`: those of the manifest that declare it, in its order,
-    /// then the connected instances that take it now. `None` when there are none.
+    /// then the connected instances that take it now, modules among them. The intent is named
+    /// by the first of them that names it. `None` when there are none.
     pub(crate) fn app_intent(&self, wanted: Wanted<'_>) -> Option<AppIntent> {
-        let mut apps = Vec::new();
-        let mut display_name = None;
-        for listing in self.directory.apps() {
-            if let Some(handler) = listing.handler(wanted) {
-                display_name = display_name.or_else(|| handler.display_name.clone());
-                apps.push(listing.metadata.clone());
-            }
-        }
+        let listings = self.directory.apps().iter();
+        let declared =
+            listings.filter(|listing| listing.launchable && listing.handler(wanted).is_some());
+        let mut apps: Vec<AppMetadata> = declared.map(|listing| listing.metadata.clone()).collect();
         let running = self.connections.values().filter(|c| self.takes(c, wanted));
         apps.extend(running.map(|c| c.metadata.clone()));
+        let display_name = self.directory.apps().iter().find_map(|listing| {
+            let name = listing.handler(wanted)?.display_name.as_ref()?;
+            let offered = apps.iter().any(|app| app.app_id == listing.id.as_str());
+            offered.then(|| name.clone())
+        });
         let intent = IntentMetadata {
             name: wanted.intent.to_owned(),
             display_name,

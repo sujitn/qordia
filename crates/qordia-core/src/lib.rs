@@ -21,7 +21,7 @@ mod redact;
 #[cfg(any(test, feature = "fakes"))]
 pub mod fakes;
 
-pub use app::{App, AppId, AppKey, Instance, InstanceId, Scope, ScopeKind};
+pub use app::{App, AppId, AppKey, Instance, InstanceId, Scope, ScopeKind, without_directory};
 pub use backoff::backoff;
 pub use causes::{causes, describe};
 pub use clock::{Clock, Timestamp};

@@ -6,6 +6,7 @@ use std::sync::Mutex;
 
 use qordia_core::{InstanceId, lock};
 
+use crate::edge::Strip;
 use crate::geometry::{Corner, Position, Size};
 use crate::host::{HostError, HostEvent, Spot, WindowHost, WindowSpec, WindowState};
 use crate::monitor::{Area, Monitor};
@@ -23,10 +24,18 @@ pub enum Request {
     Resize(InstanceId, Size),
     /// `WindowHost::focus`.
     Focus(InstanceId),
+    /// `WindowHost::show`.
+    Show(InstanceId, bool),
+    /// `WindowHost::reload`.
+    Reload(InstanceId),
+    /// `WindowHost::reserve`.
+    Reserve(InstanceId, Option<Strip>),
     /// `WindowHost::show_apps`.
     ShowApps(bool),
-    /// `WindowHost::show_launcher`.
-    ShowLauncher(bool),
+    /// `WindowHost::show_sign_in`.
+    ShowSignIn(bool),
+    /// `WindowHost::raise_sign_in`.
+    RaiseSignIn,
     /// `WindowHost::quit`.
     Quit,
 }
@@ -42,6 +51,7 @@ impl Request {
                 let state = WindowState {
                     corner: corner(spot),
                     size: spec.size,
+                    maximised: false,
                     focused: true,
                 };
                 let instance = spec.instance;
@@ -52,12 +62,22 @@ impl Request {
                 instance,
                 corner: corner(spot),
             },
-            Self::Resize(instance, size) => HostEvent::Resized { instance, size },
+            Self::Resize(instance, size) => HostEvent::Resized {
+                instance,
+                size,
+                maximised: false,
+            },
             Self::Focus(instance) => HostEvent::Focused {
                 instance,
                 focused: true,
             },
-            Self::ShowApps(_) | Self::ShowLauncher(_) | Self::Quit => return None,
+            Self::Show(..)
+            | Self::Reload(_)
+            | Self::Reserve(..)
+            | Self::ShowApps(_)
+            | Self::ShowSignIn(_)
+            | Self::RaiseSignIn
+            | Self::Quit => return None,
         })
     }
 }
@@ -168,12 +188,33 @@ impl WindowHost for FakeWindowHost {
         self.record(Request::Focus(instance.clone()))
     }
 
+    fn show(&self, instance: &InstanceId, shown: bool) -> Result<(), HostError> {
+        self.record(Request::Show(instance.clone(), shown))
+    }
+
+    fn reload(&self, instance: &InstanceId) -> Result<(), HostError> {
+        self.record(Request::Reload(instance.clone()))
+    }
+
+    fn reserve(&self, instance: &InstanceId, strip: Option<Strip>) -> Result<(), HostError> {
+        self.record(Request::Reserve(instance.clone(), strip))
+    }
+
+    /// Keeps none, as a host off Windows.
+    fn keeps_edges(&self) -> bool {
+        false
+    }
+
     fn show_apps(&self, shown: bool) {
         lock(&self.requests).push(Request::ShowApps(shown));
     }
 
-    fn show_launcher(&self, shown: bool) {
-        lock(&self.requests).push(Request::ShowLauncher(shown));
+    fn show_sign_in(&self, shown: bool) {
+        lock(&self.requests).push(Request::ShowSignIn(shown));
+    }
+
+    fn raise_sign_in(&self) {
+        lock(&self.requests).push(Request::RaiseSignIn);
     }
 
     fn quit(&self) {
@@ -184,7 +225,7 @@ impl WindowHost for FakeWindowHost {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Content;
+    use crate::{Content, Kind, Style};
     use qordia_core::fakes::SequentialIdGen;
     use qordia_core::{AppId, AppKey};
 
@@ -194,6 +235,7 @@ mod tests {
         let instance = InstanceId::generate(&SequentialIdGen::new());
         let app = AppId::parse("blotter").unwrap();
         let spec = WindowSpec {
+            kind: Kind::App,
             key: AppKey::of(&app).unwrap(),
             app,
             instance: instance.clone(),
@@ -204,6 +246,8 @@ mod tests {
             spot: None,
             size: Size::DEFAULT,
             resizable: true,
+            focusable: true,
+            style: Style::NORMAL,
         };
         host.open(spec.clone()).unwrap();
         host.close(&instance).unwrap();

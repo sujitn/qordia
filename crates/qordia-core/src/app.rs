@@ -22,6 +22,13 @@ impl IdKind for Instance {
 /// One running instance of an app (FDC3 `AppIdentifier.instanceId`).
 pub type InstanceId = Id<Instance>;
 
+/// An app id without its directory: `chart@apps.acme.example` is `chart`. FDC3 finds an app by
+/// either.
+#[must_use]
+pub fn without_directory(app_id: &str) -> &str {
+    app_id.split_once('@').map_or(app_id, |(name, _)| name)
+}
+
 /// Marker for [`Scope`].
 pub enum ScopeKind {}
 impl IdKind for ScopeKind {

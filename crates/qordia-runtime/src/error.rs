@@ -5,6 +5,8 @@ use core::fmt::Display;
 use qordia_auth::AuthError;
 use qordia_core::{AppId, Classify, CoreError, ErrorCode, Limit};
 use qordia_fdc3::Rejection;
+use qordia_manifest::Permission;
+use qordia_modules::ModuleId;
 use qordia_permissions::{Command, Denied};
 use qordia_types::PlatformError;
 use qordia_windows::{HostError, WindowError};
@@ -44,6 +46,58 @@ pub enum RuntimeError {
     /// Only an app's page may call this.
     #[error("only an app's page can call `{}`", .0.name())]
     NotAnApp(Command),
+    /// A module granted a permission that only one module of the desk uses, the first granted
+    /// it, which is another.
+    #[error("only module `{holder}`, the first granted `{permission}`, uses it on this desk")]
+    NotTheHolder {
+        /// The module that uses it.
+        holder: ModuleId,
+        /// The permission.
+        permission: Permission,
+    },
+    /// Only a desk started with `--dev` may be inspected.
+    #[error("`desk.inspect` works only on a desk started with `--dev`")]
+    NotDev,
+    /// No module of the desk contributes a command with this id.
+    #[error("no module of the desk contributes the command `{0}`")]
+    NoCommand(String),
+    /// A module may handle only the commands it contributes.
+    #[error("`{command}` is module `{owner}`'s command, and only it handles it")]
+    NotOwnCommand {
+        /// The command.
+        command: String,
+        /// The module that contributes it.
+        owner: ModuleId,
+    },
+    /// The module declares no setting with this name.
+    #[error("module `{module}` declares no setting `{setting}`")]
+    NoSetting {
+        /// The module.
+        module: ModuleId,
+        /// The setting.
+        setting: String,
+    },
+    /// The module runs no interceptor with this id on the desk.
+    #[error(
+        "module `{module}` runs no interceptor `{interceptor}` on this desk: list it under \
+         `contributes.interceptors` in its qordia-module.json; past the desk's first {most}, an \
+         interceptor is left out",
+        most = Limit::InterceptorsPerChain.max()
+    )]
+    NoInterceptor {
+        /// The module.
+        module: ModuleId,
+        /// The interceptor's id.
+        interceptor: String,
+    },
+    /// The command's module does not handle it now: its page has not loaded, or it never asked.
+    #[error("module `{module}` does not handle `{command}` now")]
+    NotHandled {
+        /// The module.
+        module: ModuleId,
+        /// The command.
+        command: String,
+    },
     /// The arguments of a call do not fit its command.
     #[error("{0}")]
     BadCall(String),
@@ -67,16 +121,26 @@ pub enum RuntimeError {
 impl Classify for RuntimeError {
     fn code(&self) -> ErrorCode {
         match self {
-            Self::UnknownApp(_) | Self::NoSignIn | Self::NoWorkspace(_) => ErrorCode::NotFound,
+            Self::UnknownApp(_)
+            | Self::NoSignIn
+            | Self::NoWorkspace(_)
+            | Self::NoCommand(_)
+            | Self::NoSetting { .. }
+            | Self::NoInterceptor { .. } => ErrorCode::NotFound,
             Self::Unsettled => ErrorCode::Conflict,
             Self::Auth(error) => error.code(),
             Self::Core(error) => error.code(),
             Self::Store(error) => error.code(),
             Self::Window(error) => error.code(),
-            Self::Host(_) | Self::Starting | Self::NeverOpened => ErrorCode::Unavailable,
+            Self::Host(_) | Self::Starting | Self::NeverOpened | Self::NotHandled { .. } => {
+                ErrorCode::Unavailable
+            }
             Self::Agent(rejection) => rejection.code(),
             Self::Denied(denied) => denied.code(),
-            Self::NotAnApp(_) => ErrorCode::PermissionDenied,
+            Self::NotAnApp(_)
+            | Self::NotTheHolder { .. }
+            | Self::NotOwnCommand { .. }
+            | Self::NotDev => ErrorCode::PermissionDenied,
             Self::BadCall(_) => ErrorCode::InvalidInput,
             Self::OpenTimeout => ErrorCode::Timeout,
         }
@@ -87,10 +151,9 @@ impl Classify for RuntimeError {
 /// [`Limit::ErrorMessageChars`] characters. Every error that crosses a boundary goes
 /// through here.
 pub fn to_platform_error(error: &(impl Classify + Display)) -> PlatformError {
-    let max = Limit::ErrorMessageChars.max();
     PlatformError {
         code: error.code(),
-        message: error.to_string().chars().take(max).collect(),
+        message: Limit::ErrorMessageChars.cut(&error.to_string()),
         details: serde_json::Map::new(),
     }
 }

@@ -5,6 +5,7 @@
 //! for windows.
 #![forbid(unsafe_code)]
 
+mod edge;
 mod geometry;
 mod host;
 mod monitor;
@@ -15,9 +16,12 @@ pub mod fakes;
 
 use qordia_core::{Classify, CoreError, ErrorCode, InstanceId};
 
+pub use edge::{Strip, along};
 pub use geometry::{Corner, Position, Size};
-pub use host::{Content, HostError, HostEvent, Spot, WindowHost, WindowSpec, WindowState};
-pub use monitor::{Area, Monitor, bring_back, locate, restore};
+pub use host::{
+    Content, HostError, HostEvent, Kind, Spot, Style, WindowHost, WindowSpec, WindowState,
+};
+pub use monitor::{Area, Monitor, bring_back, fitted, locate, restore};
 pub use registry::{Change, Window, WindowRegistry};
 
 /// Errors from the window registry and window geometry.
@@ -38,17 +42,22 @@ pub enum WindowError {
     /// The host reported that an open window opened again or failed to open.
     #[error("instance {0} is already open")]
     IllegalTransition(InstanceId),
-    /// A window size outside [`Size::MIN`] and [`Size::MAX`].
+    /// A window size outside [`Size::min`] of its window's kind and [`Size::MAX`].
     #[error(
         "window size {width}x{height} is outside {}x{} to {}x{}",
-        Size::MIN.width(), Size::MIN.height(), Size::MAX.width(), Size::MAX.height()
+        .min.width(), .min.height(), Size::MAX.width(), Size::MAX.height()
     )]
     SizeOutOfRange {
         /// The requested width.
         width: i64,
         /// The requested height.
         height: i64,
+        /// The smallest size for the window's kind.
+        min: Size,
     },
+    /// A strip along an edge of the screen deeper than [`Strip::MAX_THICKNESS`].
+    #[error("a strip {0} pixels deep is deeper than {max}", max = Strip::MAX_THICKNESS)]
+    ThicknessOutOfRange(u64),
     /// A window position no desktop has.
     #[error("window position {x},{y} is too far from the desktop")]
     PositionOutOfRange {
@@ -66,9 +75,9 @@ impl Classify for WindowError {
             Self::DuplicateInstance(_) | Self::IllegalTransition(_) => ErrorCode::Internal,
             Self::UnknownInstance(_) => ErrorCode::NotFound,
             Self::StillOpening(_) => ErrorCode::Conflict,
-            Self::SizeOutOfRange { .. } | Self::PositionOutOfRange { .. } => {
-                ErrorCode::InvalidInput
-            }
+            Self::SizeOutOfRange { .. }
+            | Self::PositionOutOfRange { .. }
+            | Self::ThicknessOutOfRange(_) => ErrorCode::InvalidInput,
         }
     }
 }

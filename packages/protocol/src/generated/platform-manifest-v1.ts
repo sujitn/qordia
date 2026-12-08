@@ -8,13 +8,37 @@
  */
 export type AppType = 'web';
 /**
- * A platform feature an app may use.
+ * A platform feature an app or module may use.
  *
  * This interface was referenced by `PlatformManifest`'s JSON-Schema
  * via the `definition` "Permission".
  */
 export type Permission =
-  'apps.launch' | 'windows.manage' | 'state.shared' | 'workspaces.manage' | 'auth.signOut';
+  | 'apps.launch'
+  | 'windows.manage'
+  | 'state.shared'
+  | 'workspaces.manage'
+  | 'auth.signOut'
+  | 'channels.manage'
+  | 'intents.resolve'
+  | 'notifications.manage'
+  | 'broadcasts.intercept'
+  | 'desk.inspect'
+  | 'screen.reserve';
+/**
+ * The most a module may have: it gets the permissions its own `qordia-module.json` asks for that are also listed here, so `[]` gives it none. Required for a module from a URL other than localhost, whose manifest could change after it was listed.
+ *
+ * This interface was referenced by `PlatformManifest`'s JSON-Schema
+ * via the `definition` "PermissionCeiling".
+ */
+export type PermissionCeiling = Permission[];
+/**
+ * Modules that extend the desk, such as its dock or its launcher. Without this list the desk gets Qordia's intent resolver, notification center, dock and launcher; with it, exactly the modules listed, so `[]` gives none.
+ *
+ * This interface was referenced by `PlatformManifest`'s JSON-Schema
+ * via the `definition` "Modules".
+ */
+export type Modules = Module[];
 /**
  * Where the desk keeps its own copy of the user's layouts and state. `cache`, the default, keeps it in a file on the user's computer. `memory` writes none of it to disk and forgets it when the desk quits, so it comes back only from the state service.
  *
@@ -40,10 +64,7 @@ export interface PlatformManifest {
    * Named sets of apps to open together.
    */
   workspaces?: Workspace[];
-  /**
-   * Modules that extend the platform, such as the dock or the launcher.
-   */
-  modules?: Module[];
+  modules?: Modules;
   auth?: Auth;
   state?: State;
 }
@@ -59,7 +80,7 @@ export interface Platform {
    */
   id: string;
   /**
-   * Display name, shown in the tray, the launcher and the start-up prompt.
+   * Display name, shown in the tray, the sign-in page and the start-up prompt.
    */
   name: string;
   /**
@@ -67,7 +88,7 @@ export interface Platform {
    */
   icon?: string;
   /**
-   * The `id` of the workspace to open at start-up. Without it, only the launcher opens.
+   * The `id` of the workspace to open at start-up. Without it, no app opens.
    */
   startWorkspace?: string;
 }
@@ -387,16 +408,29 @@ export interface WorkspaceApp {
   appId: string;
 }
 /**
- * A platform module.
+ * A module that extends the desk, such as its dock or its launcher.
  *
  * This interface was referenced by `PlatformManifest`'s JSON-Schema
  * via the `definition` "Module".
  */
 export interface Module {
   /**
-   * Where the module comes from: an npm package name, a path relative to this manifest, or an https URL.
+   * Where the module comes from: an npm package name such as `@qordia/dock`, the path of its folder relative to this manifest, or the https URL of its folder. Each holds a `qordia-module.json`.
    */
   source: string;
+  permissions?: PermissionCeiling;
+  /**
+   * Values for the settings the module declares, by name. Users may change them for themselves.
+   */
+  settings?: {
+    [k: string]: unknown;
+  };
+  /**
+   * Keys for the module's commands, by command id, in place of those it declares, such as `{ "qordia.launcher.show": "Ctrl+Alt+Space" }`.
+   */
+  hotkeys?: {
+    [k: string]: string;
+  };
 }
 /**
  * Sign-in through an OpenID Connect provider.

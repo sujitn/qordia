@@ -47,6 +47,8 @@ struct Entry {
     state: Lifecycle,
     /// Whether it is to close, once it is open.
     closing: bool,
+    /// When it was reserved, counted in reservations.
+    reserved: u64,
 }
 
 /// Every app window the platform knows about, with caps from [`Limit::WindowsPerApp`] and
@@ -54,6 +56,8 @@ struct Entry {
 #[derive(Debug, Default)]
 pub struct WindowRegistry {
     windows: BTreeMap<InstanceId, Entry>,
+    /// The reservations made.
+    reservations: u64,
 }
 
 impl WindowRegistry {
@@ -89,10 +93,12 @@ impl WindowRegistry {
         if self.windows.contains_key(&instance) {
             return Err(WindowError::DuplicateInstance(instance));
         }
+        self.reservations = self.reservations.saturating_add(1);
         let entry = Entry {
             app: app.clone(),
             state: Lifecycle::Opening,
             closing: false,
+            reserved: self.reservations,
         };
         self.windows.insert(instance, entry);
         debug_assert!(self.windows.len() <= Limit::Windows.max());
@@ -108,6 +114,16 @@ impl WindowRegistry {
     /// Every instance, opening or open, with its app.
     pub fn instances(&self) -> impl Iterator<Item = (&InstanceId, &AppId)> {
         self.windows.iter().map(|(id, entry)| (id, &entry.app))
+    }
+
+    /// The place of `instance` among its app's windows, opening or open, in the order they were
+    /// reserved: 1 for the oldest.
+    #[must_use]
+    pub fn place(&self, instance: &InstanceId) -> Option<usize> {
+        let entry = self.windows.get(instance)?;
+        let older = (self.windows.values())
+            .filter(|other| other.app == entry.app && other.reserved < entry.reserved);
+        Some(older.count() + 1)
     }
 
     /// Marks every window as closing, and returns their instances.
@@ -204,7 +220,10 @@ impl WindowRegistry {
                 self.windows.remove(instance);
                 return Ok(Change::Failed(instance.clone()));
             }
-            (Lifecycle::Opening, _) => return Ok(Change::Ignored),
+            // Whoever owns a window decides what the user closing it means.
+            (Lifecycle::Opening, _) | (_, HostEvent::CloseRequested(_)) => {
+                return Ok(Change::Ignored);
+            }
             (Lifecycle::Open(state), _) => {
                 let next = after(state, event);
                 next.ok_or_else(|| WindowError::IllegalTransition(instance.clone()))?
@@ -238,18 +257,26 @@ impl WindowRegistry {
     }
 }
 
-/// What `event` is for an open window in `state`, and how it leaves it. `None` for one that an
-/// open window cannot have.
+/// What `event` is for an open window in `state`, and how it leaves it. `None` for one that
+/// does not change an open window's state.
 fn after(state: WindowState, event: &HostEvent) -> Option<(WindowEventType, WindowState)> {
     Some(match *event {
-        HostEvent::Opened { .. } | HostEvent::OpenFailed { .. } => return None,
+        HostEvent::Opened { .. } | HostEvent::OpenFailed { .. } | HostEvent::CloseRequested(_) => {
+            return None;
+        }
         HostEvent::Closed(_) => (WindowEventType::AppClosed, state),
         HostEvent::Moved { corner, .. } => {
             let next = WindowState { corner, ..state };
             (WindowEventType::WindowMoved, next)
         }
-        HostEvent::Resized { size, .. } => {
-            let next = WindowState { size, ..state };
+        HostEvent::Resized {
+            size, maximised, ..
+        } => {
+            let next = WindowState {
+                size,
+                maximised,
+                ..state
+            };
             (WindowEventType::WindowResized, next)
         }
         HostEvent::Focused { focused, .. } => {

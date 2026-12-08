@@ -14,7 +14,7 @@ These rules exist so the platform stays predictable, reusable and easy to review
 | 6 | Declare data at the smallest scope | Private by default, then `pub(crate)`, and `pub` only for the crate's intended API. No global mutable state: no `static mut`, and no lazy global singletons except tracing setup. | clippy `unreachable_pub`, review |
 | 7 | Check every return value and parameter | No `unwrap`, `expect`, `panic!`, `todo!`, `unimplemented!` or unchecked indexing outside tests. All `Result`s are handled or propagated with context. `#[must_use]` on results and builders. `let _ =` only with a comment saying why. | clippy `unwrap_used`, `expect_used`, `panic`, `indexing_slicing`, `todo`, `let_underscore_must_use` (deny) |
 | 8 | Limit the preprocessor | No custom `macro_rules!` outside `qordia-core`, and none without an ADR. No own proc-macros in phase 1. Feature flags are additive, and every combination builds in CI. | review, `cargo hack --each-feature` |
-| 9 | Restrict pointer use | `#![forbid(unsafe_code)]` in every crate. If FFI is ever needed, it lives in one adapter crate with an ADR and `// SAFETY:` comments. No `Rc<RefCell<_>>` graphs; prefer owned data and message passing. Trait objects only at port boundaries. | `forbid(unsafe_code)`, review |
+| 9 | Restrict pointer use | `#![forbid(unsafe_code)]` in every crate except the `qordia-sys-*` crates (ADR 0010). Those make system calls no safe crate wraps, and nothing else: they deny `unsafe` code, allow it per function, document each block with `// SAFETY:`, and offer a safe API that only adapters use. Review keeps them to that. No `Rc<RefCell<_>>` graphs; prefer owned data and message passing. Trait objects only at port boundaries. | `forbid(unsafe_code)`, `xtask` hygiene and deps, clippy `undocumented_unsafe_blocks`, review |
 | 10 | Compile with all warnings; use static analysis | Zero warnings (`-D warnings`). clippy pedantic plus the restriction lints above. cargo-deny (advisories, licences, bans, duplicate versions). cargo-machete (unused deps). miri on core and domain crates. cargo-fuzz on every parser (manifest, IPC messages, workspace snapshots). | CI, `cargo xtask check` |
 
 Workspace lint configuration (root `Cargo.toml`):
@@ -39,6 +39,7 @@ dbg_macro = "deny"
 too_many_lines = "deny"
 cognitive_complexity = "deny"
 excessive_nesting = "deny"
+undocumented_unsafe_blocks = "deny"
 
 ```
 Thresholds (`clippy.toml`): `too-many-lines-threshold = 60`, `cognitive-complexity-threshold = 15`, `excessive-nesting-threshold = 4`, `too-many-arguments-threshold = 7`.

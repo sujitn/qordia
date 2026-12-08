@@ -15,6 +15,19 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "resources": {
+      "../../../modules/launcher/qordia-module.json": "modules/@qordia/launcher/qordia-module.json",
+      "../../../modules/launcher/dist/index.js": "modules/@qordia/launcher/dist/index.js",
+      "../../../modules/intent-resolver/qordia-module.json": "modules/@qordia/intent-resolver/qordia-module.json",
+      "../../../modules/intent-resolver/dist/index.js": "modules/@qordia/intent-resolver/dist/index.js",
+      "../../../modules/notification-center/qordia-module.json": "modules/@qordia/notification-center/qordia-module.json",
+      "../../../modules/notification-center/dist/index.js": "modules/@qordia/notification-center/dist/index.js",
+      "../../../modules/notification-center/bell.svg": "modules/@qordia/notification-center/bell.svg",
+      "../../../modules/dock/qordia-module.json": "modules/@qordia/dock/qordia-module.json",
+      "../../../modules/dock/dist/index.js": "modules/@qordia/dock/dist/index.js",
+      "../../../modules/inspector/qordia-module.json": "modules/@qordia/inspector/qordia-module.json",
+      "../../../modules/inspector/dist/index.js": "modules/@qordia/inspector/dist/index.js"
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

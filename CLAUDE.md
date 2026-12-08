@@ -21,14 +21,14 @@ An open-source desktop interop platform built on Tauri 2. It runs many web apps 
 
 ## Engineering standards (mandatory)
 Read docs/ENGINEERING_STANDARDS.md before writing code. In short:
-- Rust follows NASA/JPL "Power of 10" rules, adapted for Rust. That means simple control flow and no recursion, every loop and queue bounded, functions of 60 lines or fewer, invariants asserted, and no unwrap, expect or panic outside tests. It also means no unsafe code and zero warnings.
+- Rust follows NASA/JPL "Power of 10" rules, adapted for Rust. That means simple control flow and no recursion, every loop and queue bounded, functions of 60 lines or fewer, invariants asserted, and no unwrap, expect or panic outside tests. It also means no unsafe code outside the `qordia-sys-*` crates (ADR 0010), and zero warnings.
 - Architecture is hexagonal (ports and adapters). Domain crates are pure Rust with no Tauri, no I/O and no async runtime. Adapters implement ports. The shell is only a composition root.
 - One source of truth for everything: JSON Schemas generate the types, and one crate owns each concept. Duplicate code blocks fail CI.
 - `cargo xtask check` must pass before every commit.
 
 ## Architecture (do not change without an ADR in docs/adr/)
 
-Dependency direction is strictly inward: `shell -> adapters -> runtime -> domain -> core`. Inner crates never import outer ones, and CI checks this.
+Dependency direction is strictly inward: `shell -> adapters -> runtime -> domain -> core`. Inner crates never import outer ones, and CI checks this. Beside the core sits the `sys` layer, the `qordia-sys-*` crates: only adapters may depend on them, and they depend on no crate of ours (ADR 0010).
 
 Rust (`crates/`):
 - `qordia-core`: shared primitives only. These are typed ids, bounded collections, the error model, `Clock` and `IdGen` ports, limits and assertion helpers. It has no domain logic.
@@ -40,7 +40,7 @@ Rust (`crates/`):
   - `qordia-permissions`: manifest permissions to capability decisions
   - `qordia-auth`: token broker logic, scope checks, session policy, with `SecretStore` and `IdpClient` ports
   - `qordia-workspace`: snapshots, schema migrations, conflict policy, with a `StateStore` port
-  - `qordia-modules`: module registry, contribution resolution, interceptor chain
+  - `qordia-modules`: module manifests (`qordia-module.json`), the module registry, contribution resolution, interceptor chain
 - `qordia-runtime`: the application layer. It holds use cases (launch app, save workspace, sign in) and the internal event bus. It depends only on domain crates and their ports.
 - Adapters. Each implements ports and holds no business rules:
   - `qordia-adapter-tauri`: `WindowHost` and `Transport` over Tauri IPC
@@ -49,6 +49,8 @@ Rust (`crates/`):
   - `qordia-adapter-postgres`: `StateStore` for the state service
   - `qordia-adapter-keyring`: `SecretStore`
   - `qordia-adapter-bridge`: `Transport` over a local authenticated WebSocket (FDC3 Desktop Agent Communication Protocol), used by `@qordia/node` and out-of-process extensions
+- `qordia-sys-*`: system calls that no safe crate wraps, and nothing else, behind a safe API. These are the only crates where `unsafe` code may appear: each call allows it per function and documents each block with `// SAFETY:` (ADR 0010).
+  - `qordia-sys-windows`: app bars over `SHAppBarMessage`, so the dock can keep an edge of the screen
 - `qordia-plugin-*`: thin Tauri plugins for features built into the official runtime (snapping, hotkeys, tray). Third parties do not need these; see "extension tiers" below.
 - `xtask`: repo automation (`cargo xtask check`, codegen, dependency-direction check, release artifacts).
 

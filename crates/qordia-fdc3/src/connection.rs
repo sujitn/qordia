@@ -49,6 +49,11 @@ impl Connection {
         }
     }
 
+    /// Every listener.
+    pub(crate) fn listeners(&self) -> impl Iterator<Item = &Listener> {
+        self.listeners.values()
+    }
+
     /// Adds `listener` as `uuid`.
     ///
     /// # Errors

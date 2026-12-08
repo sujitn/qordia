@@ -16,7 +16,7 @@ use crate::support::{Answered, Desk, desk};
 
 /// Asks for a ladder from the chart, which may launch apps. Returns what the host is to open, with
 /// the answer.
-fn launch_ladder(desk: &Desk, args: &Value) -> (WindowSpec, Answered) {
+pub(crate) fn launch_ladder(desk: &Desk, args: &Value) -> (WindowSpec, Answered) {
     let chart = desk.open("chart");
     let answer = desk.call(&chart, Command::LaunchApp, args);
     let Some(Request::Open(spec)) = desk.host.take().pop() else {
@@ -25,7 +25,7 @@ fn launch_ladder(desk: &Desk, args: &Value) -> (WindowSpec, Answered) {
     (spec, answer)
 }
 
-fn ladder() -> Value {
+pub(crate) fn ladder() -> Value {
     json!({ "appId": "ladder" })
 }
 
@@ -51,6 +51,7 @@ fn a_launch_answers_with_the_window_once_it_is_open() {
         "position": { "x": 100, "y": 80 },
         "size": { "width": 1024, "height": 768 },
         "focused": true,
+        "channel": null,
     });
     assert_eq!(answer.ok(), window);
 }
@@ -208,14 +209,20 @@ fn an_app_reads_its_own_manifest_entry() {
 }
 
 #[test]
-fn the_launcher_lists_and_launches_apps_and_nothing_else() {
+fn the_sign_in_page_signs_in_and_out_and_nothing_else() {
     let desk = desk();
-    let call = |command, args: &Value| desk.call_as(&Caller::Launcher, command, args);
-    let apps = call(Command::ListApps, &json!({})).ok();
-    assert_eq!(apps[0], json!({ "appId": "blotter", "title": "Blotter" }));
-    assert!(call(Command::LaunchApp, &ladder()).is_waiting());
-    let refused = call(Command::ListWindows, &json!({})).error();
-    assert_eq!(refused.0, ErrorCode::PermissionDenied);
+    let call = |command, args: &Value| desk.call_as(&Caller::SignIn, command, args);
+    assert_eq!(call(Command::GetSession, &json!({})).ok(), Value::Null);
+    for (command, args) in [
+        (Command::ListApps, json!({})),
+        (Command::LaunchApp, ladder()),
+        (Command::ListWindows, json!({})),
+    ] {
+        let (code, message) = call(command, &args).error();
+        assert_eq!(code, ErrorCode::PermissionDenied);
+        let name = command.name();
+        assert_eq!(message, format!("the sign-in page cannot call `{name}`"));
+    }
 }
 
 #[test]
@@ -223,7 +230,8 @@ fn calls_that_make_no_sense_say_why() {
     let desk = desk();
     let chart = desk.open("chart");
     let id = chart.to_string();
-    let tiny = json!({ "instanceId": id, "size": { "width": 1, "height": 1 } });
+    // A bar, which a module's window may be and an app's may not.
+    let tiny = json!({ "instanceId": id, "size": { "width": 1280, "height": 40 } });
     let far = json!({ "instanceId": id, "position": { "x": 1i64 << 40, "y": 0 } });
     let stranger = json!({ "instanceId": "stranger" });
     let cases = [
@@ -239,7 +247,11 @@ fn calls_that_make_no_sense_say_why() {
             "missing field `position`",
         ),
         (Command::MoveWindow, far, "is too far from the desktop"),
-        (Command::ResizeWindow, tiny, "window size 1x1 is outside"),
+        (
+            Command::ResizeWindow,
+            tiny,
+            "window size 1280x40 is outside 200x150",
+        ),
         (
             Command::FocusWindow,
             json!({ "instanceId": 5 }),

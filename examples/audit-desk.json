@@ -1,0 +1,64 @@
+{
+  "$schema": "https://qordia.dev/schemas/platform-manifest.v1.json",
+  "platform": {
+    "id": "audit-desk",
+    "name": "Audit Desk",
+    "icon": "branding/acme.png",
+    "startWorkspace": "trading"
+  },
+  "apps": [
+    {
+      "appId": "blotter",
+      "title": "Blotter",
+      "type": "web",
+      "description": "Today's trades, from a static bundle with no web server.",
+      "details": { "url": "blotter/index.html" },
+      "window": { "width": 720, "height": 420 }
+    },
+    {
+      "appId": "chart",
+      "title": "Chart",
+      "type": "web",
+      "description": "A price chart in React, on the Qordia SDK.",
+      "details": { "url": "chart/dist/index.html" },
+      "permissions": ["apps.launch"],
+      "window": { "width": 640, "height": 420 },
+      "interop": {
+        "intents": {
+          "listensFor": {
+            "ViewChart": { "displayName": "View Chart", "contexts": ["fdc3.instrument"] }
+          }
+        }
+      }
+    },
+    {
+      "appId": "ladder",
+      "title": "Price Ladder",
+      "type": "web",
+      "description": "Bids and asks for an instrument, opened when the user picks it to view one.",
+      "details": { "url": "ladder/index.html" },
+      "window": { "width": 320, "height": 420 },
+      "interop": {
+        "intents": {
+          "listensFor": {
+            "ViewChart": { "displayName": "Show Ladder", "contexts": ["fdc3.instrument"] }
+          }
+        }
+      }
+    }
+  ],
+  "modules": [
+    { "source": "@qordia/launcher" },
+    { "source": "@qordia/intent-resolver" },
+    { "source": "@qordia/notification-center" },
+    { "source": "@qordia/dock" },
+    { "source": "./modules/audit-log" }
+  ],
+  "workspaces": [
+    {
+      "id": "trading",
+      "title": "Trading",
+      "apps": [{ "appId": "blotter" }, { "appId": "chart" }]
+    }
+  ]
+}

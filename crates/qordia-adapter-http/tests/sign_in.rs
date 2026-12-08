@@ -1,12 +1,14 @@
 //! Signing in against a provider and a browser on loopback.
 #![cfg(test)]
 
+use std::collections::HashSet;
+use std::net::SocketAddr;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::Router;
-use axum::extract::State;
+use axum::extract::{ConnectInfo, State};
 use axum::http::{StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use qordia_adapter_http::{HttpIdp, SystemBrowser};
@@ -18,11 +20,13 @@ use serde_json::{Value, json};
 use tokio::runtime::Runtime;
 use url::Url;
 
-/// A provider that gives these answers to token requests, last first, and keeps what it was sent.
+/// A provider that gives these answers to token requests, last first, and keeps what it was sent
+/// and where from.
 #[derive(Clone, Default)]
 struct Provider {
     answers: Arc<Mutex<Vec<(u16, Value)>>>,
     forms: Arc<Mutex<Vec<String>>>,
+    peers: Arc<Mutex<Vec<SocketAddr>>>,
     issuer: String,
 }
 
@@ -70,11 +74,18 @@ fn desk(answers: Vec<(u16, Value)>) -> Desk {
         issuer: issuer.clone(),
         ..Provider::default()
     };
-    let answer = |State(provider): State<Provider>, uri: Uri, body: String| async move {
+    let answer = |State(provider): State<Provider>,
+                  ConnectInfo(peer): ConnectInfo<SocketAddr>,
+                  uri: Uri,
+                  body: String| async move {
+        provider.peers.lock().unwrap().push(peer);
         provider.answer(&uri, &body)
     };
-    let app = Router::new().fallback(answer);
-    let server = axum::serve(listener, app.with_state(provider.clone()));
+    let app = Router::new().fallback(answer).with_state(provider.clone());
+    let server = axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    );
     tasks.spawn(server.into_future());
     let manifest = json!({
         "platform": { "id": "acme", "name": "Acme" }, "apps": [],
@@ -98,7 +109,11 @@ impl Desk {
     }
 
     fn ask(&self, request: IdpRequest) -> Result<IdpAnswer, IdpError> {
-        self.idp().send(ExchangeId(7), &self.auth, request);
+        self.ask_on(&self.idp(), request)
+    }
+
+    fn ask_on(&self, idp: &HttpIdp, request: IdpRequest) -> Result<IdpAnswer, IdpError> {
+        idp.send(ExchangeId(7), &self.auth, request);
         match self.reports.recv_timeout(Duration::from_secs(20)).unwrap() {
             Report::Answered(ExchangeId(7), answer) => answer,
             other => panic!("{other:?}"),
@@ -190,6 +205,21 @@ fn a_busy_provider_is_asked_again_and_a_redirect_not_followed() {
     ]);
     assert!(matches!(moved.refresh(), Err(IdpError::Unreachable(_))));
     assert_eq!(moved.provider.forms.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn each_request_to_the_provider_has_a_connection_of_its_own() {
+    let desk = desk(vec![(200, json!({ "access_token": "a" }))]);
+    let idp = desk.idp();
+    desk.ask_on(&idp, IdpRequest::Discover).unwrap();
+    let refresh = IdpRequest::Refresh {
+        token: RefreshToken::new("r 1".to_owned()),
+        scopes: "openid".to_owned(),
+    };
+    desk.ask_on(&idp, refresh).unwrap();
+    let peers = desk.provider.peers.lock().unwrap().clone();
+    let connections: HashSet<_> = peers.iter().collect();
+    assert_eq!((connections.len(), peers.len()), (3, 3), "{peers:?}");
 }
 
 #[test]

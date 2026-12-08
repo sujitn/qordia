@@ -51,6 +51,9 @@ desks until E6.
 A segment of a path can be 342 characters long, so a proxy on IIS or HTTP.sys needs
 `UrlSegmentMaxLength` raised from its default of 260.
 
+A desk uses a connection again only within a second of its last request, so a proxy or load
+balancer in front must keep an idle connection open for longer than that.
+
 The server logs one line for each request: the method, the path with desks and keys as `*`, the
 status and the time it took. When something goes wrong in the database, desks hear only that the
 service has a problem, and the log says what it was.

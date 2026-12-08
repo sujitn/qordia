@@ -1,12 +1,18 @@
-//! Loading the manifest: a local file is read here; a URL goes through the `Fetch` port.
+//! Loading the manifest and the modules it lists: a local file is read here; a URL goes through
+//! the `Fetch` port.
 
+use std::collections::BTreeSet;
 use std::future::Future;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use qordia_core::Limit;
-use qordia_manifest::{Manifest, ManifestError, NetworkRefusal};
+use qordia_core::{AppId, Limit};
+use qordia_manifest::{
+    INSPECTOR, Manifest, ManifestError, ModuleEntry, ModuleSource, NetworkRefusal, Permission,
+};
+use qordia_modules::{Listed, MANIFEST_FILE, Module, Registry};
+use semver::Version;
 use url::Url;
 
 use crate::startup::ManifestSource;
@@ -83,6 +89,15 @@ pub enum LoadError {
         /// The cap.
         max: usize,
     },
+    /// A module's npm package is not installed where the desk can find it, nor one of the
+    /// runtime's own.
+    #[error(
+        "`{name}` is not in a node_modules folder above the desk's manifest, nor one of the runtime's own modules; a desk from a URL lists its other modules by URL"
+    )]
+    NoPackage {
+        /// The package.
+        name: String,
+    },
     /// The manifest was read but is not valid.
     #[error("invalid manifest {location}\n{source}")]
     Invalid {
@@ -110,11 +125,125 @@ pub async fn load_manifest(
         })?,
         ManifestSource::Url { url, .. } => url.clone(),
     };
-    let loaded = load_bytes(&location, Limit::ManifestBytes.max(), fetch).await?;
-    qordia_manifest::parse(&loaded.body, &loaded.url).map_err(|source| LoadError::Invalid {
+    load_parsed(&location, fetch, qordia_manifest::parse).await
+}
+
+/// Reads or fetches the manifest at `location`, and checks it with `parse`.
+async fn load_parsed<T>(
+    location: &Url,
+    fetch: &impl Fetch,
+    parse: fn(&[u8], &Url) -> Result<T, ManifestError>,
+) -> Result<T, LoadError> {
+    let loaded = load_bytes(location, Limit::ManifestBytes.max(), fetch).await?;
+    parse(&loaded.body, &loaded.url).map_err(|source| LoadError::Invalid {
         location: loaded.url.to_string(),
         source,
     })
+}
+
+/// Loads the modules `manifest` lists, for a runtime at `version`, and with `dev`, for a desk
+/// started with `--dev`, Qordia's inspector after them: each one's `qordia-module.json`, from
+/// its package, folder or URL, then the desk's registry of them. A package installed beside the
+/// manifest comes first; otherwise one of the runtime's own, in the folder of its name in `own`,
+/// such as `<own>/@qordia/dock`. A module that cannot be loaded, or that the registry refuses, is
+/// left out, and the reasons are returned. A contribution the registry refuses is only logged.
+pub async fn load_modules(
+    manifest: &Manifest,
+    version: &Version,
+    fetch: &impl Fetch,
+    own: Option<&Path>,
+    dev: bool,
+) -> (Registry, Vec<String>) {
+    let inspector = if dev { inspector(manifest, own) } else { None };
+    let entries: Vec<&ModuleEntry> = manifest.modules().iter().chain(&inspector).collect();
+    // All at once, then all their icons at once, so a slow server holds the desk up for two
+    // fetch timeouts at most.
+    let loads = entries
+        .iter()
+        .map(|entry| load_module(manifest, entry, fetch, own));
+    let loaded = futures_util::future::join_all(loads).await;
+    let mut listed: Vec<Listed> = Vec::new();
+    let mut left_out = Vec::new();
+    for (entry, result) in entries.into_iter().zip(loaded) {
+        let added = inspector.as_ref() == Some(entry);
+        match result {
+            // The desk lists one already, from a folder of its own say.
+            Ok(module) if added && listed.iter().any(|l| l.module.id.clashes(&module.id)) => {}
+            Ok(module) => listed.push(Listed {
+                entry: entry.clone(),
+                module,
+            }),
+            Err(error) => left_out.push(error.to_string()),
+        }
+    }
+    let apps: Vec<AppId> = manifest.apps().iter().map(|app| app.id.clone()).collect();
+    let (mut registry, problems) = Registry::build(listed, &apps, version);
+    registry.set_icons(crate::icons::read_icons(&registry, fetch).await);
+    for problem in problems {
+        if problem.left_out {
+            left_out.push(problem.to_string());
+        } else {
+            tracing::warn!(%problem, "the desk does without a module's contribution");
+        }
+    }
+    (registry, left_out)
+}
+
+/// The inspector a desk started with `--dev` gets after the modules `manifest` lists: the
+/// runtime's own, in `own`, with only `desk.inspect`. `None` when the desk lists the package, or
+/// as many modules as it may.
+fn inspector(manifest: &Manifest, own: Option<&Path>) -> Option<ModuleEntry> {
+    let listed = manifest.modules();
+    let package = ModuleSource::Package(INSPECTOR.to_owned());
+    if listed.iter().any(|entry| entry.source == package) {
+        return None;
+    }
+    if listed.len() >= Limit::Modules.max() {
+        tracing::warn!("the desk lists as many modules as it may, so it has no inspector");
+        return None;
+    }
+    let folder = own.map(|own| own.join(INSPECTOR))?;
+    let folder = Url::from_directory_path(folder).ok()?;
+    Some(ModuleEntry {
+        source: ModuleSource::Folder(folder),
+        permissions: Some(BTreeSet::from([Permission::DeskInspect])),
+        ..ModuleEntry::package(INSPECTOR)
+    })
+}
+
+async fn load_module(
+    manifest: &Manifest,
+    entry: &ModuleEntry,
+    fetch: &impl Fetch,
+    own: Option<&Path>,
+) -> Result<Module, LoadError> {
+    let mut location = match &entry.source {
+        ModuleSource::Folder(folder) | ModuleSource::Remote(folder) => folder.clone(),
+        ModuleSource::Package(name) => package_folder(manifest.location(), name, own)?,
+    };
+    location.set_path(&format!("{}{MANIFEST_FILE}", location.path()));
+    load_parsed(&location, fetch, qordia_modules::parse).await
+}
+
+/// The folder of the npm package `name`: in the nearest `node_modules` above the folder of
+/// `manifest` when that is a local file, or else in `own`. Package managers may link it from
+/// elsewhere: the bundle server follows the link.
+fn package_folder(manifest: &Url, name: &str, own: Option<&Path>) -> Result<Url, LoadError> {
+    let missing = || LoadError::NoPackage {
+        name: name.to_owned(),
+    };
+    let path = manifest.to_file_path().unwrap_or_default();
+    // Not at the root of a drive, where on Windows any user may make folders.
+    let mut folders = path
+        .ancestors()
+        .skip(1)
+        .take_while(|folder| folder.parent().is_some());
+    let installed = folders.find_map(|folder| {
+        let package = folder.join("node_modules").join(name);
+        package.is_dir().then_some(package)
+    });
+    let found = installed.or_else(|| own.map(|own| own.join(name)).filter(|p| p.is_dir()));
+    Url::from_directory_path(found.ok_or_else(missing)?).map_err(|()| missing())
 }
 
 /// Reads a `file:` URL, or fetches a network URL through `fetch`, refusing anything over
@@ -166,6 +295,21 @@ pub enum ReadError {
         /// The cap.
         max: usize,
     },
+}
+
+/// The file `file` once links and junctions are followed, when it is in the folder `root`, which
+/// is canonical: so that a link cannot lead out of the folder.
+///
+/// # Errors
+///
+/// When the file cannot be found, or is outside `root`.
+pub fn inside(root: &Path, file: &Path) -> std::io::Result<PathBuf> {
+    let real = file.canonicalize()?;
+    if real.starts_with(root) {
+        Ok(real)
+    } else {
+        Err(invalid("it is outside its folder"))
+    }
 }
 
 /// Reads a regular file of at most `max_bytes`. The size is checked before reading, and the

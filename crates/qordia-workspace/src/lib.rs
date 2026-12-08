@@ -10,6 +10,7 @@ mod place;
 mod revision;
 mod save;
 mod segment;
+mod setting;
 mod snapshot;
 mod state;
 mod store;
@@ -23,6 +24,7 @@ pub use layouts::Layouts;
 pub use place::{Kind, Owner, Place, PlatformId, PlatformKind, SyncedKind, UserKey};
 pub use save::{Documents, put};
 pub use segment::{from_segment, to_segment};
+pub use setting::SettingKey;
 pub use snapshot::{VERSION, open};
 pub use state::StateKey;
 pub use store::{
