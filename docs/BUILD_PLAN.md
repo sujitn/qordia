@@ -523,7 +523,7 @@ Design:
 - `schemas/policy.v1.json` is the single source of truth. Codegen produces ADMX/ADML templates and a macOS `.mobileconfig` sample from it.
 - CLI: `qordia manifest sign` and `qordia validate --policy <file>`.
 - **From E12 (tracked TODO):** policy sets and locks `state.local.mode`, which gains `off` (no local store at all), and locks the `state.remote` URLs so users cannot redirect their data. Done in E2 as `StateLocalMode` (`cache` or `memory`) and `AllowedStateServices`; `off` moves to E6.
-- **Found in the E2 review (tracked TODO, from M6):** a package is looked for in every `node_modules` folder above a local desk, and one found there wins over the runtime's own copy unless `RequireModuleIntegrity` is set. On a shared computer, another user can plant one in a folder any user may create, such as `C:\ProgramData\node_modules\@qordia\dock`, and every desk below it runs that code. Stop the search at folders the user owns, or let the runtime's own copy of an `@qordia/*` package win.
+- **Found in the E2 review (from M6):** a package planted in a `node_modules` folder above a local desk can run in place of the runtime's own copy. Moved to E6, which tracks it.
 
 Acceptance:
 - [x] With `RequireSignedManifest`, an unsigned or wrongly signed manifest is refused with a clear error; a signed one opens.
@@ -532,7 +532,7 @@ Acceptance:
 - [x] The generated ADMX template imports into the Group Policy editor. Imported by hand on Windows 11 (8 Dec 2026). With "Open only signed desks" set there, the real runtime refused an unsigned desk and opened it once signed by `qordia manifest sign`. `cargo xtask check codegen` checks the files against Microsoft's ADMX schemas.
 - [x] After M6: a module with a changed tarball fails to load.
 
-Left open when E2 was done (8 Dec 2026): what M7, M8 and E3 to E7 track as "From E2" TODOs, and the planted-package TODO above. `AllowedManifestOrigins` became `AllowedManifestUrls`, as it holds folders and file URLs too.
+Left open when E2 was done (8 Dec 2026): what M7, M8 and E3 to E7 track as "From E2" TODOs, and the planted-package hole, which E6 tracks. `AllowedManifestOrigins` became `AllowedManifestUrls`, as it holds folders and file URLs too.
 
 Prompt:
 ```
@@ -809,6 +809,7 @@ Tasks:
 - **From E12 (tracked TODO):** role checks for writes to `team` scope in `@qordia/storage-server`, the Rust state service and the conformance suite. Until then, team documents are read-only to desks.
 - **From E12 (tracked TODO):** routing by kind (E12, design point 7): `state.remote.kinds` sends a kind to another service with its own scopes, such as layouts to the company's own API and state to `@qordia/storage-server`. E2's lock on the `state.remote` URLs covers the URL of each kind too, so that routing cannot redirect a user's data.
 - **From E2 (tracked TODO):** `DataProtection.*` policy keys for the capture, clipboard, print and download controls, and `StateLocalMode` `off`, with no local store at all.
+- **From E2 (tracked TODO):** planted packages. A package is looked for in every `node_modules` folder above a local desk, and one found there wins over the runtime's own copy unless `RequireModuleIntegrity` is set. On a shared computer, another user can plant one in a folder any user may create, such as `C:\ProgramData\node_modules\@qordia\dock`, and every desk below it runs that code. Stop the search at folders the user owns, or let the runtime's own copy of an `@qordia/*` package win.
 
 Acceptance:
 - [ ] Two apps without a shared `session` cannot read each other's cookies or storage (test it).
