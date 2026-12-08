@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import type { DesktopAgent } from '@finos/fdc3-standard';
+import type { DesktopAgent, IntentResolution } from '@finos/fdc3-standard';
 import type { ModuleManifest } from '@qordia/module';
 import { createDesk } from '@qordia/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -69,8 +69,15 @@ async function pick(buttons: HTMLButtonElement[], label: string): Promise<void> 
   });
 }
 
-const raised = (blotter: DesktopAgent, newInstance?: boolean) =>
-  blotter.raiseIntent('ViewChart', instrument, undefined, newInstance);
+/**
+ * Raises `ViewChart` for the instrument from `blotter`. Resolves once the window picked has handled
+ * it: the raise itself resolves as the intent is delivered, which may be before.
+ */
+async function raised(blotter: DesktopAgent, newInstance?: boolean): Promise<IntentResolution> {
+  const resolution = await blotter.raiseIntent('ViewChart', instrument, undefined, newInstance);
+  await resolution.getResult();
+  return resolution;
+}
 
 afterEach(() => {
   document.body.replaceChildren();
