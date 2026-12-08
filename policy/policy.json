@@ -16,7 +16,7 @@
   ],
   "DevToolsEnabled": false,
   "ManifestSigningKeys": [
-    "{\"kty\":\"EC\",\"crv\":\"P-256\",\"kid\":\"acme-2026\",\"x\":\"f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU\",\"y\":\"x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0\"}"
+    "{\"kty\":\"EC\",\"crv\":\"P-256\",\"kid\":\"acme-2026\",\"x\":\"NPlpo36RNh_6SEKCbHSkjD69_pJ5z5PVU4ui5HY1c4g\",\"y\":\"mqZW2nOaN7yZ3Ge4FDuoFCxq6SHtuggOHTEKidcQdMs\"}"
   ],
   "RequireModuleIntegrity": true,
   "RequireSignedManifest": true,

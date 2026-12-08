@@ -39,7 +39,7 @@
 								<false/>
 								<key>ManifestSigningKeys</key>
 								<array>
-									<string>{&quot;kty&quot;:&quot;EC&quot;,&quot;crv&quot;:&quot;P-256&quot;,&quot;kid&quot;:&quot;acme-2026&quot;,&quot;x&quot;:&quot;f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU&quot;,&quot;y&quot;:&quot;x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0&quot;}</string>
+									<string>{&quot;kty&quot;:&quot;EC&quot;,&quot;crv&quot;:&quot;P-256&quot;,&quot;kid&quot;:&quot;acme-2026&quot;,&quot;x&quot;:&quot;NPlpo36RNh_6SEKCbHSkjD69_pJ5z5PVU4ui5HY1c4g&quot;,&quot;y&quot;:&quot;mqZW2nOaN7yZ3Ge4FDuoFCxq6SHtuggOHTEKidcQdMs&quot;}</string>
 								</array>
 								<key>RequireModuleIntegrity</key>
 								<true/>
