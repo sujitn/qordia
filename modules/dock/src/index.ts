@@ -37,6 +37,9 @@ const CHANGES = ['app.launched', 'app.closed', 'window.channelChanged'] as const
 
 const failed = failures('the dock');
 
+/** The edge of the primary monitor the dock lies along. */
+type Edge = 'left' | 'top' | 'bottom';
+
 /** Where the dock lies all along `edge` of the primary monitor's work area. */
 function bounds(monitors: Monitor[], edge: SettingValue): Required<Placement> | undefined {
   const [primary] = monitors;
@@ -46,6 +49,16 @@ function bounds(monitors: Monitor[], edge: SettingValue): Required<Placement> | 
   const { x, y, width, height } = primary.work;
   const size = edge === 'left' ? { width: THICKNESS, height } : { width, height: THICKNESS };
   return { position: { x, y: edge === 'bottom' ? y + height - THICKNESS : y }, size };
+}
+
+/**
+ * Calls `changed` as the screen or its work area changes, where the page hears it: WebView2 does,
+ * as the Window Management API has it, and WebKit does not.
+ */
+function onScreenChange(changed: () => void): void {
+  if ('onchange' in screen) {
+    (screen as unknown as EventTarget).addEventListener('change', changed);
+  }
 }
 
 /**
@@ -185,21 +198,33 @@ export default defineModule({
     const bar = await barOf(ctx);
     document.body.replaceChildren(bar);
     const granted = module.permissions.includes('screen.reserve');
+    const reserving = async () => granted && (await settings.get<boolean>('reserve'));
+    const placeAlong = (edge: Edge) => window.place((monitors) => bounds(monitors, edge));
+    // Whether the desk keeps strips at all, which only Windows does.
+    let keepsStrips = false;
     const arrange = serially(async () => {
-      const edge = await settings.get<'left' | 'top' | 'bottom'>('position');
+      const edge = await settings.get<Edge>('position');
       bar.classList.toggle('q-dock-side', edge === 'left');
       // The desk puts a dock that keeps its edge there, and keeps it again as the dock shows.
-      const reserving = granted && (await settings.get<boolean>('reserve'));
-      const wanted = reserving ? { edge, thickness: THICKNESS } : null;
-      const kept = granted && (await window.reserveEdge(wanted));
-      if (!(reserving && kept)) {
-        await window.place((monitors) => bounds(monitors, edge));
+      const keeping = await reserving();
+      const wanted = keeping ? { edge, thickness: THICKNESS } : null;
+      keepsStrips = granted && (await window.reserveEdge(wanted));
+      if (!(keeping && keepsStrips)) {
+        await placeAlong(edge);
       }
       await window.show();
     }, failed('take its place'));
+    // A dock that keeps no strip places itself again, shown or not, as its window moves to a
+    // monitor of another scale, which sized it at the old one, or the screen changes. The desk
+    // moves one that keeps its strip.
+    const follow = serially(async () => {
+      if (!(keepsStrips && (await reserving()))) {
+        await placeAlong(await settings.get<Edge>('position'));
+      }
+    }, failed('follow the screen'));
     arrange();
-    // A window that moves to a monitor of another scale was sized at the old one.
-    onScaleChange(arrange);
+    onScaleChange(follow);
+    onScreenChange(follow);
     await Promise.all(['position', 'reserve'].map((name) => settings.onChange(name, arrange)));
     // The way back after the user closes or minimises the dock, which has no taskbar button.
     await commands.handle(`${module.id}.show`, arrange);

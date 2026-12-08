@@ -1,33 +1,11 @@
 // @vitest-environment happy-dom
-import {
-  type ModuleContext,
-  type ModuleInfo,
-  type ModuleManifest,
-  type Placement,
-  type ReservedEdge,
-  defineModule,
-} from '@qordia/module';
+import { type ModuleManifest, defineModule } from '@qordia/module';
 import { createDesk } from '@qordia/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import manifest from '../qordia-module.json';
+import { cleanUp, desk, renamed } from './desk.fixture';
 import dock from './index';
-
-const app = (appId: string, title: string) => ({
-  appId,
-  title,
-  type: 'web' as const,
-  details: { url: `${appId}/index.html` },
-});
-const desk: Parameters<typeof createDesk>[0] = {
-  platform: { id: 'test', name: 'Test' },
-  apps: [
-    app('blotter', 'Blotter'),
-    { ...app('chart', 'Chart'), icons: [{ src: 'chart/icon.png' }] },
-  ],
-};
-/** A permission a desk may grant a module. */
-type Permission = ModuleInfo['permissions'][number];
 
 /** A module with a command, and a dock item that runs it. */
 const audit: ModuleManifest = {
@@ -42,21 +20,10 @@ const audit: ModuleManifest = {
   },
 };
 
-/**
- * The dock's manifest, with the id `id` and its command's to match, asking for the permissions it
- * does but `withheld`, as a desk that does not grant those gives it.
- */
-function renamed(id: string, withheld: readonly Permission[] = []): ModuleManifest {
-  const own = manifest as ModuleManifest;
-  const commands = [{ id: `${id}.show`, title: 'Show the dock', tray: true }];
-  const permissions = (own.permissions ?? []).filter((granted) => !withheld.includes(granted));
-  return { ...own, id, permissions, contributes: { ...own.contributes, commands } };
-}
-
 interface Docked {
   id?: string;
   shown?: () => void;
-  withheld?: readonly Permission[];
+  withheld?: Parameters<typeof renamed>[1];
 }
 
 /**
@@ -89,13 +56,7 @@ async function found(selector: string): Promise<HTMLElement> {
 /** The swatch of the user channel of `appId`'s window. */
 const channelOf = (appId: string) => found(`[data-app="${appId}"] > .q-dock-swatch`);
 
-afterEach(() => {
-  vi.restoreAllMocks();
-  document.body.replaceChildren();
-  document.adoptedStyleSheets = [];
-  Reflect.deleteProperty(globalThis, 'fdc3');
-  Reflect.deleteProperty(globalThis, '__QORDIA__');
-});
+afterEach(cleanUp);
 
 describe('the dock', () => {
   it("opens the desk's apps, and shows each open window with its app's icon", async () => {
@@ -148,7 +109,7 @@ describe("the dock's channel picker", () => {
   });
 });
 
-describe("the dock's windows and place", () => {
+describe("the dock's windows", () => {
   it('tells windows of the same app apart', async () => {
     const started = await docked();
     await started.connect('blotter');
@@ -160,114 +121,6 @@ describe("the dock's windows and place", () => {
         'Blotter, window 2',
       ]);
     });
-  });
-
-  it('lies along the edge its position setting names', async () => {
-    const placed: Placement[] = [];
-    let context: ModuleContext | undefined;
-    const watched = defineModule({
-      activate(ctx) {
-        context = ctx;
-        const setBounds = (bounds: Placement) => {
-          placed.push(bounds);
-          return ctx.window.setBounds(bounds);
-        };
-        return dock.activate({ ...ctx, window: { ...ctx.window, setBounds } });
-      },
-    });
-    await createDesk(desk, {
-      modules: [{ manifest: manifest as ModuleManifest, definition: watched }],
-    });
-    if (!context) throw new Error('the dock has not activated');
-    const [primary] = await context.window.monitors();
-    const { x, y, width, height } = primary?.work ?? { x: 0, y: 0, width: 0, height: 0 };
-    const side = () => document.querySelector('main')?.classList.contains('q-dock-side');
-    const last = (bounds: Placement) =>
-      vi.waitFor(() => {
-        expect(placed.at(-1)).toEqual(bounds);
-      });
-
-    await last({ position: { x, y }, size: { width: 52, height } });
-    expect(side()).toBe(true);
-    await context.settings.set('position', 'bottom');
-    await last({ position: { x, y: y + height - 52 }, size: { width, height: 52 } });
-    expect(side()).toBe(false);
-    await context.settings.set('position', 'top');
-    await last({ position: { x, y }, size: { width, height: 52 } });
-    placed.length = 0;
-    await context.commands.execute('qordia.dock.show');
-    await last({ position: { x, y }, size: { width, height: 52 } });
-  });
-});
-
-/**
- * A desk with the dock, whose window notes the strips the dock asks to keep and where it places
- * itself. The desk keeps strips while `keeps.now` says so.
- */
-async function watchedEdge(keeps: { now: boolean }) {
-  const reserved: (ReservedEdge | null)[] = [];
-  const placed: Placement[] = [];
-  let context: ModuleContext | undefined;
-  const watched = defineModule({
-    activate(ctx) {
-      context = ctx;
-      const window = {
-        ...ctx.window,
-        setBounds: (bounds: Placement) => {
-          placed.push(bounds);
-          return ctx.window.setBounds(bounds);
-        },
-        reserveEdge: async (edge: ReservedEdge | null) => {
-          reserved.push(edge);
-          await ctx.window.reserveEdge(edge);
-          return keeps.now;
-        },
-      };
-      return dock.activate({ ...ctx, window });
-    },
-  });
-  await createDesk(desk, {
-    modules: [{ manifest: manifest as ModuleManifest, definition: watched }],
-  });
-  if (!context) throw new Error('the dock has not activated');
-  return { reserved, placed, settings: context.settings };
-}
-
-describe("the dock's edge", () => {
-  it('keeps its edge once its reserve setting is on, and places itself where the desk keeps none', async () => {
-    const keeps = { now: true };
-    const { reserved, placed, settings } = await watchedEdge(keeps);
-    // Off by default, it gives back any strip it kept, and places itself.
-    await vi.waitFor(() => {
-      expect([reserved, placed.length > 0]).toEqual([[null], true]);
-    });
-    placed.length = 0;
-    await settings.set('reserve', true);
-    await vi.waitFor(() => {
-      expect(reserved.at(-1)).toEqual({ edge: 'left', thickness: 52 });
-    });
-    expect(placed).toEqual([]);
-    // Off Windows the desk keeps no edge, so the dock places itself.
-    keeps.now = false;
-    await settings.set('position', 'top');
-    await vi.waitFor(() => {
-      expect(reserved.at(-1)).toEqual({ edge: 'top', thickness: 52 });
-      expect(placed.at(-1)?.size?.height).toBe(52);
-    });
-  });
-
-  it('keeps no edge when the desk does not grant it screen.reserve', async () => {
-    const reserveEdge = vi.fn();
-    const watched = defineModule({
-      activate: (ctx) => dock.activate({ ...ctx, window: { ...ctx.window, reserveEdge } }),
-    });
-    await createDesk(desk, {
-      modules: [{ manifest: renamed('qordia.dock', ['screen.reserve']), definition: watched }],
-    });
-    await vi.waitFor(() => {
-      expect(document.querySelector('[aria-label="Apps"]')).not.toBeNull();
-    });
-    expect(reserveEdge).not.toHaveBeenCalled();
   });
 });
 
