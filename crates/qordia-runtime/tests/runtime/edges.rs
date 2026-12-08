@@ -99,7 +99,7 @@ fn a_module_window_keeps_its_strip_only_while_it_shows() {
 }
 
 #[test]
-fn a_module_sees_the_work_area_its_strip_gave_back_at_once() {
+fn a_module_sees_the_work_area_as_it_is_now() {
     let (desk, dock) = signed_in();
     reserve(&desk, &dock, Some(&left()));
     show(&desk, &dock, true);
@@ -110,11 +110,8 @@ fn a_module_sees_the_work_area_its_strip_gave_back_at_once() {
     };
     desk.host.plug(vec![keeping_left()]);
     desk.runtime.tick();
-    // The shell has given the strip back, but the desk looks at the monitors only as it ticks.
+    // The shell has given the strip back, between the desk's ticks, as the page hears it.
     desk.host.plug(vec![monitor()]);
-    assert_eq!(work_x(), json!(56));
-    // The module places its window after it gives its strip back, so it sees the change.
-    reserve(&desk, &dock, None);
     assert_eq!(work_x(), json!(0));
 }
 

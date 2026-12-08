@@ -61,11 +61,11 @@ forgotten, so the only sign that it forgot is that it takes a second registratio
   sign-out and quit, gives its strip back with it. One lock holds what each page asked for while
   the runtime decides, from whether the window shows now, and asks the host to keep or give back
   a strip, which waits on no thread of ours, so a window that hides as the desk locks cannot be
-  left keeping a strip. A window goes to its strip once it shows. Once a page has asked to keep or
-  give back a strip, the runtime looks at the monitors again, so the module places its window in
-  the work area as it is now. Windows the change leaves out of reach still wait a whole tick before
-  the desk brings them back, as the window system may move them itself, as it moves the dock
-  (below).
+  left keeping a strip. A window goes to its strip once it shows. A module that lists the monitors
+  gets them as they are now, not as the desk last saw them as it ticked, so it places its window
+  in the work area a strip, or anything else, has just changed. Windows the change leaves out of
+  reach still wait a whole tick before the desk brings them back, as the window system may move
+  them itself, as it moves the dock (below).
 - The Tauri adapter notes the strip each window is to keep as it is asked, and applies the latest
   on the main thread, which owns the windows, as the shell expects. A request made on the main
   thread, as when a page reloads, runs at once, ahead of those waiting for it, which then change

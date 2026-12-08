@@ -245,7 +245,7 @@ impl Runtime {
     /// The monitors as the module window `me` sees them, at its own scale, or at the primary
     /// monitor's until it has opened.
     pub(super) fn monitors_seen_by(&self, me: &InstanceId) -> Vec<wire::Monitor> {
-        let monitors = self.known_monitors();
+        let monitors = self.monitors_now();
         let opened = self.module_windows().registry.window(me).ok();
         let primary = monitors.first().map(|monitor| monitor.dpi);
         let Some(dpi) = opened.map(|window| window.state.corner.dpi).or(primary) else {

@@ -27,11 +27,7 @@ impl Runtime {
         reserved: Option<ReservedEdge>,
     ) -> Result<bool, RuntimeError> {
         let strip = reserved.map(Strip::try_from).transpose()?;
-        let asked = self.note_strip(me, strip);
-        if asked {
-            // So the module places its window in the work area the strip has changed.
-            self.relook_monitors();
-        }
+        self.note_strip(me, strip);
         Ok(self.ports.host.keeps_edges())
     }
 
@@ -70,18 +66,16 @@ impl Runtime {
     }
 
     /// Notes that the page of `me` wants `strip`, or none, and has its window keep or give back
-    /// its strip if it shows and that changes. Answers whether it asked the host.
-    fn note_strip(&self, me: &InstanceId, strip: Option<Strip>) -> bool {
+    /// its strip if it shows and that changes.
+    fn note_strip(&self, me: &InstanceId, strip: Option<Strip>) {
         let mut edges = lock(&self.edges);
         let held = match strip {
             Some(strip) => edges.insert(me.clone(), strip),
             None => edges.remove(me),
         };
-        let asked = (strip.is_some() || held.is_some()) && self.module_showing(me);
-        if asked {
+        if (strip.is_some() || held.is_some()) && self.module_showing(me) {
             self.keep_strip(me, strip);
         }
-        asked
     }
 
     /// Forgets the strips of the module windows in `gone`, which the host gave back with them.

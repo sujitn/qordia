@@ -18,24 +18,16 @@ pub(super) struct Monitors {
 const SETTLING: u8 = 1;
 
 impl Runtime {
-    /// The monitors at the last look, or now if there has been none, with the primary one first.
-    pub(super) fn known_monitors(&self) -> Vec<Monitor> {
-        let seen = lock(&self.monitors).seen.clone();
-        if seen.is_empty() {
-            self.ports.host.monitors()
-        } else {
-            seen
-        }
-    }
-
-    /// Looks at the monitors out of turn, as when a strip has changed a work area.
-    pub(super) fn relook_monitors(&self) {
+    /// The monitors now, with the primary one first, looked at out of turn, as when a module
+    /// places its window: a page may hear that the screen has changed before the desk ticks.
+    pub(super) fn monitors_now(&self) -> Vec<Monitor> {
         let now = self.ports.host.monitors();
         let mut monitors = lock(&self.monitors);
         if monitors.seen != now {
-            monitors.seen = now;
+            monitors.seen.clone_from(&now);
             monitors.settling = SETTLING + 1;
         }
+        now
     }
 
     /// Brings windows back from a monitor that is gone, and has each module window that keeps a
