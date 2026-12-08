@@ -529,7 +529,7 @@ Acceptance:
 - [x] With `RequireSignedManifest`, an unsigned or wrongly signed manifest is refused with a clear error; a signed one opens.
 - [x] A `qordia://` link to a non-allowed origin is refused.
 - [x] A user setting cannot re-enable dev tools that machine policy disabled (property test on precedence).
-- [ ] The generated ADMX template imports into the Group Policy editor. Checked against Microsoft's ADMX schemas by `cargo xtask check codegen`; the import itself is a manual step.
+- [x] The generated ADMX template imports into the Group Policy editor. Imported by hand on Windows 11 (8 Dec 2026). With "Open only signed desks" set there, the real runtime refused an unsigned desk and opened it once signed by `qordia manifest sign`. `cargo xtask check codegen` checks the files against Microsoft's ADMX schemas.
 - [x] After M6: a module with a changed tarball fails to load.
 
 Left open when E2 was done (8 Dec 2026): what M7, M8 and E3 to E7 track as "From E2" TODOs, and the planted-package TODO above. `AllowedManifestOrigins` became `AllowedManifestUrls`, as it holds folders and file URLs too.
