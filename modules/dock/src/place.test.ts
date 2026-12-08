@@ -7,7 +7,7 @@ import {
   defineModule,
 } from '@qordia/module';
 import { createDesk } from '@qordia/testing';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import manifest from '../qordia-module.json';
 import { cleanUp, desk, renamed } from './desk.fixture';
@@ -15,11 +15,18 @@ import dock from './index';
 
 afterEach(cleanUp);
 
+/** Waits long enough for the dock to have done anything it was going to. */
+const quiet = () => new Promise((done) => setTimeout(done, 50));
+
 /**
  * A desk with the dock, whose window notes the strips the dock asks to keep, where it places
- * itself and each time it shows. The desk keeps strips while `keeps.now` says so.
+ * itself and each time it shows. The desk keeps strips while `keeps.now` says so, and calls
+ * `onReserve` as the dock asks it to keep one or give it back. The dock's manifest is `from`.
  */
-async function watchedEdge(keeps: { now: boolean }) {
+async function watchedEdge(
+  keeps: { now: boolean },
+  { from = manifest, onReserve }: { from?: typeof manifest; onReserve?: () => void } = {},
+) {
   const reserved: (ReservedEdge | null)[] = [];
   const placed: Placement[] = [];
   const shows: unknown[] = [];
@@ -35,6 +42,7 @@ async function watchedEdge(keeps: { now: boolean }) {
         },
         reserveEdge: async (edge: ReservedEdge | null) => {
           reserved.push(edge);
+          onReserve?.();
           await ctx.window.reserveEdge(edge);
           return keeps.now;
         },
@@ -47,7 +55,7 @@ async function watchedEdge(keeps: { now: boolean }) {
     },
   });
   await createDesk(desk, {
-    modules: [{ manifest: manifest as ModuleManifest, definition: watched }],
+    modules: [{ manifest: from as ModuleManifest, definition: watched }],
   });
   if (!context) throw new Error('the dock has not activated');
   return { reserved, placed, shows, context };
@@ -117,33 +125,47 @@ describe("the dock's edge", () => {
 });
 
 describe("the dock's edge as the screen changes", () => {
+  // A screen of its own for each test, which tells of its changes, as in WebView2.
+  let changeable: EventTarget;
+  const changed = () => changeable.dispatchEvent(new Event('change'));
+  beforeEach(() => {
+    changeable = Object.assign(new EventTarget(), { onchange: null });
+    vi.stubGlobal('screen', changeable);
+  });
+
   it('places itself again, without showing, where the page hears it, unless it keeps its edge', async () => {
-    const changeable = screen as unknown as EventTarget;
-    Object.defineProperty(changeable, 'onchange', { value: null, configurable: true });
-    const changed = () => changeable.dispatchEvent(new Event('change'));
-    try {
-      const { reserved, placed, shows, context } = await watchedEdge({ now: true });
-      const { settings } = context;
-      await vi.waitFor(() => {
-        expect(shows).toHaveLength(1);
-      });
-      placed.length = 0;
-      changed();
-      await vi.waitFor(() => {
-        expect(placed.at(-1)?.size?.width).toBe(52);
-      });
+    const { reserved, placed, shows, context } = await watchedEdge({ now: true });
+    await vi.waitFor(() => {
       expect(shows).toHaveLength(1);
-      await settings.set('reserve', true);
-      await vi.waitFor(() => {
-        expect([reserved.at(-1), shows.length]).toEqual([{ edge: 'left', thickness: 52 }, 2]);
-      });
-      const asked = reserved.length;
-      placed.length = 0;
-      changed();
-      await new Promise((done) => setTimeout(done, 50));
-      expect([reserved.length, placed]).toEqual([asked, []]);
-    } finally {
-      Reflect.deleteProperty(changeable, 'onchange');
-    }
+    });
+    placed.length = 0;
+    changed();
+    await vi.waitFor(() => {
+      expect(placed.at(-1)?.size?.width).toBe(52);
+    });
+    expect(shows).toHaveLength(1);
+    await context.settings.set('reserve', true);
+    await vi.waitFor(() => {
+      expect([reserved.at(-1), shows.length]).toEqual([{ edge: 'left', thickness: 52 }, 2]);
+    });
+    const asked = reserved.length;
+    placed.length = 0;
+    changed();
+    await quiet();
+    expect([reserved.length, placed]).toEqual([asked, []]);
+  });
+
+  it('does not place itself beside the strip it keeps as the strip changes the screen', async () => {
+    const keeping = structuredClone(manifest);
+    keeping.contributes.settings.reserve.default = true;
+    const { reserved, placed, shows } = await watchedEdge(
+      { now: true },
+      { from: keeping, onReserve: changed },
+    );
+    await vi.waitFor(() => {
+      expect(shows).toHaveLength(1);
+    });
+    await quiet();
+    expect([reserved, placed]).toEqual([[{ edge: 'left', thickness: 52 }], []]);
   });
 });

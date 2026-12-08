@@ -372,8 +372,9 @@ and `screen.reserve` granted, it keeps its edge on Windows, so windows maximise 
 { "source": "@qordia/dock", "settings": { "position": "top", "reserve": true } }
 ```
 
-On Windows, it places itself again as the screen or its work area changes, as when the
-resolution, the taskbar or another app bar changes; the desk moves one that keeps its edge. It
+On Windows, it places itself again, shown or not, as the screen or its work area changes size, as
+when the resolution changes or an app bar comes, goes or changes size. It does not yet follow a
+taskbar or app bar that only moves to another edge. The desk moves a dock that keeps its edge. It
 shows an app's first icon, or the first letter of its title when it has none or it does not load.
 It has no taskbar button: its command `qordia.dock.show` puts it back after the user closes or
 minimises it.

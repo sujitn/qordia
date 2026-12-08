@@ -34,6 +34,7 @@ export function renamed(id: string, withheld: readonly Permission[] = []): Modul
 /** Takes away what a test left on the page. */
 export function cleanUp(): void {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   document.body.replaceChildren();
   document.adoptedStyleSheets = [];
   Reflect.deleteProperty(globalThis, 'fdc3');
