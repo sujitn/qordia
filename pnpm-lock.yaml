@@ -208,7 +208,11 @@ importers:
         specifier: workspace:*
         version: link:../../packages/ui-kit
 
-  packages/cli: {}
+  packages/cli:
+    devDependencies:
+      jose:
+        specifier: 6.2.19
+        version: 6.2.19
 
   packages/module:
     dependencies:

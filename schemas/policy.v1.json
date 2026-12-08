@@ -18,7 +18,7 @@
       "$ref": "#/definitions/Strings",
       "examples": [
         [
-          "{\"kty\":\"EC\",\"crv\":\"P-256\",\"kid\":\"acme-2026\",\"x\":\"NPlpo36RNh_6SEKCbHSkjD69_pJ5z5PVU4ui5HY1c4g\",\"y\":\"mqZW2nOaN7yZ3Ge4FDuoFCxq6SHtuggOHTEKidcQdMs\"}"
+          "{\"kty\":\"EC\",\"crv\":\"P-256\",\"kid\":\"91khzW07t7NAXCGmR9gt3BgE2zeKfckPlTf9E3W_EWE\",\"x\":\"mAJDCm8VdBfkktSnfOespWE1aL_QUWBV-emLLJZ9tjY\",\"y\":\"8iwrm1D8RLxEJ_DeRHWTVp88aV4mFw6IQmbCyJ-lqsE\"}"
         ]
       ]
     },

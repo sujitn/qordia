@@ -1,0 +1,21 @@
+{
+  "allowed": [
+    "https://desks.acme.example/",
+    "https://desks.acme.example/trading/qordia.json",
+    "http://localhost:5173/",
+    "http://127.0.0.1:8080/desks/",
+    "http://[::1]/",
+    "file:///C:/Desks/"
+  ],
+  "refused": [
+    "http://desks.acme.example/",
+    "ftp://desks.acme.example/",
+    "desks/",
+    "./trading/",
+    "C:\\Desks\\trading\\",
+    "https://desks.acme.example/?v=2",
+    "https://desks.acme.example/#trading",
+    "https://desks.acme.example/a%2Fb/",
+    "https://desks.acme.example/a%5cb/"
+  ]
+}

@@ -69,7 +69,8 @@ A desk may be signed: `qordia.json.jws` beside the manifest holds a detached JSO
 manifest's URL. The header lists `qordia.url` in `crit`, so a verifier that does not know it
 refuses. Without the URL, anyone could copy a signed manifest beside bundles of their own, and its
 relative paths would load them with the desk's sign-in. `qordia manifest keygen` and
-`qordia manifest sign` make keys and signatures with Node only.
+`qordia manifest sign` make keys and signatures with Node only. `keygen` names a key by its
+thumbprint (RFC 7638), so `sign` needs only the private key; the runtime compares a `kid` as text.
 
 At each level, the desk opens if its place is allowed and that level does not demand a signature
 (`AllowedManifestUrls`, `RequireSignedManifest`), or if a key the level trusts

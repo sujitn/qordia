@@ -1,5 +1,6 @@
 /**
- * The qordia CLI (dev, add, build, package, doctor). create-qordia-app ships separately in M7. Stub until M7.
+ * The qordia CLI. For now `qordia manifest keygen` and `qordia manifest sign`, which make the keys
+ * and signatures of signed desks; dev, add, build, package and doctor come in M8.
  *
  * @packageDocumentation
  */

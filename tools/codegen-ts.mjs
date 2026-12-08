@@ -65,8 +65,8 @@ function retype(root, pointer, name) {
     throw new Error(`the schema has nothing at ${pointer}`);
   }
   const holder = /** @type {Json} */ (node);
-  delete holder.$ref;
-  holder.tsType = name;
+  delete holder['$ref'];
+  holder['tsType'] = name;
 }
 
 /**
@@ -76,18 +76,18 @@ function retype(root, pointer, name) {
  * @param {Json} root
  */
 function nameLocalRefs(root) {
-  const definitions = /** @type {Record<string, Json | undefined>} */ (root.definitions ?? {});
+  const definitions = /** @type {Record<string, Json | undefined>} */ (root['definitions'] ?? {});
   /** @type {unknown[]} */
   const work = [root];
   for (let node = work.pop(); node !== undefined; node = work.pop()) {
     if (typeof node !== 'object' || node === null) continue;
     const holder = /** @type {Json} */ (node);
-    const ref = holder.$ref;
+    const ref = holder['$ref'];
     if (typeof ref === 'string' && ref.startsWith(LOCAL) && Object.keys(holder).length > 1) {
-      const title = definitions[ref.slice(LOCAL.length)]?.title;
+      const title = definitions[ref.slice(LOCAL.length)]?.['title'];
       if (typeof title !== 'string') throw new Error(`${ref} has no title`);
-      delete holder.$ref;
-      holder.tsType = title;
+      delete holder['$ref'];
+      holder['tsType'] = title;
     }
     work.push(...Object.values(holder));
   }

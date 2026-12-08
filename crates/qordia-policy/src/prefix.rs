@@ -40,21 +40,16 @@ mod tests {
 
     #[test]
     fn only_https_loopback_http_and_files_are_entries() {
-        for good in [
-            "https://a.example/",
-            "http://localhost:5173/",
-            "file:///C:/Desks/",
-        ] {
+        // `qordia manifest sign` checks its places against the same lists.
+        let places: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/fixtures/places.json")).unwrap();
+        let list = |name: &str| places[name].as_array().unwrap().clone();
+        for good in list("allowed") {
+            let good = good.as_str().unwrap();
             assert_eq!(Prefix::parse(good).unwrap().as_str(), good);
         }
-        for bad in [
-            "http://a.example/",
-            "ftp://a.example/",
-            "desks/",
-            "https://a.example/?x=1",
-            "https://a.example/#x",
-            "https://a.example/a%2Fb/",
-        ] {
+        for bad in list("refused") {
+            let bad = bad.as_str().unwrap();
             assert!(Prefix::parse(bad).is_err(), "{bad}");
         }
     }
