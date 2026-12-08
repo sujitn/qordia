@@ -1,5 +1,10 @@
 // @vitest-environment happy-dom
-import { type ModuleContext, type ModuleManifest, defineModule } from '@qordia/module';
+import {
+  type ModuleContext,
+  type ModuleInfo,
+  type ModuleManifest,
+  defineModule,
+} from '@qordia/module';
 import { createDesk } from '@qordia/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -35,12 +40,17 @@ const audit: ModuleManifest = {
   },
 };
 
+/** A permission a desk may grant a module. */
+type Permission = ModuleInfo['permissions'][number];
+
 /**
  * A desk with the launcher and the audit module, where blotter is open and saved as the workspace
  * Morning. `launched` lists each app the desk opened since, and `show` and `hide` watch the
- * launcher's window.
+ * launcher's window. The launcher asks for none of the permissions `withheld`.
  */
-async function launching() {
+async function launching(withheld: readonly Permission[] = []) {
+  const own = manifest as ModuleManifest;
+  const asks = (own.permissions ?? []).filter((asked) => !withheld.includes(asked));
   const launched: string[] = [];
   const audited = vi.fn();
   let context: ModuleContext | undefined;
@@ -57,7 +67,7 @@ async function launching() {
   });
   const started = await createDesk(desk, {
     modules: [
-      { manifest: manifest as ModuleManifest, definition: watched },
+      { manifest: { ...own, permissions: asks }, definition: watched },
       { manifest: audit, definition: handles },
     ],
     onLaunch: (appId) => {
@@ -112,6 +122,7 @@ const press = (target: EventTarget, key: string, isComposing = false) =>
   target.dispatchEvent(new KeyboardEvent('keydown', { key, isComposing, bubbles: true }));
 
 afterEach(() => {
+  vi.restoreAllMocks();
   document.body.replaceChildren();
   document.adoptedStyleSheets = [];
   Reflect.deleteProperty(globalThis, 'fdc3');
@@ -169,6 +180,23 @@ describe('the launcher', () => {
     await show(context);
     globalThis.dispatchEvent(new Event('blur'));
     expect(hide).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('the launcher, as the desk grants it', () => {
+  const apps = ['Blotter (App)', 'Chart (App)'];
+  const workspaces = ['Morning (Workspace)'];
+  const commands = ['Show the audit log (Command)', 'Export the audit log (Command)'];
+  it.each<[readonly Permission[], string[]]>([
+    [['apps.launch'], [...workspaces, ...commands]],
+    [['workspaces.manage'], [...apps, ...commands]],
+    [['apps.launch', 'workspaces.manage'], commands],
+  ])('lists what it may open without %j', async (withheld, expected) => {
+    const logged = vi.spyOn(console, 'error');
+    const { context } = await launching(withheld);
+    await show(context);
+    expect(listed()).toEqual(expected);
+    expect(logged).not.toHaveBeenCalled();
   });
 });
 

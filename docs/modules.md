@@ -390,7 +390,8 @@ the desk's apps, the user's saved workspaces and the other modules' commands who
 they typed. Enter opens or runs the first, the arrow keys move between them, and Escape, or going
 to another window, hides it. Its command `qordia.launcher.show`, first in the tray menu and on
 Ctrl+Space, shows it.
-It needs `apps.launch` and `workspaces.manage`.
+It asks for `apps.launch` and `workspaces.manage`, and lists apps and workspaces only where the desk
+grants them.
 
 `@qordia/inspector` shows a developer [the desk as it is](#inspecting-the-desk): its windows,
 modules, channels with their contexts, listeners and activity, read again each second while its

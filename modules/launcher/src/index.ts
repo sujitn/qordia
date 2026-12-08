@@ -35,7 +35,10 @@ function top(monitors: Monitor[]): Required<Placement> | undefined {
 
 const failed = failures('the launcher');
 
-/** Everything the launcher can find now: the apps, then the workspaces, then the commands. */
+/**
+ * Everything the launcher can find now: the apps, then the workspaces, then the commands. It
+ * lists apps and workspaces only with the permissions for them.
+ */
 async function everything(ctx: ModuleContext): Promise<Found[]> {
   const { windows, workspaces, commands, module } = ctx;
   const none = (doing: string) => (error: unknown) => {
@@ -43,8 +46,10 @@ async function everything(ctx: ModuleContext): Promise<Found[]> {
     return [];
   };
   const [apps, saved, runnable] = await Promise.all([
-    windows.apps().catch(none('list the apps')),
-    workspaces.list().catch(none('list the workspaces')),
+    module.permissions.includes('apps.launch') ? windows.apps().catch(none('list the apps')) : [],
+    module.permissions.includes('workspaces.manage')
+      ? workspaces.list().catch(none('list the workspaces'))
+      : [],
     commands.list().catch(none('list the commands')),
   ]);
   return [
