@@ -49,7 +49,11 @@ impl HttpFetch {
     ///
     /// [`FetchError::Failed`] when the TLS stack cannot be set up.
     pub fn new(timeout: Duration) -> Result<Self, FetchError> {
+        // One fetch may be given longer than `timeout`: these still end a server that stalls.
         let client = client(Policy::custom(redirect), timeout, Connections::Kept)
+            .connect_timeout(timeout)
+            .read_timeout(timeout)
+            .build()
             .map_err(|error| FetchError::Failed(error.to_string()))?;
         Ok(Self { client, timeout })
     }
@@ -89,24 +93,19 @@ enum Connections {
 /// Well short of the 5 s a Node server keeps an idle connection open.
 const BRIEFLY: Duration = Duration::from_secs(1);
 
-/// Every client of the desk is made here, so they all use the same TLS and proxy settings.
+/// Every client of the desk is made from here, so they all use the same TLS and proxy settings.
 fn client(
     redirects: Policy,
     timeout: Duration,
     connections: Connections,
-) -> reqwest::Result<reqwest::Client> {
+) -> reqwest::ClientBuilder {
     let client = reqwest::Client::builder().redirect(redirects);
     let client = match connections {
         Connections::Kept => client,
         Connections::Briefly => client.pool_idle_timeout(BRIEFLY),
         Connections::EachRequest => client.pool_max_idle_per_host(0),
     };
-    // A client's total time may be longer for one request: these still end a server that stalls.
-    client
-        .timeout(timeout)
-        .connect_timeout(timeout)
-        .read_timeout(timeout)
-        .build()
+    client.timeout(timeout)
 }
 
 /// The body of `response`, or `None` if it is longer than `max_bytes`. The client's timeout ends a

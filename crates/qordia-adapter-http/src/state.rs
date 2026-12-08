@@ -71,6 +71,7 @@ impl HttpStateService {
         // which fails the request. A failed write is not simply sent again, as it may have
         // landed: it is conditional, so the repeat would come back stale.
         let client = client(Policy::none(), TIMEOUT, Connections::Briefly)
+            .build()
             .map_err(|error| StoreError::unavailable(&error))?;
         Ok(Self {
             client,
