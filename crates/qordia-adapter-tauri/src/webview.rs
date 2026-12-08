@@ -176,14 +176,14 @@ mod tests {
                 assert!(!visits(kind, home, &served(scheme, "/")), "{scheme}");
             }
         }
-        let elsewhere = format!("{module}.acme.example/");
-        for page in [
-            "https://login.acme.example/",
-            "http://localhost:5173/",
-            &elsewhere,
-        ] {
+        for page in ["https://login.acme.example/", "http://localhost:5173/"] {
             assert!(visits(Kind::App, &app, page));
             assert!(!visits(Kind::Module, &module, page));
         }
+        // An address that only starts with the module's origin is not its page. On Windows it is
+        // a site of its own, where an app may go; elsewhere it is on the module's scheme.
+        let elsewhere = format!("{module}.acme.example/");
+        assert_eq!(visits(Kind::App, &app, &elsewhere), cfg!(windows));
+        assert!(!visits(Kind::Module, &module, &elsewhere));
     }
 }
