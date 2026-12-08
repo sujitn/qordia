@@ -113,6 +113,11 @@ fn a_module_sees_the_work_area_as_it_is_now() {
     // The shell has given the strip back, between the desk's ticks, as the page hears it.
     desk.host.plug(vec![monitor()]);
     assert_eq!(work_x(), json!(0));
+    // A host that cannot tell leaves the module the monitors seen last, as the desk ticks too.
+    desk.host.plug(vec![]);
+    assert_eq!(work_x(), json!(0));
+    desk.runtime.tick();
+    assert_eq!(work_x(), json!(0));
 }
 
 /// The primary monitor with the strip `left` keeps out of its work area.

@@ -13,40 +13,47 @@ pub(super) struct Monitors {
     settling: u8,
 }
 
+impl Monitors {
+    /// Notes `now` as seen, unless the host could not tell, and answers whether they changed. A
+    /// change waits `settling` ticks.
+    fn note(&mut self, now: &[Monitor], settling: u8) -> bool {
+        if now.is_empty() || self.seen == now {
+            return false;
+        }
+        now.clone_into(&mut self.seen);
+        self.settling = settling;
+        true
+    }
+}
+
 /// The ticks a change seen as the desk ticks waits, as the window system may bring windows back
 /// itself. A change seen between ticks waits one more, so it gets a whole tick too.
 const SETTLING: u8 = 1;
 
 impl Runtime {
     /// The monitors now, with the primary one first, looked at out of turn, as when a module
-    /// places its window: a page may hear that the screen has changed before the desk ticks.
+    /// places its window: a page may hear that the screen has changed before the desk ticks. The
+    /// last ones seen, if the host cannot tell.
     pub(super) fn monitors_now(&self) -> Vec<Monitor> {
         let now = self.ports.host.monitors();
         let mut monitors = lock(&self.monitors);
-        if monitors.seen != now {
-            monitors.seen.clone_from(&now);
-            monitors.settling = SETTLING + 1;
-        }
-        now
+        monitors.note(&now, SETTLING + 1);
+        monitors.seen.clone()
     }
 
     /// Brings windows back from a monitor that is gone, and has each module window that keeps a
     /// strip keep it again. The window system may bring windows back itself, so it has until the
-    /// next tick.
+    /// next tick. A host that cannot tell the monitors changes nothing.
     pub(super) fn check_monitors(&self) {
         let now = self.ports.host.monitors();
         let mut monitors = lock(&self.monitors);
-        let look = if monitors.seen == now {
-            let settling = monitors.settling;
-            monitors.settling = settling.saturating_sub(1);
-            settling == 1
-        } else {
-            monitors.settling = SETTLING;
-            false
-        };
-        monitors.seen.clone_from(&now);
+        if now.is_empty() || monitors.note(&now, SETTLING) {
+            return;
+        }
+        let settling = monitors.settling;
+        monitors.settling = settling.saturating_sub(1);
         drop(monitors);
-        if !look {
+        if settling != 1 {
             return;
         }
         let open: Vec<Window> = self.registry().open_windows().collect();
