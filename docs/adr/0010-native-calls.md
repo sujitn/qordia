@@ -79,8 +79,8 @@ forgotten, so the only sign that it forgot is that it takes a second registratio
   probe, which fits Windows keeping ordinary windows in work-area coordinates. So the adapter puts
   a window back in its strip as it moves or resizes in the two seconds after each claim, at most
   three times, unless it is minimised. In the probe the dock went back once for each claim and
-  stayed. A later move, as after the display changes, is left alone until the module claims its
-  strip again. A tool window (`WS_EX_TOOLWINDOW`) may not be moved at all; that is untested.
+  stayed. A later move is left alone until the strip is kept again (below). A tool window
+  (`WS_EX_TOOLWINDOW`) may not be moved at all; that is untested.
 - A new strip leaves the title bars of some windows out of the work area, and the desk brings back
   the windows the user cannot reach. The window host reports whether a window is maximised as it
   reports its size, and the runtime leaves a maximised window to the system: it does not bring one
@@ -95,18 +95,27 @@ forgotten, so the only sign that it forgot is that it takes a second registratio
   and still restores to where it was. Other programs' windows are left to the system.
 - If the runtime dies without giving the edge back, the shell gives it back: in a test, the work
   area was whole again within a second of the process being killed.
-- With no notifications, the module claims its edge again whenever it arranges itself. The dock
-  does when its position setting or its scale changes and when it is shown.
+- With no notifications, the desk watches the work area instead. Once the monitors settle after a
+  change, as the runtime already waits for before it brings windows back, it has each module
+  window that shows keep its strip again, as for a claim (above), so a bar the shell has forgotten
+  is registered again. Keeping the same strip again changes no work area, so this stops after one
+  more round. A module also claims its edge again whenever it arranges itself.
+- If the shell refuses a strip, as when Explorer is not running, the adapter logs it, keeps none,
+  and puts the window all along its edge of the work area, over other windows, as the module
+  expects it there. It keeps the strip once the shell grants one, as the work area changes when
+  Explorer is back.
 - `@qordia/dock` has a `reserve` setting, off by default, and asks for `screen.reserve`.
 
 ## Consequences
 
 - One crate may hold `unsafe` code. Review treats a change there like a change to this ADR.
-- When Explorer restarts it forgets every app bar, and we do not hear it. The dock's strip is free
-  again until the dock arranges itself, as when the user shows it from its command or the desk
-  locks and unlocks.
-- Without the shell's notifications, a strip stays where it was claimed when the display changes,
-  until the module claims it again.
+- A strip follows the display, the taskbar and Explorer restarting once the monitors settle, a
+  tick or two after the change rather than at once. In the probe, the shell was told to forget the
+  dock's bar, and the desk had it again within a second. Another app bar took the same edge: the
+  system moved the dock into the work area beside it, the desk put the dock back at the edge
+  within three seconds, and neither moved again. Explorer itself was not restarted.
+- A lasting refusal is untested: the probe's stand-in, the dock's window registered by another
+  process, made the shell refuse the dock once and take its next request 40 ms later.
 - On the display of a disconnected remote session, Windows did not fit a maximised app to the
   work area as a top strip appeared: after the dock moved there from the left, and after an
   unlock, where apps show again maximised to the whole work area before the dock claims its strip.

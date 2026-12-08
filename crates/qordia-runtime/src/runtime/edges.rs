@@ -51,6 +51,19 @@ impl Runtime {
         }
     }
 
+    /// Has each module window that shows keep its strip again, as the monitors have changed: the
+    /// shell may have forgotten the strips, as when Explorer restarts, or would grant them
+    /// elsewhere, as when the screen or the taskbar changes. Keeping a strip changes the work
+    /// area only while the shell grants it elsewhere, so this asks again at most once more.
+    pub(super) fn keep_strips_again(&self) {
+        let edges = lock(&self.edges);
+        for (me, strip) in edges.iter() {
+            if self.module_showing(me) {
+                self.keep_strip(me, Some(*strip));
+            }
+        }
+    }
+
     /// Forgets the strip the page of `me` asked for, as the page has gone, and gives it back.
     pub(super) fn edge_left(&self, me: &InstanceId) {
         self.note_strip(me, None);

@@ -105,8 +105,9 @@ mod shell {
     }
 
     /// Has `window`, of `instance`, keep the strip it is to keep and go there, or give its strip
-    /// back. It logs what fails, and then keeps none, unless a newer strip has been asked for
-    /// since: the window shows or hides all the same.
+    /// back. It logs what fails and keeps none, and unless a newer strip has been asked for since,
+    /// lays the window along the edge over other windows, as the module that asked does not place
+    /// it. The window shows or hides all the same.
     pub(crate) fn apply<R: Runtime>(window: &WebviewWindow<R>, instance: &InstanceId) {
         let app = window.app_handle();
         let edges = app.state::<Edges>();
@@ -118,12 +119,31 @@ mod shell {
         if let Err(error) = keep(window, instance, strip) {
             tracing::warn!(%instance, %error, "cannot keep an edge of the screen");
             let mut wanted = lock(&edges.wanted);
-            if wanted.get(instance) == Some(&strip) {
+            let latest = wanted.get(instance) == Some(&strip);
+            if latest {
                 wanted.remove(instance);
             }
             drop(wanted);
             give_back(app, instance);
+            if latest && let Err(error) = lie_along(window, strip) {
+                tracing::warn!(%instance, %error, "cannot put a window along an edge of the screen");
+            }
         }
+    }
+
+    /// Puts `window` all along the edge of `strip` in the primary monitor's work area.
+    fn lie_along<R: Runtime>(window: &WebviewWindow<R>, strip: Strip) -> tauri::Result<()> {
+        let Some(primary) = primary(window)? else {
+            return Ok(());
+        };
+        put(
+            window,
+            along(primary.work, strip.edge(), strip.depth(&primary)),
+        )
+    }
+
+    fn primary<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<Option<Monitor>> {
+        Ok(window.primary_monitor()?.as_ref().map(crate::host::monitor))
     }
 
     /// Registers `window` as an app bar, or again if the shell has forgotten it, has it keep
@@ -137,8 +157,7 @@ mod shell {
         let refused = |what: &str| -> tauri::Error {
             std::io::Error::other(format!("the shell {what}")).into()
         };
-        let primary = window.primary_monitor()?;
-        let primary = crate::host::monitor(&primary.ok_or_else(|| refused("lists no monitor"))?);
+        let primary = primary(window)?.ok_or_else(|| refused("lists no monitor"))?;
         let edges = window.state::<Edges>();
         let held = lock(&edges.bars).remove(instance);
         let bar = if let Some(Held { bar, .. }) = held {

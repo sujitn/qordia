@@ -33,6 +33,11 @@ pub(crate) fn left() -> ReservedEdge {
     }
 }
 
+/// The strip of [`left`].
+pub(crate) fn strip() -> Strip {
+    Strip::try_from(left()).unwrap()
+}
+
 /// What the desk asked the host to keep, give back, show or hide since the last look.
 pub(crate) fn asked(desk: &Desk) -> Vec<Request> {
     let requests = desk.host.take().into_iter();
@@ -54,7 +59,7 @@ pub(crate) fn show(desk: &Desk, me: &InstanceId, shown: bool) {
 #[test]
 fn a_module_window_keeps_its_strip_only_while_it_shows() {
     let (desk, dock) = signed_in();
-    let strip = Strip::try_from(left()).unwrap();
+    let strip = strip();
     let (kept, given_back) = (
         Request::Reserve(dock.clone(), Some(strip)),
         Request::Reserve(dock.clone(), None),
@@ -103,15 +108,7 @@ fn a_module_sees_the_work_area_its_strip_gave_back_at_once() {
             .ok()[0]["work"]["x"]
             .clone()
     };
-    let keeping = Monitor {
-        work: Area {
-            x: 56,
-            width: 1864,
-            ..monitor().area
-        },
-        ..monitor()
-    };
-    desk.host.plug(vec![keeping]);
+    desk.host.plug(vec![keeping_left()]);
     desk.runtime.tick();
     // The shell has given the strip back, but the desk looks at the monitors only as it ticks.
     desk.host.plug(vec![monitor()]);
@@ -119,6 +116,46 @@ fn a_module_sees_the_work_area_its_strip_gave_back_at_once() {
     // The module places its window after it gives its strip back, so it sees the change.
     reserve(&desk, &dock, None);
     assert_eq!(work_x(), json!(0));
+}
+
+/// The primary monitor with the strip `left` keeps out of its work area.
+fn keeping_left() -> Monitor {
+    Monitor {
+        work: Area {
+            x: 56,
+            width: 1864,
+            ..monitor().area
+        },
+        ..monitor()
+    }
+}
+
+#[test]
+fn a_shown_window_keeps_its_strip_again_once_the_monitors_settle_after_a_change() {
+    let (desk, dock) = signed_in();
+    reserve(&desk, &dock, Some(&left()));
+    show(&desk, &dock, true);
+    let kept = Request::Reserve(dock.clone(), Some(strip()));
+    // What the desk asks the host to keep as the monitors change to `monitors` and settle, and
+    // as it ticks on.
+    let after = |monitors: Monitor| {
+        desk.host.take();
+        desk.host.plug(vec![monitors]);
+        desk.runtime.tick();
+        let first = asked(&desk);
+        desk.runtime.tick();
+        let settled = asked(&desk);
+        (0..3).for_each(|_| desk.runtime.tick());
+        (first, settled, asked(&desk))
+    };
+    // The shell grants the strip, as the window first keeps it.
+    assert_eq!(after(keeping_left()), (vec![], vec![kept.clone()], vec![]));
+    // The shell forgets it, as when Explorer restarts, and grants it once more.
+    assert_eq!(after(monitor()), (vec![], vec![kept.clone()], vec![]));
+    assert_eq!(after(keeping_left()), (vec![], vec![kept], vec![]));
+    // A hidden window keeps none.
+    show(&desk, &dock, false);
+    assert_eq!(after(monitor()), (vec![], vec![], vec![]));
 }
 
 #[test]

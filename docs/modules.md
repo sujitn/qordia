@@ -106,7 +106,10 @@ if (!kept) {
 }
 ```
 
-The desk does not hear when the taskbar moves, so ask again as your module arranges its window.
+When the screen, the taskbar or another app bar changes, or Explorer restarts, the desk keeps the
+strip again once the monitors settle, and puts the window there. If the shell refuses the strip, as
+when Explorer is not running, the window lies along the edge over other windows until the shell
+grants one.
 
 ## Its context
 

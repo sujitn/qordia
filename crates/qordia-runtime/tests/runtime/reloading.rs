@@ -4,11 +4,10 @@ use std::path::Path;
 use std::sync::Arc;
 
 use qordia_core::InstanceId;
-use qordia_windows::Strip;
 use qordia_windows::fakes::Request;
 use serde_json::json;
 
-use crate::edges::{asked, left, reserve, show};
+use crate::edges::{asked, left, reserve, show, strip};
 use crate::inspecting::{activity, inspect, once};
 use crate::loading::{listing, load_listed};
 use crate::support::{Desk, desk_with, no_fetch, sign_in_settings, signed_in_on};
@@ -105,6 +104,9 @@ fn a_reloaded_module_window_gives_its_strip_back_till_its_new_page_asks() {
     let (desk, clock) = clock_desk(root.path(), true);
     reserve(&desk, &clock, Some(&left()));
     show(&desk, &clock, true);
+    // The monitors settle, so the window keeps its strip again only as they change.
+    desk.runtime.tick();
+    desk.runtime.tick();
     desk.host.take();
     write(root.path(), "index.js", "export default { ticks: true };");
     assert_eq!(reloads(&desk), []);
@@ -118,6 +120,5 @@ fn a_reloaded_module_window_gives_its_strip_back_till_its_new_page_asks() {
     show(&desk, &clock, true);
     assert_eq!(asked(&desk), [Request::Show(clock.clone(), true)]);
     reserve(&desk, &clock, Some(&left()));
-    let strip = Strip::try_from(left()).unwrap();
-    assert_eq!(asked(&desk), [Request::Reserve(clock, Some(strip))]);
+    assert_eq!(asked(&desk), [Request::Reserve(clock, Some(strip()))]);
 }

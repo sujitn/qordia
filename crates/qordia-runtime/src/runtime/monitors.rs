@@ -38,8 +38,9 @@ impl Runtime {
         }
     }
 
-    /// Brings windows back from a monitor that is gone. The window system may do so itself, so it
-    /// has until the next tick.
+    /// Brings windows back from a monitor that is gone, and has each module window that keeps a
+    /// strip keep it again. The window system may bring windows back itself, so it has until the
+    /// next tick.
     pub(super) fn check_monitors(&self) {
         let now = self.ports.host.monitors();
         let mut monitors = lock(&self.monitors);
@@ -64,5 +65,6 @@ impl Runtime {
                 let _moved = host.move_to(&window.instance, Spot::Corner(corner));
             }
         }
+        self.keep_strips_again();
     }
 }
