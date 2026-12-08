@@ -18,6 +18,7 @@ mod loading;
 mod modules;
 mod monitors;
 mod notifications;
+mod pinning;
 mod reloading;
 mod session;
 mod settings;

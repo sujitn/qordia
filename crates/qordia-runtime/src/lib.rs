@@ -16,9 +16,13 @@ pub mod fakes;
 #[cfg(not(target_arch = "wasm32"))]
 mod files;
 #[cfg(not(target_arch = "wasm32"))]
+mod folders;
+#[cfg(not(target_arch = "wasm32"))]
 mod icons;
 #[cfg(not(target_arch = "wasm32"))]
 mod load;
+#[cfg(not(target_arch = "wasm32"))]
+mod pinned;
 #[cfg(not(target_arch = "wasm32"))]
 mod policy;
 mod reloading;
@@ -33,6 +37,8 @@ pub use events::{Event, EventSink, Hotkeys, SystemNotifier};
 pub use files::{ReadError, inside, read_file};
 #[cfg(not(target_arch = "wasm32"))]
 pub use load::{Fetch, FetchError, Fetched, LoadError, load_bytes, load_manifest, load_modules};
+#[cfg(not(target_arch = "wasm32"))]
+pub use pinned::forget_unpinned;
 #[cfg(not(target_arch = "wasm32"))]
 pub use policy::load_policy;
 pub use runtime::{Answer, Caller, Chosen, Ports, Reply, Runtime, TICK};

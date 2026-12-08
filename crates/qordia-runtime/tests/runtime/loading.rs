@@ -47,7 +47,7 @@ pub(crate) fn listing(modules: &Value) -> Value {
 
 /// The desk `desk`, its manifest at `at`, with the modules it loads through `fetch` on a runtime
 /// at [`VERSION`] whose own modules are in `own`, started with `--dev` when `dev` is set, under
-/// `policies`, and why the others were left out.
+/// `policies`, and why the others were left out. Pinned modules are kept in `pinned` beside it.
 pub(crate) fn load_listed(
     at: &Path,
     desk: &Value,
@@ -59,7 +59,16 @@ pub(crate) fn load_listed(
     let location = Url::from_file_path(at).unwrap();
     let manifest = qordia_manifest::parse(desk.to_string().as_bytes(), &location).unwrap();
     let version = VERSION;
-    let loading = load_modules(&manifest, &version, fetch, own, dev, policies);
+    let pinned = at.with_file_name("pinned");
+    let loading = load_modules(
+        &manifest,
+        &version,
+        fetch,
+        own,
+        Some(&pinned),
+        dev,
+        policies,
+    );
     let (registry, left_out) = now(loading);
     (manifest, registry, left_out)
 }

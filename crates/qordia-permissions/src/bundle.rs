@@ -16,9 +16,36 @@ pub enum PathRejection {
     /// After percent-decoding, the path is not UTF-8.
     #[error("the path is not valid UTF-8")]
     NotUtf8,
-    /// A segment is empty, `.` or `..`, or contains `\`, `:` or NUL.
+    /// A segment is not a plain name: see [`is_plain_name`].
     #[error("the path segment {0:?} is not allowed")]
     Segment(String),
+}
+
+/// Whether `name`, a part of a path in a bundle or a module, names a file or folder plainly on
+/// every system: not empty; no separator, drive, wildcard or control character; not ending in a
+/// dot, as `.` and `..` do, or in a space, which Windows drops; and not a device of Windows, such
+/// as `con.js` or `com1`.
+#[must_use]
+pub fn is_plain_name(name: &str) -> bool {
+    let odd = |c: char| c.is_control() || r#"\/:*?"<>|"#.contains(c);
+    let stem = name.split('.').next().unwrap_or(name);
+    !name.is_empty() && !name.ends_with(['.', ' ']) && !name.chars().any(odd) && !is_device(stem)
+}
+
+/// Whether `stem`, a name up to its first dot, names a device of Windows.
+fn is_device(stem: &str) -> bool {
+    let stem = stem.trim_end().to_ascii_lowercase();
+    let port = stem
+        .strip_prefix("com")
+        .or_else(|| stem.strip_prefix("lpt"));
+    let mut number = port.unwrap_or_default().chars();
+    let is_port = matches!((number.next(), number.next()),
+        (Some(digit), None) if digit.is_ascii_digit() || "¹²³".contains(digit));
+    is_port
+        || matches!(
+            stem.as_str(),
+            "con" | "prn" | "aux" | "nul" | "conin$" | "conout$"
+        )
 }
 
 /// Maps the path of a request on a bundle origin, such as `/assets/app.js`, to a file path
@@ -38,9 +65,7 @@ pub fn bundle_file(request_path: &str) -> Result<String, PathRejection> {
     if file.is_empty() || file.ends_with('/') {
         file.push_str(INDEX);
     }
-    let plain =
-        |segment: &str| !matches!(segment, "" | "." | "..") && !segment.contains(['\\', ':', '\0']);
-    if let Some(bad) = file.split('/').find(|segment| !plain(segment)) {
+    if let Some(bad) = file.split('/').find(|segment| !is_plain_name(segment)) {
         return Err(PathRejection::Segment(bad.to_owned()));
     }
     debug_assert!(!file.starts_with('/') && !file.is_empty());
@@ -85,6 +110,10 @@ mod tests {
             "/x:stream",
             "/x%00.js",
             "/a/%2e",
+            "/x.",
+            "/x%20",
+            "/a%2a.js",
+            "/lpt%C2%B9.txt",
         ] {
             assert!(
                 matches!(bundle_file(path), Err(PathRejection::Segment(_))),
@@ -92,6 +121,32 @@ mod tests {
             );
         }
         assert_eq!(bundle_file("/%ff"), Err(PathRejection::NotUtf8));
+    }
+
+    #[test]
+    fn names_like_devices_are_plain_unless_they_are_one() {
+        for name in [
+            "con1.js",
+            "comma.js",
+            "com10",
+            "lpt",
+            "x.con",
+            "a. b",
+            "my file.json",
+        ] {
+            assert!(is_plain_name(name), "{name}");
+        }
+        for name in [
+            "aux",
+            "Nul.txt",
+            "com0",
+            "LPT9.js",
+            "com\u{b3}",
+            "con .js",
+            "CONIN$",
+        ] {
+            assert!(!is_plain_name(name), "{name}");
+        }
     }
 
     #[test]

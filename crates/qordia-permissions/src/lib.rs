@@ -17,7 +17,7 @@ use qordia_manifest::{App, AppSource, Permission, for_modules_only};
 use qordia_modules::{Loaded, ModuleId};
 use qordia_types::state_event_v1::StateScope;
 
-pub use bundle::{PathRejection, bundle_file};
+pub use bundle::{PathRejection, bundle_file, is_plain_name};
 pub use command::Command;
 use command::Grant;
 

@@ -59,8 +59,8 @@
       "examples": [true]
     },
     "StateLocalMode": {
-      "description": "The most a desk may keep on this computer. With memory, layouts and state stay off the disk whatever the desk's manifest says, and come back only from the state service.",
-      "x-display-name": "What desks may keep on disk",
+      "description": "How much of its layouts and state a desk may keep on this computer. With memory, they stay off the disk whatever the desk's manifest says, and come back only from the state service.",
+      "x-display-name": "What state desks may keep on disk",
       "$ref": "platform-manifest.v1.json#/definitions/LocalMode",
       "examples": ["memory"]
     },

@@ -11,6 +11,7 @@ use qordia_workspace::{Key, PlatformId};
 use url::Url;
 
 use crate::hotkey::Hotkey;
+use crate::integrity::Integrity;
 
 /// Marker for [`WorkspaceId`].
 pub enum WorkspaceKind {}
@@ -134,7 +135,7 @@ impl ModuleEntry {
     }
 }
 
-/// Where a module comes from. Each holds a `qordia-module.json`.
+/// Where a module comes from. Each holds a `qordia-module.json`, a `.tgz` once unpacked.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ModuleSource {
     /// An npm package, by name, such as `@qordia/dock`.
@@ -144,6 +145,13 @@ pub enum ModuleSource {
     Folder(Url),
     /// A folder on the network, ending in `/`: https, or http on a loopback host.
     Remote(Url),
+    /// A module's `.tgz`, local or on the network, which runs only if it matches its integrity.
+    Pinned {
+        /// The `.tgz`.
+        tarball: Url,
+        /// What it hashes to.
+        integrity: Integrity,
+    },
 }
 
 /// How the desk's user signs in, through an OIDC provider.

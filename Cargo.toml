@@ -34,6 +34,10 @@ qordia-workspace = { path = "crates/qordia-workspace" }
 apple-native-keyring-store = { version = "1", features = ["keychain"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 base64 = "0.23"
+# The local data folder of a desk, where Tauri keeps it, before the app is built.
+dirs = "7"
+# Unpacks the .tgz of a pinned module; the Rust backend, so no C compiler is needed.
+flate2 = "1.1"
 futures-util = { version = "0.3", default-features = false }
 getrandom = "0.4"
 jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
@@ -63,6 +67,8 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 serde_path_to_error = "0.1"
 sha2 = "0.11"
 syn = "2"
+# Reads the .tgz of a pinned module. Without xattr: a module's files carry no attributes.
+tar = { version = "0.4.46", default-features = false }
 tauri = "2.13"
 tauri-build = "2.8"
 tauri-plugin = "2.8"

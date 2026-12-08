@@ -81,17 +81,17 @@ pub(crate) fn admit(manifest: &mut Manifest, policies: &Policies) -> Result<(), 
 }
 
 /// Where the module listed as `source`, found in `folder`, comes from: a folder among the
-/// runtime's own modules in `own` is one of them.
+/// runtime's own modules in `own` is one of them, and a pinned module comes from its `.tgz`
+/// wherever it is unpacked.
 pub(crate) fn origin<'a>(
-    source: &ModuleSource,
+    source: &'a ModuleSource,
     folder: &'a Url,
     own: Option<&Path>,
 ) -> ModuleOrigin<'a> {
     let own = own.and_then(|own| Url::from_directory_path(own).ok());
-    if own.is_some_and(|own| qordia_manifest::inside(&own, folder)) {
-        return ModuleOrigin::Own;
-    }
     match source {
+        ModuleSource::Pinned { tarball, .. } => ModuleOrigin::Pinned(tarball),
+        _ if own.is_some_and(|own| qordia_manifest::inside(&own, folder)) => ModuleOrigin::Own,
         ModuleSource::Remote(_) => ModuleOrigin::Remote(folder),
         ModuleSource::Folder(_) => ModuleOrigin::Folder,
         ModuleSource::Package(_) => ModuleOrigin::Package,

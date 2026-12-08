@@ -188,11 +188,10 @@ fn modules_load_only_from_where_policy_allows() {
             .check_module_origin(ModuleOrigin::Pinned(&registry))
             .is_ok()
     );
-    assert!(
-        registries
-            .check_module_origin(ModuleOrigin::Package)
-            .is_ok()
-    );
+    let local = url("file:///C:/desks/fx/modules/audit-1.0.0.tgz");
+    for origin in [ModuleOrigin::Package, ModuleOrigin::Pinned(&local)] {
+        assert!(registries.check_module_origin(origin).is_ok(), "{origin:?}");
+    }
     let refused = refusal(registries.check_module_origin(ModuleOrigin::Remote(&elsewhere)));
     assert_eq!(refused.key, "AllowedModuleRegistries");
 }

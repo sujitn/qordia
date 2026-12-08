@@ -139,11 +139,16 @@ pub enum Limit {
     SignatureBytes,
     /// Largest file of policy, JSON or a property list, in bytes (1 MiB).
     PolicyBytes,
+    /// Largest module pinned by its integrity, in bytes: its `.tgz`, and what that unpacks to,
+    /// the headers of its files included (32 MiB).
+    ModuleBytes,
+    /// Most files and folders in a module's `.tgz`.
+    ModuleFiles,
 }
 
 impl Limit {
     /// Every limit, so tests can hit each one.
-    pub const ALL: [Self; 62] = [
+    pub const ALL: [Self; 64] = [
         Self::ContextPayloadBytes,
         Self::ListenersPerChannel,
         Self::WindowsPerApp,
@@ -206,6 +211,8 @@ impl Limit {
         Self::PolicyEntryBytes,
         Self::SignatureBytes,
         Self::PolicyBytes,
+        Self::ModuleBytes,
+        Self::ModuleFiles,
     ];
 
     /// The largest allowed value.
@@ -218,7 +225,7 @@ impl Limit {
             | Self::ManifestBytes
             | Self::IconBytes
             | Self::PolicyBytes => 1024 * 1024,
-            Self::BundleFileBytes => 32 * 1024 * 1024,
+            Self::BundleFileBytes | Self::ModuleBytes => 32 * 1024 * 1024,
             Self::DocumentBytes => 4 * 1024 * 1024,
             Self::StateBytes | Self::NotificationBytes | Self::DockIconBytes => 64 * 1024,
             Self::MessageBytes => 1024 * 1024 + 64 * 1024,
@@ -267,7 +274,7 @@ impl Limit {
             Self::NotificationButtons => 4,
             Self::DeskIdLength | Self::StateDepth => 100,
             Self::DocumentDepth => 120,
-            Self::PolicyEntries => 1000,
+            Self::PolicyEntries | Self::ModuleFiles => 1000,
             Self::PolicyEntryBytes => 4096,
             Self::SignatureBytes => 16 * 1024,
         }

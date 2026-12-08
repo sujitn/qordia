@@ -28,8 +28,8 @@ use qordia_core::Limit;
 use qordia_manifest::{LocalMode, Manifest};
 use qordia_modules::Registry;
 use qordia_runtime::{
-    ManifestSource, Ports, Runtime, StateSync, dev_flag, load_bytes, load_manifest, load_modules,
-    load_policy, manifest_source, sign_in_link,
+    ManifestSource, Ports, Runtime, StateSync, dev_flag, forget_unpinned, load_bytes,
+    load_manifest, load_modules, load_policy, manifest_source, sign_in_link,
 };
 use tauri::image::Image;
 use tauri::plugin::TauriPlugin;
@@ -69,11 +69,21 @@ fn start(args: &[String]) -> Result<(), String> {
     let mut context = identify(context, manifest.desk_id());
     context.config_mut().product_name = Some(manifest.platform().name.clone());
     let own = own_modules(&context);
+    let pinned = pinned_modules(&context);
     // At once, so a slow server holds the desk up for two fetch timeouts at most: the modules'
-    // manifests, then their icons.
+    // manifests, then their icons. Only a large pinned module, loaded for the first time, takes
+    // longer.
     let (icon, (modules, left_out)) = tauri::async_runtime::block_on(futures_util::future::join(
         desk_icon(&manifest, &fetch),
-        load_modules(&manifest, &version, &fetch, own.as_deref(), dev, &policies),
+        load_modules(
+            &manifest,
+            &version,
+            &fetch,
+            own.as_deref(),
+            pinned.as_deref(),
+            dev,
+            &policies,
+        ),
     ));
     let unmanaged = !policies.is_managed();
     for reason in &left_out {
@@ -91,6 +101,10 @@ fn start(args: &[String]) -> Result<(), String> {
     let app = serve_modules(builder, modules.modules())
         .map_err(|e| e.to_string())?
         .setup(move |app| {
+            // Here, as only the desk that runs gets this far: a second start hands over first.
+            if let Some(pinned) = &pinned {
+                tauri::async_runtime::spawn_blocking(forget_unpinned(&manifest, pinned));
+            }
             // Tauri panics on a setup error, so failures are reported and end the run here.
             if let Err(error) = setup(app, manifest, modules, &left_out, icon, dev, unmanaged) {
                 report_failure(&error.to_string());
@@ -140,6 +154,16 @@ fn own_modules<R: tauri::Runtime>(context: &tauri::Context<R>) -> Option<PathBuf
             None
         }
     }
+}
+
+/// The desk's folder for the modules it pins, among its local data, where Tauri keeps the rest,
+/// if it can be found.
+fn pinned_modules<R: tauri::Runtime>(context: &tauri::Context<R>) -> Option<PathBuf> {
+    let local = dirs::data_local_dir();
+    if local.is_none() {
+        tracing::warn!("cannot find the folder for local data, so no pinned module can run");
+    }
+    local.map(|local| local.join(&context.config().identifier).join("modules"))
 }
 
 /// Hands what the desk is started again with to the desk that runs.

@@ -46,7 +46,7 @@ export interface Policy {
    */
   RequireModuleIntegrity?: boolean;
   /**
-   * The most a desk may keep on this computer. With memory, layouts and state stay off the disk whatever the desk's manifest says, and come back only from the state service.
+   * How much of its layouts and state a desk may keep on this computer. With memory, they stay off the disk whatever the desk's manifest says, and come back only from the state service.
    */
   StateLocalMode?: LocalMode;
   /**

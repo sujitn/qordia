@@ -415,9 +415,13 @@ export interface WorkspaceApp {
  */
 export interface Module {
   /**
-   * Where the module comes from: an npm package name such as `@qordia/dock`, the path of its folder relative to this manifest, or the https URL of its folder. Each holds a `qordia-module.json`.
+   * Where the module comes from: an npm package name such as `@qordia/dock`, the path of its folder relative to this manifest, or the https URL of its folder, each holding a `qordia-module.json`; or, with `integrity`, the path or https URL of the module's `.tgz`.
    */
   source: string;
+  /**
+   * Pins the module to one `.tgz`, given as `source`: its sha512 hash as npm writes `dist.integrity`, such as `sha512-…`. `npm view <package> dist.tarball dist.integrity` prints both. The module runs only if the file matches.
+   */
+  integrity?: string;
   permissions?: PermissionCeiling;
   /**
    * Values for the settings the module declares, by name. Users may change them for themselves.

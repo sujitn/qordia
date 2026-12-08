@@ -77,7 +77,10 @@ At each level, the desk opens if its place is allowed and that level does not de
 that the desk could open at all, fetches the signature right after the manifest when some level
 wants one, and decides on the URL after redirects, before it asks the user about a link. A local
 manifest is matched on its real path, with links resolved, and case matters in it except in a
-drive letter, as some file systems tell case apart.
+Windows drive letter, as some file systems tell case apart. Some volumes, such as RAM disks, cannot
+tell the real path: there the path as given is used, and the desk opens only if every level
+allows that place without a signature. A module is checked where it comes from before it is
+fetched, and again where it lands after a redirect.
 
 Verification uses the `p256` crate directly, for ES256 alone: `jsonwebtoken` would bring
 `getrandom` and every algorithm it has into a domain crate that needs neither. Replaying an older
@@ -89,9 +92,11 @@ signed manifest from the same place is not prevented.
   file, checks the hash, and unpacks it with caps on size and count. ADR 0009 has the details.
 - `RequireModuleIntegrity` runs only pinned modules and the runtime's own. `AllowedModuleRegistries`
   restricts where pinned and remote modules come from, and `AllowedModules` their ids, with
-  prefixes such as `acme.*`.
-- `StateLocalMode` caps what a desk keeps on disk (`memory` keeps nothing), and
-  `AllowedStateServices` restricts the state service a desk may use.
+  prefixes such as `acme.*`. A pinned `.tgz` on this computer is not from a registry, as a folder
+  of the desk is not.
+- `StateLocalMode` caps what a desk keeps of its state on disk (`memory` keeps none): its layouts
+  and documents. The modules a desk pins are kept among its local data whatever the mode, as is
+  what the webview keeps. `AllowedStateServices` restricts the state service a desk may use.
 
 ## Consequences
 

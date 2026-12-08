@@ -24,7 +24,8 @@ pub enum ModuleOrigin<'a> {
     Folder,
     /// A folder served from this URL.
     Remote(&'a Url),
-    /// A `.tgz` from this URL, pinned by its hash in the desk's manifest.
+    /// A `.tgz` from this URL, pinned by its hash in the desk's manifest. One on this computer, a
+    /// `file:` URL, is not from a registry, as a folder is not.
     Pinned(&'a Url),
 }
 
@@ -203,7 +204,7 @@ impl Policies {
             ModuleOrigin::Own => (true, None),
             ModuleOrigin::Package | ModuleOrigin::Folder => (false, None),
             ModuleOrigin::Remote(url) => (false, Some(url)),
-            ModuleOrigin::Pinned(url) => (true, Some(url)),
+            ModuleOrigin::Pinned(url) => (true, (url.scheme() != "file").then_some(url)),
         };
         for settings in &self.levels {
             if settings.require_integrity && !pinned {

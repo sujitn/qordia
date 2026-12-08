@@ -10,13 +10,15 @@ use qordia_core::{AppId, Limit};
 use qordia_manifest::{
     INSPECTOR, Manifest, ManifestError, ModuleEntry, ModuleSource, NetworkRefusal, Permission,
 };
-use qordia_modules::{Listed, MANIFEST_FILE, Module, Registry};
+use qordia_modules::{Listed, Module, Registry};
 use qordia_policy::{Policies, PolicyError};
 use semver::Version;
 use url::Url;
 
 use crate::files::{ReadError, invalid, read_file};
-use crate::policy::{admit, local_url, origin, signature};
+use crate::folders::{from_folders, manifest_in, package_folders, refused};
+use crate::pinned::unpack_pinned;
+use crate::policy::{admit, local_url, signature};
 use crate::startup::ManifestSource;
 
 /// A fetched response.
@@ -53,8 +55,8 @@ pub enum FetchError {
 
 /// The `Fetch` port: an HTTP GET. `qordia-adapter-http` implements it.
 pub trait Fetch: Send + Sync {
-    /// GETs `url`. The implementation has a timeout, follows at most
-    /// `qordia_core::Limit::Redirects` redirects, each to a URL that
+    /// GETs `url`. The implementation has a timeout, which may grow with `max_bytes`, follows at
+    /// most `qordia_core::Limit::Redirects` redirects, each to a URL that
     /// `qordia_manifest::check_network` accepts, and stops reading once the body passes
     /// `max_bytes`.
     fn fetch(
@@ -119,6 +121,20 @@ pub enum LoadError {
         /// Why.
         source: PolicyError,
     },
+    /// A module's `.tgz` does not match the integrity that pins it.
+    #[error("{location} is not the module the desk pins: it does not match its integrity")]
+    Tampered {
+        /// The `.tgz`.
+        location: Url,
+    },
+    /// A module's `.tgz` could not be unpacked.
+    #[error("cannot unpack the module {location}: {reason}")]
+    Unpack {
+        /// The `.tgz`.
+        location: Url,
+        /// Why.
+        reason: String,
+    },
 }
 
 /// Loads and checks the manifest from `source`, as `policies` allow. Nothing is fetched from a
@@ -167,26 +183,29 @@ fn parsed<T>(
 
 /// Loads the modules `manifest` lists, for a runtime at `version`, and with `dev`, for a desk
 /// started with `--dev`, Qordia's inspector after them: each one's `qordia-module.json`, from
-/// its package, folder or URL, then the desk's registry of them. A package installed beside the
-/// manifest comes first, then one of the runtime's own, in the folder of its name in `own`, such
-/// as `<own>/@qordia/dock`: the first that `policies` let it come from. A module that cannot be
-/// loaded, that `policies` do not allow, or that the registry refuses, is left out, and the
-/// reasons are returned. A contribution the registry refuses is only logged.
+/// its package, folder, URL or pinned `.tgz`, then the desk's registry of them. A package
+/// installed beside the manifest comes first, then one of the runtime's own, in the folder of its
+/// name in `own`, such as `<own>/@qordia/dock`: the first that `policies` let it come from. A
+/// pinned module is kept and unpacked in `pinned`, the desk's own folder for them, if it has one,
+/// which [`crate::forget_unpinned`] tidies. A module that
+/// cannot be loaded, that `policies` do not allow, or that the registry refuses, is left out, and
+/// the reasons are returned. A contribution the registry refuses is only logged.
 pub async fn load_modules(
     manifest: &Manifest,
     version: &Version,
     fetch: &impl Fetch,
     own: Option<&Path>,
+    pinned: Option<&Path>,
     dev: bool,
     policies: &Policies,
 ) -> (Registry, Vec<String>) {
     let inspector = if dev { inspector(manifest, own) } else { None };
     let entries: Vec<&ModuleEntry> = manifest.modules().iter().chain(&inspector).collect();
     // All at once, then all their icons at once, so a slow server holds the desk up for two
-    // fetch timeouts at most.
+    // fetch timeouts at most, more only while a large pinned module loads for the first time.
     let loads = entries
         .iter()
-        .map(|entry| load_module(manifest, entry, fetch, own, policies));
+        .map(|entry| load_module(manifest, entry, fetch, own, pinned, policies));
     let loaded = futures_util::future::join_all(loads).await;
     let mut listed: Vec<Listed> = Vec::new();
     let mut left_out = Vec::new();
@@ -237,83 +256,38 @@ fn inspector(manifest: &Manifest, own: Option<&Path>) -> Option<ModuleEntry> {
     })
 }
 
-/// Loads the module `entry` names, from the first of its folders that `policies` let it come
-/// from, once they allow where it loaded from, after any redirect, and its id.
+/// Loads the module `entry` names, and checks its id with `policies`: a pinned one from the folder
+/// its `.tgz` is unpacked in, in `pinned`, named by its `.tgz`; any other from the first of its
+/// folders that `policies` let it come from, the runtime's own modules being in `own`.
 async fn load_module(
     manifest: &Manifest,
     entry: &ModuleEntry,
     fetch: &impl Fetch,
     own: Option<&Path>,
+    pinned: Option<&Path>,
     policies: &Policies,
 ) -> Result<Module, LoadError> {
-    let (first, other) = match &entry.source {
-        ModuleSource::Folder(folder) | ModuleSource::Remote(folder) => (folder.clone(), None),
-        ModuleSource::Package(name) => package_folders(manifest.location(), name, own)?,
+    let (loaded, named) = match &entry.source {
+        ModuleSource::Pinned { tarball, integrity } => {
+            let folder = unpack_pinned(tarball, integrity, pinned, fetch, policies).await?;
+            let location = manifest_in(&folder);
+            let loaded = load_bytes(&location, Limit::ManifestBytes.max(), fetch).await?;
+            (loaded, tarball.clone())
+        }
+        ModuleSource::Folder(folder) | ModuleSource::Remote(folder) => {
+            let folders = (folder.clone(), None);
+            from_folders(folders, &entry.source, fetch, own, policies).await?
+        }
+        ModuleSource::Package(name) => {
+            let folders = package_folders(manifest.location(), name, own)?;
+            from_folders(folders, &entry.source, fetch, own, policies).await?
+        }
     };
-    let admits = |folder: &Url| policies.check_module_origin(origin(&entry.source, folder, own));
-    let folder = match (admits(&first), other) {
-        (Ok(()), _) => first,
-        (Err(_), Some(other)) if admits(&other).is_ok() => other,
-        (Err(source), _) => return Err(refused(&first, source)),
-    };
-    let mut location = folder.clone();
-    location.set_path(&format!("{}{MANIFEST_FILE}", location.path()));
-    let loaded = load_bytes(&location, Limit::ManifestBytes.max(), fetch).await?;
-    let landed = folder_of(&loaded.url);
-    admits(&landed).map_err(|source| refused(&landed, source))?;
     let module = parsed(&loaded, qordia_modules::parse)?;
     policies
         .check_module(&module.id)
-        .map_err(|source| refused(&landed, source))?;
+        .map_err(|source| refused(&named, source))?;
     Ok(module)
-}
-
-/// The folder of the file at `url`.
-fn folder_of(url: &Url) -> Url {
-    let mut folder = url.clone();
-    let path = url.path();
-    let end = path.rfind('/').map_or(0, |slash| slash + 1);
-    folder.set_path(path.get(..end).unwrap_or_default());
-    folder.set_query(None);
-    folder.set_fragment(None);
-    folder
-}
-
-fn refused(folder: &Url, source: PolicyError) -> LoadError {
-    LoadError::ModuleRefused {
-        location: folder.to_string(),
-        source,
-    }
-}
-
-/// The folders of the npm package `name`, the one the desk prefers first: in the nearest
-/// `node_modules` above the folder of `manifest` when that is a local file, and in `own`. Package
-/// managers may link it from elsewhere: the bundle server follows the link.
-fn package_folders(
-    manifest: &Url,
-    name: &str,
-    own: Option<&Path>,
-) -> Result<(Url, Option<Url>), LoadError> {
-    let missing = || LoadError::NoPackage {
-        name: name.to_owned(),
-    };
-    let path = manifest.to_file_path().unwrap_or_default();
-    // Not at the root of a drive, where on Windows any user may make folders.
-    let mut folders = path
-        .ancestors()
-        .skip(1)
-        .take_while(|folder| folder.parent().is_some());
-    let installed = folders.find_map(|folder| {
-        let package = folder.join("node_modules").join(name);
-        package.is_dir().then_some(package)
-    });
-    let own = own.map(|own| own.join(name)).filter(|p| p.is_dir());
-    let url = |folder: PathBuf| Url::from_directory_path(folder).map_err(|()| missing());
-    match (installed, own) {
-        (Some(installed), own) => Ok((url(installed)?, own.map(url).transpose()?)),
-        (None, Some(own)) => Ok((url(own)?, None)),
-        (None, None) => Err(missing()),
-    }
 }
 
 /// Reads a `file:` URL, or fetches a network URL through `fetch`, refusing anything over

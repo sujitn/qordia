@@ -25,8 +25,12 @@ pub use idp::HttpIdp;
 pub use state::HttpStateService;
 pub use token::verify;
 
-/// How long one fetch may take, redirects and body included.
+/// How long one fetch may take, redirects and body included, unless its body may be large: see
+/// [`HttpFetch::new`].
 pub const FETCH_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// The slowest link a desk is expected to work over, in bytes a second (2 Mbit/s).
+const SLOWEST_LINK: u64 = 256 * 1024;
 
 /// `Fetch` over reqwest, with the OS's TLS stack and proxy settings.
 #[derive(Debug, Clone)]
@@ -36,7 +40,10 @@ pub struct HttpFetch {
 }
 
 impl HttpFetch {
-    /// A fetcher that gives up after `timeout`.
+    /// A fetcher that gives up after `timeout`; or, for a fetch that may read more than the
+    /// slowest link carries in that time, such as a module's `.tgz`, once it would have read all
+    /// of it at that speed. Either way, a server that does not connect, or stops sending, for
+    /// `timeout` fails it.
     ///
     /// # Errors
     ///
@@ -47,18 +54,25 @@ impl HttpFetch {
         Ok(Self { client, timeout })
     }
 
-    fn classify(&self, error: &reqwest::Error) -> FetchError {
-        let refusal = causes(error).find_map(|cause| cause.downcast_ref::<NetworkRefusal>());
-        if let Some(refusal) = refusal {
-            return FetchError::NotAllowed(refusal.clone());
-        }
-        if error.is_timeout() {
-            FetchError::Timeout(self.timeout)
-        } else if error.is_redirect() {
-            FetchError::Redirect(describe(error))
-        } else {
-            FetchError::Failed(describe(error))
-        }
+    /// How long a fetch that reads at most `max_bytes` may take.
+    fn allowed(&self, max_bytes: usize) -> Duration {
+        let bytes = u64::try_from(max_bytes).unwrap_or(u64::MAX);
+        self.timeout.max(Duration::from_secs(bytes / SLOWEST_LINK))
+    }
+}
+
+/// What a failed fetch that was `allowed` its time says.
+fn classify(error: &reqwest::Error, allowed: Duration) -> FetchError {
+    let refusal = causes(error).find_map(|cause| cause.downcast_ref::<NetworkRefusal>());
+    if let Some(refusal) = refusal {
+        return FetchError::NotAllowed(refusal.clone());
+    }
+    if error.is_timeout() {
+        FetchError::Timeout(allowed)
+    } else if error.is_redirect() {
+        FetchError::Redirect(describe(error))
+    } else {
+        FetchError::Failed(describe(error))
     }
 }
 
@@ -87,7 +101,12 @@ fn client(
         Connections::Briefly => client.pool_idle_timeout(BRIEFLY),
         Connections::EachRequest => client.pool_max_idle_per_host(0),
     };
-    client.timeout(timeout).build()
+    // A client's total time may be longer for one request: these still end a server that stalls.
+    client
+        .timeout(timeout)
+        .connect_timeout(timeout)
+        .read_timeout(timeout)
+        .build()
 }
 
 /// The body of `response`, or `None` if it is longer than `max_bytes`. The client's timeout ends a
@@ -134,22 +153,39 @@ fn redirect(attempt: Attempt<'_>) -> Action {
 impl Fetch for HttpFetch {
     async fn fetch(&self, url: &Url, max_bytes: usize) -> Result<Fetched, FetchError> {
         check_network(url)?;
+        let allowed = self.allowed(max_bytes);
         let response = self
             .client
             .get(url.clone())
+            .timeout(allowed)
             .send()
             .await
-            .map_err(|e| self.classify(&e))?;
+            .map_err(|e| classify(&e, allowed))?;
         if !response.status().is_success() {
             return Err(FetchError::Status(response.status().as_u16()));
         }
         let final_url = response.url().clone();
         let body = read(response, max_bytes).await;
-        let body = body.map_err(|error| self.classify(&error))?;
+        let body = body.map_err(|error| classify(&error, allowed))?;
         let body = body.ok_or(FetchError::TooLarge(max_bytes))?;
         Ok(Fetched {
             url: final_url,
             body,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_large_body_is_given_the_time_the_slowest_link_needs() {
+        let fetch = HttpFetch::new(FETCH_TIMEOUT).unwrap();
+        assert_eq!(fetch.allowed(Limit::ManifestBytes.max()), FETCH_TIMEOUT);
+        assert_eq!(
+            fetch.allowed(Limit::ModuleBytes.max()),
+            Duration::from_secs(128)
+        );
     }
 }

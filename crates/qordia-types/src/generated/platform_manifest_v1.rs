@@ -360,12 +360,15 @@ pub struct Module {
         skip_serializing_if = "::std::collections::BTreeMap::is_empty"
     )]
     pub hotkeys: ::std::collections::BTreeMap<::std::string::String, ::std::string::String>,
+    ///Pins the module to one `.tgz`, given as `source`: its sha512 hash as npm writes `dist.integrity`, such as `sha512-…`. `npm view <package> dist.tarball dist.integrity` prints both. The module runs only if the file matches.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub integrity: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub permissions: ::std::option::Option<PermissionCeiling>,
     ///Values for the settings the module declares, by name. Users may change them for themselves.
     #[serde(default, skip_serializing_if = "::serde_json::Map::is_empty")]
     pub settings: ::serde_json::Map<::std::string::String, ::serde_json::Value>,
-    ///Where the module comes from: an npm package name such as `@qordia/dock`, the path of its folder relative to this manifest, or the https URL of its folder. Each holds a `qordia-module.json`.
+    ///Where the module comes from: an npm package name such as `@qordia/dock`, the path of its folder relative to this manifest, or the https URL of its folder, each holding a `qordia-module.json`; or, with `integrity`, the path or https URL of the module's `.tgz`.
     pub source: ::std::string::String,
 }
 ///Modules that extend the desk, such as its dock or its launcher. Without this list the desk gets Qordia's intent resolver, notification center, dock and launcher; with it, exactly the modules listed, so `[]` gives none.

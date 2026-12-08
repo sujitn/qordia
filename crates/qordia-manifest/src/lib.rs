@@ -13,6 +13,7 @@ mod decode;
 mod desk_id;
 mod error;
 mod hotkey;
+mod integrity;
 mod intents;
 mod listing;
 mod location;
@@ -29,6 +30,7 @@ pub use decode::decode;
 pub use desk_id::is_desk_id;
 pub use error::{Issue, Issues, ManifestError};
 pub use hotkey::{Hotkey, hotkey_keys};
+pub use integrity::Integrity;
 pub use intents::{check_contexts, check_intents};
 pub use location::{Base, NetworkRefusal, check_network, is_loadable};
 pub use model::{
