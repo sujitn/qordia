@@ -1,0 +1,82 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://qordia.dev/schemas/policy.v1.json",
+  "title": "Policy",
+  "description": "What IT allows Qordia to do on this computer, set by Group Policy, an MDM profile or /etc/qordia/policy.json. Each setting only narrows: one that is not set allows everything it covers, and a user's policy can only narrow the computer's.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "AllowedManifestUrls": {
+      "description": "The URLs desk manifests may be loaded from: https, http on localhost, or file, such as file:///C:/Program%20Files/Acme/Desks/. One ending in / allows its whole folder. A desk from anywhere else opens only with a signature from a key in Keys that sign desks.",
+      "x-display-name": "Desks Qordia may open",
+      "$ref": "#/definitions/Strings",
+      "examples": [["https://desks.acme.example/"]]
+    },
+    "ManifestSigningKeys": {
+      "description": "The public keys whose signatures make a desk trusted, each a P-256 JSON Web Key with a kid, on one line, as qordia manifest keygen prints it. A signed desk opens from the place its signature names.",
+      "x-display-name": "Keys that sign desks",
+      "$ref": "#/definitions/Strings",
+      "examples": [
+        [
+          "{\"kty\":\"EC\",\"crv\":\"P-256\",\"kid\":\"acme-2026\",\"x\":\"f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU\",\"y\":\"x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0\"}"
+        ]
+      ]
+    },
+    "RequireSignedManifest": {
+      "description": "When enabled, a desk opens only with a valid signature from a key in Keys that sign desks, wherever it comes from.",
+      "x-display-name": "Open only signed desks",
+      "type": "boolean",
+      "examples": [true]
+    },
+    "AllowedRuntimeVersions": {
+      "description": "The versions of Qordia that may run, as a semver range such as >=0.4, <0.6. Any other version refuses to start. A pre-release counts as its release.",
+      "x-display-name": "Qordia versions allowed",
+      "type": "string",
+      "examples": [">=0.4, <0.6"]
+    },
+    "DevToolsEnabled": {
+      "description": "When disabled, starting a desk with --dev gives it no inspector and does not reload modules when they change.",
+      "x-display-name": "Allow developer mode",
+      "type": "boolean",
+      "examples": [false]
+    },
+    "AllowedModules": {
+      "description": "The ids of the modules desks may run, such as qordia.dock, or a prefix such as acme.* for every module whose id starts with acme.",
+      "x-display-name": "Modules desks may run",
+      "$ref": "#/definitions/Strings",
+      "examples": [["qordia.*", "acme.blotter-tools"]]
+    },
+    "AllowedModuleRegistries": {
+      "description": "The URLs modules may be downloaded from: a module's .tgz, or a module served from a folder URL. One ending in / allows its whole folder.",
+      "x-display-name": "Where modules may download from",
+      "$ref": "#/definitions/Strings",
+      "examples": [["https://registry.npmjs.org/@acme/", "https://modules.acme.example/"]]
+    },
+    "RequireModuleIntegrity": {
+      "description": "When enabled, every module is a .tgz pinned by an integrity hash in the desk's manifest, or one of the runtime's own. Modules from node_modules, folders and folder URLs are refused.",
+      "x-display-name": "Run only pinned modules",
+      "type": "boolean",
+      "examples": [true]
+    },
+    "StateLocalMode": {
+      "description": "The most a desk may keep on this computer. With memory, layouts and state stay off the disk whatever the desk's manifest says, and come back only from the state service.",
+      "x-display-name": "What desks may keep on disk",
+      "$ref": "platform-manifest.v1.json#/definitions/LocalMode",
+      "examples": ["memory"]
+    },
+    "AllowedStateServices": {
+      "description": "The URLs of the state services desks may keep layouts and state in. One ending in / allows its whole folder.",
+      "x-display-name": "State services desks may use",
+      "$ref": "#/definitions/Strings",
+      "examples": [["https://state.acme.example/"]]
+    }
+  },
+  "definitions": {
+    "Strings": {
+      "title": "Strings",
+      "description": "A list of strings. Once set, even empty, it applies: only what it names is allowed.",
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  }
+}

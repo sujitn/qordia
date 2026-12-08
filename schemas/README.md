@@ -8,9 +8,12 @@ manifest, storage, HTTP).
 - Commit the generated files. `cargo xtask check codegen` fails in CI when they are stale.
 - Write draft-07 schemas with a `title` on the root and on every entry in `definitions`, and a
   `description` on every property. Set `additionalProperties` explicitly.
-- A schema of ours may not `$ref` another schema: each one is generated on its own, so a shared
-  definition would be emitted twice. The FDC3 schemas in `ipc/fdc3/` are the exception:
-  codegen bundles them into one (see `ipc/fdc3/README.md`).
+- A schema of ours may `$ref` a definition in another, such as
+  `platform-manifest.v1.json#/definitions/LocalMode`: codegen uses the other schema's type, in Rust
+  and TypeScript, and does not emit a copy. The FDC3 schemas in `ipc/fdc3/` are bundled into one
+  instead (see `ipc/fdc3/README.md`).
+- A `title` is a type name. Keywords beside a `$ref`, such as a `description`, are kept: the field
+  gets the description and the type keeps its name.
 - Avoid `pattern`, `default`, `minimum`/`maximum` and `uniqueItems`. typify turns `pattern` and
   `default` into code with a global lazy regex or an `unwrap`, and does not enforce number ranges
   or uniqueness. Check those rules in the crate that owns the concept, with a fix in the message.
@@ -30,4 +33,5 @@ manifest, storage, HTTP).
 | `workspace.v1.json` | `WorkspaceSnapshot`: a saved workspace | M5 |
 | `state.v1.json` | `StateDocument`: a saved document, and what the state service answers | M5 |
 | `state-api.yaml` | Nothing: the OpenAPI description of the state service's protocol | M5 |
+| `policy.v1.json` | `Policy`: the machine policy IT sets. Codegen also writes every file in `policy/` from it: ADMX and ADML, a macOS configuration profile and a sample `policy.json`. Each setting has an `x-display-name`, what Group Policy shows, and a list is a `$ref` to `Strings`, so that its type tells not set from empty | E2 |
 | `ipc/fdc3/` (copied from FINOS) | `qordia_types::fdc3`: the FDC3 Desktop Agent Communication Protocol messages (Rust only; TypeScript uses `@finos/fdc3-schema`) | M2 |
