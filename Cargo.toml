@@ -23,6 +23,7 @@ qordia-fdc3 = { path = "crates/qordia-fdc3" }
 qordia-manifest = { path = "crates/qordia-manifest" }
 qordia-modules = { path = "crates/qordia-modules" }
 qordia-permissions = { path = "crates/qordia-permissions" }
+qordia-policy = { path = "crates/qordia-policy" }
 qordia-runtime = { path = "crates/qordia-runtime" }
 qordia-sys-windows = { path = "crates/qordia-sys-windows" }
 qordia-types = { path = "crates/qordia-types" }
@@ -39,6 +40,9 @@ keyring-core = "1.1"
 native-tls = "0.2"
 notify-rust = "4.19"
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["CGEventSource", "CGEventTypes"] }
+# Verifies the signatures of desks (ES256) in qordia-policy. Not jsonwebtoken: it brings getrandom
+# and every algorithm it has, and a domain crate needs neither.
+p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
 percent-encoding = "2"
 postgres-native-tls = "0.5"
 prettyplease = "0.2"

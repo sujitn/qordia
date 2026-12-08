@@ -6,6 +6,7 @@ use url::Url;
 
 use crate::error::Issue;
 use crate::model::AppSource;
+use crate::place::inside;
 
 /// The only hosts allowed over plain http: local dev servers. Matched exactly.
 const LOOPBACK: [&str; 3] = ["localhost", "127.0.0.1", "[::1]"];
@@ -32,7 +33,7 @@ impl Base {
                 "load the manifest from a file, an https URL, or http on localhost",
             )
         };
-        if url.scheme() != "file" && check_network(url).is_err() {
+        if !is_loadable(url) {
             return Err(refused());
         }
         let folder = url.join("./").map_err(|_| refused())?;
@@ -105,10 +106,9 @@ impl Base {
         &self.folder
     }
 
-    /// Whether `url` is in the manifest's folder. Dot segments are already resolved, and a
-    /// remote folder is never a prefix of a `file:` URL.
+    /// Whether `url` is in the manifest's folder.
     fn contains(&self, url: &Url) -> bool {
-        url.as_str().starts_with(self.folder.as_str())
+        inside(&self.folder, url)
     }
 }
 
@@ -139,6 +139,12 @@ pub fn check_network(url: &Url) -> Result<(), NetworkRefusal> {
     Err(NetworkRefusal {
         url: url.to_string(),
     })
+}
+
+/// Whether a manifest may load from `url`: a file, or a URL [`check_network`] allows.
+#[must_use]
+pub fn is_loadable(url: &Url) -> bool {
+    url.scheme() == "file" || check_network(url).is_ok()
 }
 
 /// Whether `url` is on a loopback host, such as a local dev server.

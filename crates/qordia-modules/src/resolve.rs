@@ -4,7 +4,7 @@
 use qordia_core::{AppId, Limit, without_directory};
 use qordia_manifest::{ModuleEntry, Permission};
 use qordia_types::module_manifest_v1::InterceptionPoint;
-use semver::Version;
+use semver::{Version, VersionReq};
 
 use crate::chain::Stop;
 use crate::contributions::{Command, DockItem};
@@ -40,6 +40,13 @@ pub(crate) fn accept(
     modules
 }
 
+/// Whether `range` admits the runtime `version`. Ranges leave out pre-releases, so a pre-release
+/// runtime is matched as its release.
+#[must_use]
+pub fn admits(range: &VersionReq, version: &Version) -> bool {
+    range.matches(&Version::new(version.major, version.minor, version.patch))
+}
+
 /// Why the desk cannot run `module`, if it cannot: its `engine` leaves out the runtime, or its id
 /// clashes with an accepted module's or an app's.
 fn refusal(
@@ -49,9 +56,7 @@ fn refusal(
     runtime: &Version,
 ) -> Option<Problem> {
     let id = &module.id;
-    // Ranges leave out pre-releases, so a pre-release runtime is matched as its release.
-    let release = Version::new(runtime.major, runtime.minor, runtime.patch);
-    if !module.engine.matches(&release) {
+    if !admits(&module.engine, runtime) {
         let problem = format!(
             "it needs Qordia {}, and this runtime is {runtime}",
             module.engine

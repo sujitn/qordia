@@ -92,6 +92,12 @@ impl Issues {
         }
     }
 
+    /// The issues recorded, for a caller that goes on despite them.
+    #[must_use]
+    pub fn into_vec(self) -> Vec<Issue> {
+        self.0
+    }
+
     /// The value, or `None` after recording the issue.
     pub fn keep<T>(&mut self, result: Result<T, Issue>) -> Option<T> {
         result.map_err(|issue| self.push(issue)).ok()

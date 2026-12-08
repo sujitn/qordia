@@ -3991,6 +3991,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "qordia-policy"
+version = "0.0.0"
+dependencies = [
+ "base64 0.23.1",
+ "p256",
+ "proptest",
+ "qordia-core",
+ "qordia-manifest",
+ "qordia-modules",
+ "qordia-policy",
+ "semver",
+ "serde_json",
+ "thiserror 2.0.21",
+ "url",
+]
+
+[[package]]
 name = "qordia-runtime"
 version = "0.0.0"
 dependencies = [

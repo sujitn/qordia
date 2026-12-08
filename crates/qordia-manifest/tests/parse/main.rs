@@ -239,8 +239,7 @@ fn capped(path: &str, limit: Limit, with: impl Fn(usize) -> String) {
     let over = issues(&with(max + 1));
     assert_eq!(over[0].path, path);
     let expected = format!(
-        "{} limit exceeded: {} is above the maximum of {max}",
-        limit.name(),
+        "{limit} limit exceeded: {} is above the maximum of {max}",
         max + 1
     );
     assert_eq!(over[0].problem, expected);

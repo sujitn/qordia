@@ -1,0 +1,307 @@
+//! The decisions policy makes, one method each.
+
+use qordia_manifest::{Issue, Issues, LocalMode};
+use qordia_modules::{ModuleId, admits};
+use semver::Version;
+use url::Url;
+
+use crate::Read;
+use crate::error::{Level, PolicyError, Refusal};
+use crate::jws::Signature;
+use crate::settings::{KEYS, Settings, Versions};
+
+const SIGN_FIX: &str = "sign it with a key in ManifestSigningKeys (`qordia manifest sign`)";
+
+/// Where a module comes from, for [`Policies::check_module_origin`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModuleOrigin<'a> {
+    /// One of the runtime's own modules.
+    Own,
+    /// A package in `node_modules`.
+    Package,
+    /// A folder on this computer.
+    Folder,
+    /// A folder served from this URL.
+    Remote(&'a Url),
+    /// A `.tgz` from this URL, pinned by its hash in the desk's manifest.
+    Pinned(&'a Url),
+}
+
+/// The policy of every level, ready to decide.
+#[derive(Clone, Debug)]
+pub struct Policies {
+    /// Highest first: the machine's, then the user's.
+    levels: Vec<Settings>,
+    issues: Vec<Issue>,
+    /// Whether any level sets a setting Qordia knows.
+    managed: bool,
+}
+
+impl Policies {
+    /// Reads what each level sets.
+    ///
+    /// # Errors
+    ///
+    /// [`PolicyError::Unreadable`] when a level's policy is not a JSON object.
+    pub fn parse(read: &Read) -> Result<Self, PolicyError> {
+        let mut issues = Issues::default();
+        let mut levels = Vec::with_capacity(2);
+        let mut managed = false;
+        for (level, policy) in [(Level::Machine, &read.machine), (Level::User, &read.user)] {
+            if let Some(policy) = policy {
+                levels.push(Settings::read(level, policy, &mut issues)?);
+                managed |= KEYS.iter().any(|key| policy.get(key).is_some());
+            }
+        }
+        debug_assert!(levels.is_sorted_by_key(|s| s.level));
+        Ok(Self {
+            levels,
+            issues: issues.into_vec(),
+            managed,
+        })
+    }
+
+    /// What could not be read, each counted as its strictest value or ignored.
+    #[must_use]
+    pub fn issues(&self) -> &[Issue] {
+        &self.issues
+    }
+
+    /// Whether any level sets a setting Qordia knows: otherwise the computer is not managed.
+    #[must_use]
+    pub fn is_managed(&self) -> bool {
+        self.managed
+    }
+
+    /// Whether this version of Qordia may run. A pre-release counts as its release.
+    ///
+    /// # Errors
+    ///
+    /// [`PolicyError::Refused`] by `AllowedRuntimeVersions`.
+    pub fn check_runtime(&self, version: &Version) -> Result<(), PolicyError> {
+        for settings in &self.levels {
+            let problem = match &settings.runtime {
+                None => continue,
+                Some(Versions::Range(range)) if admits(range, version) => continue,
+                Some(Versions::Range(range)) => {
+                    format!("it allows Qordia {range}, and this is {version}")
+                }
+                Some(Versions::Unreadable) => {
+                    "it cannot be read, so it allows no version".to_owned()
+                }
+            };
+            let fix = "install a version it allows, or ask IT to allow this one";
+            return Err(refuse(
+                settings.level,
+                "AllowedRuntimeVersions",
+                problem,
+                fix,
+            ));
+        }
+        Ok(())
+    }
+
+    /// Whether the desk at `url` could open at all, before anything is fetched: every level
+    /// allows the place, or trusts a key that could sign it.
+    ///
+    /// # Errors
+    ///
+    /// [`PolicyError::Refused`] by `AllowedManifestUrls` or `RequireSignedManifest`.
+    pub fn may_open(&self, url: &Url) -> Result<(), PolicyError> {
+        let unsignable = self
+            .levels
+            .iter()
+            .find(|s| !s.allows_place(url) && s.signing_keys.is_empty());
+        match unsignable {
+            Some(settings) => Err(manifest_refusal(
+                settings,
+                url,
+                "it trusts no key to sign it",
+            )),
+            None => Ok(()),
+        }
+    }
+
+    /// Whether opening the desk at `url` takes its signature: some level does not allow the
+    /// place by itself.
+    #[must_use]
+    pub fn wants_signature(&self, url: &Url) -> bool {
+        self.levels.iter().any(|s| !s.allows_place(url))
+    }
+
+    /// Whether the desk whose manifest is `manifest`, loaded from `url` after any redirect, may
+    /// open, with its `.jws` if there is one.
+    ///
+    /// # Errors
+    ///
+    /// [`PolicyError::Refused`] by `AllowedManifestUrls` or `RequireSignedManifest`, saying what
+    /// is wrong with the signature.
+    pub fn check_manifest(
+        &self,
+        url: &Url,
+        manifest: &[u8],
+        signature: Option<&[u8]>,
+    ) -> Result<(), PolicyError> {
+        let signature = signature.map(|jws| Signature::parse(jws, manifest));
+        for settings in self.levels.iter().filter(|s| !s.allows_place(url)) {
+            let signed = match &signature {
+                None => Err("it is not signed".to_owned()),
+                Some(Err(why)) => Err(format!("its signature cannot be used: {why}")),
+                Some(Ok(signature)) => settings.trusts(signature, url),
+            };
+            if let Err(why) = signed {
+                return Err(manifest_refusal(settings, url, &why));
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether a desk started with `--dev` gets its inspector and reloads modules.
+    #[must_use]
+    pub fn dev(&self, requested: bool) -> bool {
+        requested && self.levels.iter().all(|s| s.dev_tools)
+    }
+
+    /// The most a desk may keep on disk, of what it `wants`.
+    #[must_use]
+    pub fn local_mode(&self, wants: LocalMode) -> LocalMode {
+        let memory = self
+            .levels
+            .iter()
+            .any(|s| s.local_mode == LocalMode::Memory);
+        if memory { LocalMode::Memory } else { wants }
+    }
+
+    /// Whether a desk may keep layouts and state in the state service at `url`.
+    ///
+    /// # Errors
+    ///
+    /// [`PolicyError::Refused`] by `AllowedStateServices`.
+    pub fn check_state_service(&self, url: &Url) -> Result<(), PolicyError> {
+        let key = "AllowedStateServices";
+        for settings in &self.levels {
+            if !allows(settings.state_services.as_deref(), url) {
+                let problem = format!("it does not allow the state service at {url}");
+                return Err(refuse(settings.level, key, problem, "ask IT to allow it"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether a module may load from where it comes from.
+    ///
+    /// # Errors
+    ///
+    /// [`PolicyError::Refused`] by `RequireModuleIntegrity` or `AllowedModuleRegistries`.
+    pub fn check_module_origin(&self, origin: ModuleOrigin<'_>) -> Result<(), PolicyError> {
+        let (pinned, url) = match origin {
+            ModuleOrigin::Own => (true, None),
+            ModuleOrigin::Package | ModuleOrigin::Folder => (false, None),
+            ModuleOrigin::Remote(url) => (false, Some(url)),
+            ModuleOrigin::Pinned(url) => (true, Some(url)),
+        };
+        for settings in &self.levels {
+            if settings.require_integrity && !pinned {
+                let problem = "it runs only modules pinned by an integrity hash".to_owned();
+                let fix = "give the module's .tgz and its integrity in the desk's manifest";
+                return Err(refuse(
+                    settings.level,
+                    "RequireModuleIntegrity",
+                    problem,
+                    fix,
+                ));
+            }
+            if let Some(url) = url.filter(|url| !allows(settings.registries.as_deref(), url)) {
+                let problem = format!("it does not allow modules from {url}");
+                return Err(refuse(
+                    settings.level,
+                    "AllowedModuleRegistries",
+                    problem,
+                    "ask IT to allow it",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether the module `id` may run.
+    ///
+    /// # Errors
+    ///
+    /// [`PolicyError::Refused`] by `AllowedModules`.
+    pub fn check_module(&self, id: &ModuleId) -> Result<(), PolicyError> {
+        for settings in &self.levels {
+            let Some(patterns) = &settings.modules else {
+                continue;
+            };
+            if !patterns.iter().any(|pattern| pattern.names(id)) {
+                let problem = format!("it does not allow the module {}", id.as_str());
+                return Err(refuse(
+                    settings.level,
+                    "AllowedModules",
+                    problem,
+                    "ask IT to allow it",
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Settings {
+    /// Whether the place alone lets the desk at `url` open, with no signature.
+    fn allows_place(&self, url: &Url) -> bool {
+        !self.require_signed && allows(self.manifest_urls.as_deref(), url)
+    }
+
+    /// Whether this level trusts the desk's `signature`: by a key it trusts, for the place the
+    /// desk loaded from, over the manifest's bytes.
+    fn trusts(&self, signature: &Signature, url: &Url) -> Result<(), String> {
+        let mut keys = self
+            .signing_keys
+            .iter()
+            .filter(|k| k.kid == signature.kid)
+            .peekable();
+        if keys.peek().is_none() {
+            return Err(format!(
+                "it is signed with the key {}, which it does not trust",
+                signature.kid
+            ));
+        }
+        if !signature.place.matches(url) {
+            return Err(format!(
+                "its signature is for {}, not {url}",
+                signature.place.as_str()
+            ));
+        }
+        if !keys.any(|key| signature.verify(key)) {
+            return Err("its signature does not match it".to_owned());
+        }
+        Ok(())
+    }
+}
+
+/// Whether a list of URLs allows `url`. A list left out allows everything.
+fn allows(list: Option<&[crate::prefix::Prefix]>, url: &Url) -> bool {
+    list.is_none_or(|list| list.iter().any(|prefix| prefix.matches(url)))
+}
+
+fn manifest_refusal(settings: &Settings, url: &Url, why: &str) -> PolicyError {
+    let level = settings.level;
+    if settings.require_signed {
+        let problem = format!("it opens only signed desks, and the desk at {url}: {why}");
+        return refuse(level, "RequireSignedManifest", problem, SIGN_FIX);
+    }
+    let problem = format!("it does not allow the desk at {url}, and {why}");
+    let fix = format!("ask IT to allow it, or {SIGN_FIX}");
+    refuse(level, "AllowedManifestUrls", problem, &fix)
+}
+
+fn refuse(level: Level, key: &'static str, problem: String, fix: &str) -> PolicyError {
+    PolicyError::Refused(Refusal {
+        level,
+        key,
+        problem,
+        fix: fix.to_owned(),
+    })
+}
