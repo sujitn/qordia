@@ -4,6 +4,7 @@ import type {
   ChoiceRequested,
   CommandRun,
   InterceptionRequested,
+  MonitorsChanged,
   SettingChanged,
   NotificationCreated,
   SessionEvent,
@@ -23,7 +24,8 @@ export type DeskEvent =
   | NotificationCreated
   | CommandRun
   | SettingChanged
-  | InterceptionRequested;
+  | InterceptionRequested
+  | MonitorsChanged;
 
 /** The IPC that carries a page's calls, such as Tauri's. Calls reject with a `QordiaError`. */
 export interface Ipc {

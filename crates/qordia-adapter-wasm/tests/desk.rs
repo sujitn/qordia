@@ -160,6 +160,24 @@ fn mistakes_are_reported_as_text() {
 }
 
 #[test]
+fn monitors_a_test_gives_are_checked() {
+    let (desk, _) = connected();
+    assert!(desk.plug("[", 0).is_err());
+    assert_eq!(
+        desk.plug("[]", 0).unwrap_err(),
+        "a desk has at least one monitor"
+    );
+    let rect = json!({"x": 0, "y": 0, "width": -1, "height": 1080});
+    let monitor = |dpi: i64, rect: &serde_json::Value| {
+        json!([{"name": null, "area": rect, "work": rect, "dpi": dpi}]).to_string()
+    };
+    assert!(desk.plug(&monitor(96, &rect), 0).is_err());
+    let rect = json!({"x": 0, "y": 0, "width": 1920, "height": 1080});
+    assert!(desk.plug(&monitor(0, &rect), 0).is_err());
+    assert!(desk.plug(&monitor(96, &rect), 0).is_ok());
+}
+
+#[test]
 fn a_modules_window_is_reported_as_the_desk_starts_and_calls_as_the_module() {
     let module = json!([{"id": "acme.audit", "version": "1.2.0", "engine": "*",
         "title": "Audit log", "main": "index.js", "permissions": ["apps.launch"]}]);

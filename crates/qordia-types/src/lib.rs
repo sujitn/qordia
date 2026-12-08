@@ -17,6 +17,7 @@ pub use generated::ipc_qordia_dock_item_info_v1::DockItemInfo;
 pub use generated::ipc_qordia_interception_requested_v1 as interception_requested_v1;
 pub use generated::ipc_qordia_module_info_v1::ModuleInfo;
 pub use generated::ipc_qordia_monitor_v1 as monitor_v1;
+pub use generated::ipc_qordia_monitors_changed_v1 as monitors_changed_v1;
 pub use generated::ipc_qordia_notification_created_v1 as notification_created_v1;
 pub use generated::ipc_qordia_notification_request_v1::NotificationRequest;
 pub use generated::ipc_qordia_reserved_edge_v1 as reserved_edge_v1;

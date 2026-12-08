@@ -111,6 +111,13 @@ strip again once the monitors settle, and puts the window there. If the shell re
 when Explorer is not running, the window lies along the edge over other windows until the shell
 grants one.
 
+`window.onMonitorsChange(changed)` calls `changed` each time what `monitors()` answers changes and
+settles, within about a second, on every system: a monitor comes or goes, the resolution, the
+taskbar, another app bar or a strip a module keeps changes, or a bar moves to another edge. A strip
+the desk keeps again after a change may change the work area once more, which modules hear too. It
+does not call `changed` for the monitors as the module starts, so place the window then, and again
+from `changed`. The event is `monitors.changed`, and every module's pages hear it.
+
 ## Its context
 
 `defineModule(definition)` runs `definition.activate(context)` once, as the window loads, and
@@ -120,8 +127,8 @@ window, such as in a test, it only returns `definition`. The context has:
 - `module`: the module's `id`, `version` and `title`, and the `permissions` it was
   [granted](manifest.md#modules).
 - `fdc3`: the module's own `window.fdc3`.
-- `window`: `show({ focus })`, `hide()`, `setBounds()`, `monitors()` and `place()`, for its own
-  window.
+- `window`: `show({ focus })`, `hide()`, `setBounds()`, `monitors()`, `place()`,
+  `onMonitorsChange()` and `reserveEdge()`, for its own window.
 - `windows`, `events` and `workspaces`: as in [`@qordia/platform`](platform.md), for app windows.
   Opening one needs `apps.launch`, controlling any app's needs `windows.manage`, and workspaces
   need `workspaces.manage`.
@@ -431,4 +438,8 @@ const { fdc3 } = await desk.connect('blotter');
 
 Each module is on the desk as if its package were installed, with no ceiling. Its window opens as
 the desk starts, and `createDesk` resolves once every module has activated, or rejects with the
-error of one that failed. `{ dev: true }` starts the desk as `--dev` does.
+error of one that failed. `{ dev: true }` starts the desk as `--dev` does. The desk starts with one
+monitor of 1920 by 1080 at 96 dpi, with no taskbar. `desk.setMonitors(monitors)` changes them, the
+primary one first, in physical pixels as the system has them, and lets the change settle, so
+modules hear it as they do in the runtime, though a strip a module keeps leaves the test desk's
+work area as it is.

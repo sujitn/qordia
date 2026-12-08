@@ -16,6 +16,7 @@ mod launching;
 mod layouts;
 mod loading;
 mod modules;
+mod monitors;
 mod notifications;
 mod reloading;
 mod session;

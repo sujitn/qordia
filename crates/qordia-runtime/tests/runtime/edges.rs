@@ -121,7 +121,7 @@ fn a_module_sees_the_work_area_as_it_is_now() {
 }
 
 /// The primary monitor with the strip `left` keeps out of its work area.
-fn keeping_left() -> Monitor {
+pub(crate) fn keeping_left() -> Monitor {
     Monitor {
         work: Area {
             x: 56,

@@ -1,4 +1,4 @@
-import type { DesktopAgent } from '@finos/fdc3-standard';
+import type { DesktopAgent, Listener } from '@finos/fdc3-standard';
 import {
   type Auth,
   type Events,
@@ -108,6 +108,14 @@ export interface ThisWindow {
    * place the window yourself. Needs `screen.reserve`.
    */
   reserveEdge(reserved: ReservedEdge | null): Promise<boolean>;
+  /**
+   * Calls `changed` each time what `monitors` answers changes and settles, within about a second,
+   * on every system: a monitor comes or goes, the resolution, the taskbar, another app bar or a
+   * strip a module keeps changes, or a bar moves to another edge. Not for the monitors as the
+   * module starts, so place the window then too. Call `place` again from `changed`; a promise it
+   * returns that rejects is logged.
+   */
+  onMonitorsChange(changed: () => void | Promise<void>): Promise<Listener>;
 }
 
 /** The context of the module `module`, whose page has `connection` and `fdc3`. */
@@ -133,6 +141,14 @@ export function createContext(
       },
       monitors: () => connection.invoke('list_monitors'),
       reserveEdge: (reserved) => connection.invoke('reserve_edge', { reserved }),
+      onMonitorsChange: (changed) =>
+        connection.watch((event) => {
+          if (event.type === 'monitors.changed') {
+            Promise.resolve(changed()).catch((error: unknown) => {
+              console.error('Qordia: a monitors change handler failed', error);
+            });
+          }
+        }),
       async place(where) {
         const moving = where(await this.monitors());
         if (moving === undefined) {

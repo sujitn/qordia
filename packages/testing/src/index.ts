@@ -12,6 +12,7 @@ import {
   type DeskEvent,
   type Ipc,
   type ModuleManifest,
+  type Monitor,
   type PlatformError,
   type PlatformManifest,
   QordiaError,
@@ -37,6 +38,12 @@ export interface TestDesk {
    * for a notification center until now.
    */
   readonly systemNotifications: readonly SystemNotification[];
+  /**
+   * Changes the desk's monitors, the primary one first, in physical pixels as the system has
+   * them, and lets the change settle, so modules hear of it as they do in the runtime. The desk
+   * starts with one monitor of 1920 by 1080 at 96 dpi, with no taskbar.
+   */
+  setMonitors(monitors: Monitor[]): void;
 }
 
 /** A notification as the operating system shows it: without buttons. */
@@ -156,6 +163,10 @@ class WasmDesk implements TestDesk {
   get systemNotifications(): readonly SystemNotification[] {
     this.#deliver(deskCall(() => this.#desk.tick(now())));
     return this.#systemNotifications;
+  }
+
+  setMonitors(monitors: Monitor[]): void {
+    this.#deliver(deskCall(() => this.#desk.plug(JSON.stringify(monitors), now())));
   }
 
   async connect(appId: string): Promise<TestApp> {

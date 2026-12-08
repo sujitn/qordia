@@ -3,6 +3,7 @@
 //! cross the boundary, so the same code runs in native tests.
 #![forbid(unsafe_code)]
 
+mod monitors;
 mod sign_in;
 
 use std::cell::Cell;
@@ -246,6 +247,26 @@ impl Desk {
     /// When the runtime refuses what its window host reports.
     pub fn tick(&self, now: u64) -> Result<String, String> {
         self.clock.set(Timestamp::from_millis(now));
+        self.runtime.tick();
+        self.done()
+    }
+
+    /// Changes the monitors to `monitors`, a JSON list of monitors in physical pixels with the
+    /// primary one first, at `now`, and lets the desk tick until the change settles, so modules
+    /// hear of it. Returns what the runtime did, as JSON.
+    ///
+    /// # Errors
+    ///
+    /// When `monitors` are not monitors, or the runtime refuses what its window host reports.
+    pub fn plug(&self, monitors: &str, now: u64) -> Result<String, String> {
+        let monitors = monitors::monitors(monitors)?;
+        self.clock.set(Timestamp::from_millis(now));
+        // A test desk ticks only as tests wait, so it may not have seen the monitors as they
+        // were. Before and after the change: one tick to see the monitors, one to settle them.
+        self.runtime.tick();
+        self.runtime.tick();
+        self.host.plug(monitors);
+        self.runtime.tick();
         self.runtime.tick();
         self.done()
     }

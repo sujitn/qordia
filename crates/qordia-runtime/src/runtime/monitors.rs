@@ -1,9 +1,11 @@
 //! Keeping windows on the monitors there are.
 
 use qordia_core::lock;
+use qordia_types::monitors_changed_v1::{MonitorsChanged, MonitorsChangedType};
 use qordia_windows::{Monitor, Spot, Window, bring_back};
 
 use super::Runtime;
+use crate::events::Event;
 
 /// The monitors at the last look.
 #[derive(Default)]
@@ -11,6 +13,9 @@ pub(super) struct Monitors {
     seen: Vec<Monitor>,
     /// How many more ticks they must stay as seen before windows are brought back.
     settling: u8,
+    /// The monitors as they last settled, which modules are told have changed once others
+    /// settle. The first ones the desk sees are no change.
+    settled: Vec<Monitor>,
 }
 
 impl Monitors {
@@ -41,9 +46,10 @@ impl Runtime {
         monitors.seen.clone()
     }
 
-    /// Brings windows back from a monitor that is gone, and has each module window that keeps a
-    /// strip keep it again. The window system may bring windows back itself, so it has until the
-    /// next tick. A host that cannot tell the monitors changes nothing.
+    /// Brings windows back from a monitor that is gone, has each module window that keeps a strip
+    /// keep it again, and tells the modules the monitors changed. The window system may bring
+    /// windows back itself, so it has until the next tick. A host that cannot tell the monitors
+    /// changes nothing.
     pub(super) fn check_monitors(&self) {
         let now = self.ports.host.monitors();
         let mut monitors = lock(&self.monitors);
@@ -52,10 +58,12 @@ impl Runtime {
         }
         let settling = monitors.settling;
         monitors.settling = settling.saturating_sub(1);
-        drop(monitors);
         if settling != 1 {
             return;
         }
+        let tell = !monitors.settled.is_empty() && monitors.settled != now;
+        monitors.settled.clone_from(&now);
+        drop(monitors);
         let open: Vec<Window> = self.registry().open_windows().collect();
         for window in open {
             if let Some(corner) = bring_back(&window.state, &now) {
@@ -65,5 +73,12 @@ impl Runtime {
             }
         }
         self.keep_strips_again();
+        if tell {
+            let changed = MonitorsChanged {
+                type_: MonitorsChangedType::MonitorsChanged,
+            };
+            let audience = self.module_instances(|_| true);
+            self.announce(&Event::MonitorsChanged(changed), &audience);
+        }
     }
 }

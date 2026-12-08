@@ -95,6 +95,25 @@ describe('modules', () => {
   });
 });
 
+describe("a desk's monitors", () => {
+  it('tell modules once they change and settle, and not when they stay as they are', async () => {
+    const module = auditModule();
+    const desk = await createDesk(manifest, { modules: [module] });
+    const { window } = module.context();
+    const changed = vi.fn();
+    await window.onMonitorsChange(changed);
+    const area = { x: 0, y: 0, width: 2560, height: 1440 };
+    const wide = { name: 'wide', area, work: { ...area, height: 1392 }, dpi: 144 };
+
+    desk.setMonitors([wide]);
+    expect(changed).toHaveBeenCalledTimes(1);
+    // As a window still at 96 dpi sees it.
+    await expect(window.monitors()).resolves.toEqual([wide]);
+    desk.setMonitors([wide]);
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('defineModule', () => {
   it('runs nothing outside a module window', async () => {
     const activate = vi.fn();
