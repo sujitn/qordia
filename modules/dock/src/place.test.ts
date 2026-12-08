@@ -15,9 +15,6 @@ import dock from './index';
 
 afterEach(cleanUp);
 
-/** Waits long enough for the dock to have done anything it was going to. */
-const quiet = () => new Promise((done) => setTimeout(done, 50));
-
 /**
  * A desk with the dock, whose window notes the strips the dock asks to keep, where it places
  * itself and each time it shows. The desk keeps strips while `keeps.now` says so, and calls
@@ -132,6 +129,17 @@ describe("the dock's edge as the screen changes", () => {
     changeable = Object.assign(new EventTarget(), { onchange: null });
     vi.stubGlobal('screen', changeable);
   });
+  /**
+   * Shows the dock with its command, and waits until it has, so all it was doing before has
+   * finished, as it does one thing at a time.
+   */
+  const shownAgain = async (context: ModuleContext, shows: unknown[]) => {
+    const before = shows.length;
+    await context.commands.execute('qordia.dock.show');
+    await vi.waitFor(() => {
+      expect(shows.length).toBeGreaterThan(before);
+    });
+  };
 
   it('places itself again, without showing, where the page hears it, unless it keeps its edge', async () => {
     const { reserved, placed, shows, context } = await watchedEdge({ now: true });
@@ -151,21 +159,23 @@ describe("the dock's edge as the screen changes", () => {
     const asked = reserved.length;
     placed.length = 0;
     changed();
-    await quiet();
-    expect([reserved.length, placed]).toEqual([asked, []]);
+    await shownAgain(context, shows);
+    // Showing it again asks for the strip again, and places it nowhere either.
+    expect([reserved.length, placed]).toEqual([asked + 1, []]);
   });
 
   it('does not place itself beside the strip it keeps as the strip changes the screen', async () => {
     const keeping = structuredClone(manifest);
     keeping.contributes.settings.reserve.default = true;
-    const { reserved, placed, shows } = await watchedEdge(
+    const { reserved, placed, shows, context } = await watchedEdge(
       { now: true },
       { from: keeping, onReserve: changed },
     );
     await vi.waitFor(() => {
       expect(shows).toHaveLength(1);
     });
-    await quiet();
-    expect([reserved, placed]).toEqual([[{ edge: 'left', thickness: 52 }], []]);
+    await shownAgain(context, shows);
+    const strip = { edge: 'left', thickness: 52 };
+    expect([reserved, placed]).toEqual([[strip, strip], []]);
   });
 });
