@@ -6,8 +6,8 @@ import {
   type Placement,
   defineModule,
 } from '@qordia/module';
-import { createDesk } from '@qordia/testing';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { type TestDesk, createDesk } from '@qordia/testing';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import manifest from '../qordia-module.json';
 import center from './index';
@@ -105,6 +105,7 @@ function press(toast: HTMLElement | undefined, label: string): void {
 }
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   document.body.replaceChildren();
   Reflect.deleteProperty(globalThis, 'fdc3');
   Reflect.deleteProperty(globalThis, '__QORDIA__');
@@ -161,23 +162,46 @@ describe('the notification center', () => {
 });
 
 describe("the notification center's place", () => {
-  it('fits its toasts again as the monitors change, without showing its window again', async () => {
+  // A scale of its own for each test, which tells of its changes.
+  let scale: EventTarget;
+  beforeEach(() => {
+    scale = new EventTarget();
+    vi.stubGlobal('matchMedia', () => scale);
+  });
+  const area = { x: 0, y: 0, width: 2560, height: 1440 };
+
+  // The corner is 12 pixels in from the work area's: the new one, or the one it had.
+  it.each([
+    [
+      'the monitors change',
+      (desk: TestDesk) => {
+        desk.setMonitors([{ name: 'wide', area, work: { ...area, height: 1392 }, dpi: 96 }]);
+      },
+      [2560 - 12, 1392 - 12],
+    ],
+    [
+      'its scale changes',
+      () => {
+        scale.dispatchEvent(new Event('change'));
+      },
+      [1920 - 12, 1080 - 12],
+    ],
+  ])('fits its toasts again as %s, without showing its window again', async (_, change, corner) => {
     const { desk: started, notifications, shows, placed } = await centered();
     await notifications.create({ title: 'Filled' });
     await toasts(1);
     await vi.waitFor(() => {
       expect(shows.length).toBeGreaterThan(0);
     });
-    const showed = shows.length;
-    const area = { x: 0, y: 0, width: 2560, height: 1440 };
-    started.setMonitors([{ name: 'wide', area, work: { ...area, height: 1392 }, dpi: 96 }]);
-    // Its bottom right corner 12 pixels in from the new work area's.
+    const [showed, fitted] = [shows.length, placed.length];
+    change(started);
     await vi.waitFor(() => {
       const { position, size } = placed.at(-1) ?? {};
       expect([
+        placed.length > fitted,
         (position?.x ?? 0) + (size?.width ?? 0),
         (position?.y ?? 0) + (size?.height ?? 0),
-      ]).toEqual([2560 - 12, 1392 - 12]);
+      ]).toEqual([true, ...corner]);
     });
     expect(shows).toHaveLength(showed);
   });

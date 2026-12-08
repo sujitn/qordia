@@ -61,4 +61,19 @@ describe("a module's ctx.window", () => {
 
     expect(changed).toHaveBeenCalledTimes(1);
   });
+
+  it('logs a monitors change handler that fails', async () => {
+    const { connection, hear } = fakePage();
+    const { window } = createContext(audit, connection, {} as DesktopAgent);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const gone = new Error('the window is gone');
+
+    await window.onMonitorsChange(() => Promise.reject(gone));
+    hear({ type: 'monitors.changed' });
+
+    await vi.waitFor(() => {
+      expect(logged).toHaveBeenCalledWith('Qordia: a monitors change handler failed', gone);
+    });
+    logged.mockRestore();
+  });
 });
