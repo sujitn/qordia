@@ -70,12 +70,18 @@ class Center {
   seconds = manifest.contributes.settings.durationSeconds.default;
   /** Whether the operating system shows new notifications instead of toasts. */
   onSystem = false;
-  readonly refresh: () => void;
   readonly #ctx: Pick<ModuleContext, 'fdc3' | 'notifications' | 'window'>;
   readonly #toasts = document.createElement('main');
   readonly #history: History;
   /** Whether the window takes the keyboard when it next shows. */
   #focus = false;
+  /** Whether the next fit shows the window. */
+  #showDue = false;
+  /**
+   * Fits the window again, shown or not, as when the monitors change. One fit at a time, so a
+   * change of monitors cannot fit the window to what it showed before.
+   */
+  readonly follow = serially(() => this.#fit(), failed('place its notifications'));
   readonly #pressing: Press = (notification, action) => {
     this.#press(notification, action);
   };
@@ -88,12 +94,11 @@ class Center {
         this.show(false);
       },
       changed: () => {
-        this.refresh();
+        this.#refresh();
       },
     });
     this.#history.panel.hidden = true;
     document.body.replaceChildren(this.#toasts, this.#history.panel);
-    this.refresh = serially(() => this.#fit(), failed('show its notifications'));
     // Like a flyout, the panel closes once the user goes to another window.
     globalThis.addEventListener('blur', () => {
       if (this.#open) {
@@ -111,14 +116,14 @@ class Center {
     this.#history.panel.hidden = !open;
     this.#focus = open;
     this.#toasts.replaceChildren();
-    this.refresh();
+    this.#refresh();
   }
 
   /** Shows the user `notification`, and keeps it in the history. */
   add(notification: ShownNotification): void {
     this.#history.add(notification);
     if (this.#open) {
-      this.refresh();
+      this.#refresh();
       return;
     }
     if (!this.onSystem) {
@@ -142,8 +147,19 @@ class Center {
     );
   }
 
-  /** Fits the window to what it shows, and shows it, or hides it when there is nothing. */
+  /** Fits the window to what it shows, and shows it, as after a change to what it shows. */
+  #refresh(): void {
+    this.#showDue = true;
+    this.follow();
+  }
+
+  /**
+   * Fits the window to what it shows, and shows it if a show is due, or hides it when there is
+   * nothing.
+   */
   async #fit(): Promise<void> {
+    const shows = this.#showDue;
+    this.#showDue = false;
     const { window } = this.#ctx;
     if (!this.#open && this.#toasts.childElementCount === 0) {
       await window.hide();
@@ -151,6 +167,9 @@ class Center {
     }
     const content = this.#open ? this.#history.panel : this.#toasts;
     await window.place((monitors) => corner(monitors, content));
+    if (!shows) {
+      return;
+    }
     // Each time, as the user may have closed the window, which only hides it.
     await window.show({ focus: this.#focus });
     if (this.#focus) {
@@ -174,17 +193,17 @@ class Center {
     setTimeout(() => {
       if (made.isConnected) {
         made.remove();
-        this.refresh();
+        this.#refresh();
       }
     }, this.seconds * 1000);
-    this.refresh();
+    this.#refresh();
   }
 
   /** The user is done with the notification `id`: it goes from the toasts and the history. */
   #forget(id: string): void {
     this.#history.remove(id);
     this.#toasts.querySelector(`[data-id="${CSS.escape(id)}"]`)?.remove();
-    this.refresh();
+    this.#refresh();
   }
 
   #press(notification: ShownNotification, action: NotificationAction): void {
@@ -215,8 +234,10 @@ export default defineModule({
         set(await ctx.settings.get(name));
       }),
     );
-    // A window that moves to a monitor of another scale was sized at the old one.
-    onScaleChange(center.refresh);
+    // A window that moves to a monitor of another scale was sized at the old one, and its corner
+    // moves as the monitors change.
+    onScaleChange(center.follow);
+    await ctx.window.onMonitorsChange(center.follow);
     await ctx.commands.handle(`${ctx.module.id}.history`, () => {
       center.show(true);
     });

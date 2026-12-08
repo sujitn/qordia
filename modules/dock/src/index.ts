@@ -226,10 +226,12 @@ export default defineModule({
     };
     arrange();
     // A dock that keeps no strip places itself again, shown or not, as its window moves to a
-    // monitor of another scale, which sized it at the old one, or the screen changes. The desk
-    // moves one that keeps its strip.
+    // monitor of another scale, which sized it at the old one, or the monitors change: at once
+    // where the page hears the screen change, and once the desk says they settled. The desk moves
+    // one that keeps its strip.
     onScaleChange(settle);
     onScreenChange(settle);
+    await window.onMonitorsChange(settle);
     await Promise.all(['position', 'reserve'].map((name) => settings.onChange(name, arrange)));
     // The way back after the user closes or minimises the dock, which has no taskbar button.
     await commands.handle(`${module.id}.show`, arrange);

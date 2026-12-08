@@ -1,6 +1,11 @@
 // @vitest-environment happy-dom
 import type { Context, ContextMetadata } from '@finos/fdc3-standard';
-import { type ModuleContext, type ModuleManifest, defineModule } from '@qordia/module';
+import {
+  type ModuleContext,
+  type ModuleManifest,
+  type Placement,
+  defineModule,
+} from '@qordia/module';
 import { createDesk } from '@qordia/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -45,13 +50,13 @@ const metadata = { traceId: 'order-7', custom: { desk: 'rates' } };
 
 /**
  * A desk with the center, where blotter is open. `handled` lists each intent an app handled,
- * `context` is the center's, `shows` what it showed its window with and `fits` how many times it
- * placed it.
+ * `context` is the center's, `shows` what it showed its window with and `placed` where it put
+ * it.
  */
 async function centered() {
   const handled: { intent: string; context: Context; metadata?: ContextMetadata }[] = [];
   const shows: ({ focus?: boolean } | undefined)[] = [];
-  const fits = { count: 0 };
+  const placed: Placement[] = [];
   let context: ModuleContext | undefined;
   const watched = defineModule({
     activate(ctx) {
@@ -61,7 +66,7 @@ async function centered() {
         return ctx.window.show(options);
       };
       const setBounds: ModuleContext['window']['setBounds'] = (bounds) => {
-        fits.count += 1;
+        placed.push(bounds);
         return ctx.window.setBounds(bounds);
       };
       return center.activate({ ...ctx, window: { ...ctx.window, show, setBounds } });
@@ -81,7 +86,7 @@ async function centered() {
   });
   const { notifications } = await started.connect('blotter');
   if (!context) throw new Error('the center has not activated');
-  return { desk: started, notifications, handled, context, shows, fits };
+  return { desk: started, notifications, handled, context, shows, placed };
 }
 
 /** The toasts shown, newest first, once there are `count`. */
@@ -155,6 +160,29 @@ describe('the notification center', () => {
   });
 });
 
+describe("the notification center's place", () => {
+  it('fits its toasts again as the monitors change, without showing its window again', async () => {
+    const { desk: started, notifications, shows, placed } = await centered();
+    await notifications.create({ title: 'Filled' });
+    await toasts(1);
+    await vi.waitFor(() => {
+      expect(shows.length).toBeGreaterThan(0);
+    });
+    const showed = shows.length;
+    const area = { x: 0, y: 0, width: 2560, height: 1440 };
+    started.setMonitors([{ name: 'wide', area, work: { ...area, height: 1392 }, dpi: 96 }]);
+    // Its bottom right corner 12 pixels in from the new work area's.
+    await vi.waitFor(() => {
+      const { position, size } = placed.at(-1) ?? {};
+      expect([
+        (position?.x ?? 0) + (size?.width ?? 0),
+        (position?.y ?? 0) + (size?.height ?? 0),
+      ]).toEqual([2560 - 12, 1392 - 12]);
+    });
+    expect(shows).toHaveLength(showed);
+  });
+});
+
 const panel = () => document.querySelector<HTMLElement>('.q-history');
 
 /** The titles of the history's entries, newest first. */
@@ -193,7 +221,7 @@ describe("the notification center's history", () => {
   });
 
   it('closes with Escape, and forgets one with its close button and all with Clear all', async () => {
-    const { notifications, context, fits } = await centered();
+    const { notifications, context, placed } = await centered();
     await notifications.create({ title: 'Filled' });
     await notifications.create({ title: 'Rejected' });
     await openHistory(context);
@@ -206,12 +234,12 @@ describe("the notification center's history", () => {
     press(rejected, '×');
     expect(entries()).toEqual(['Filled']);
     expect(document.activeElement).toBe(filled?.querySelector('button'));
-    const before = fits.count;
+    const before = placed.length;
     press(panel()?.querySelector('header') as HTMLElement, 'Clear all');
     expect(entries()).toEqual([]);
     // The window fits what is left.
     await vi.waitFor(() => {
-      expect(fits.count).toBeGreaterThan(before);
+      expect(placed.length).toBeGreaterThan(before);
     });
     expect(panel()?.querySelector('p')?.hidden).toBe(false);
     expect(document.activeElement).toBe(panel());

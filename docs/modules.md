@@ -193,11 +193,13 @@ chooses that text, so `notifications.manage` lets a module put any text, under a
 in a system notification: grant it only to a module you trust as much as the desk.
 
 Qordia's own center, `@qordia/notification-center`, shows up to three in the corner of the primary
-monitor. A button raises its intent with the notification's metadata, so the handler's
-`metadata.source` is the center module, and its `traceId` and `custom` are the notification's.
-Its dock item and its command `qordia.notification-center.history` show the history panel: the
-session's last fifty notifications, less those the user closed or acted on. The panel takes the
-keyboard, and closes with Escape or once the user goes to another window. Its settings:
+monitor, and moves them there again once the monitors change and settle, which, like a change of
+scale, does not show the window again once the user has closed it. A button raises its intent with
+the notification's metadata, so the handler's `metadata.source` is the center module, and its
+`traceId` and `custom` are the notification's. Its dock item and its command
+`qordia.notification-center.history` show the history panel: the session's last fifty notifications,
+less those the user closed or acted on. The panel takes the keyboard, and closes with Escape or once
+the user goes to another window. Its settings:
 
 | Setting | Values | Default | What it does |
 |---|---|---|---|
@@ -379,12 +381,12 @@ and `screen.reserve` granted, it keeps its edge on Windows, so windows maximise 
 { "source": "@qordia/dock", "settings": { "position": "top", "reserve": true } }
 ```
 
-On Windows, it places itself again, shown or not, as the screen or its work area changes size, as
-when the resolution changes or an app bar comes, goes or changes size. It does not yet follow a
-taskbar or app bar that only moves to another edge. The desk moves a dock that keeps its edge. It
-shows an app's first icon, or the first letter of its title when it has none or it does not load.
-It has no taskbar button: its command `qordia.dock.show` puts it back after the user closes or
-minimises it.
+A dock that keeps no edge places itself again, shown or not, once the monitors change and settle,
+within about a second: a monitor comes or goes, the resolution, the taskbar or another app bar
+changes, or a bar moves to another edge. On Windows it also does so at once as the screen or its
+work area changes size. The desk moves a dock that keeps its edge. It shows an app's first icon, or
+the first letter of its title when it has none or it does not load. It has no taskbar button: its
+command `qordia.dock.show` puts it back after the user closes or minimises it.
 
 It shows only what the desk grants it: without `apps.launch` it has no app tiles and shows each
 window by its first letter, without `windows.manage` no open windows, and without

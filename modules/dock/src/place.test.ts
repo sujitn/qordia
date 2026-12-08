@@ -6,7 +6,7 @@ import {
   type ReservedEdge,
   defineModule,
 } from '@qordia/module';
-import { createDesk } from '@qordia/testing';
+import { type TestDesk, createDesk } from '@qordia/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import manifest from '../qordia-module.json';
@@ -51,11 +51,23 @@ async function watchedEdge(
       return dock.activate({ ...ctx, window });
     },
   });
-  await createDesk(desk, {
+  const started = await createDesk(desk, {
     modules: [{ manifest: from as ModuleManifest, definition: watched }],
   });
   if (!context) throw new Error('the dock has not activated');
-  return { reserved, placed, shows, context };
+  return { reserved, placed, shows, context, desk: started };
+}
+
+/**
+ * Shows the dock with its command, and waits until it has, so all it was doing before has
+ * finished, as it does one thing at a time.
+ */
+async function shownAgain(context: ModuleContext, shows: unknown[]): Promise<void> {
+  const before = shows.length;
+  await context.commands.execute('qordia.dock.show');
+  await vi.waitFor(() => {
+    expect(shows.length).toBeGreaterThan(before);
+  });
 }
 
 describe("the dock's place", () => {
@@ -121,7 +133,7 @@ describe("the dock's edge", () => {
   });
 });
 
-describe("the dock's edge as the screen changes", () => {
+describe("the dock's edge as the screen or the monitors change", () => {
   // A screen of its own for each test, which tells of its changes, as in WebView2.
   let changeable: EventTarget;
   const changed = () => changeable.dispatchEvent(new Event('change'));
@@ -129,27 +141,33 @@ describe("the dock's edge as the screen changes", () => {
     changeable = Object.assign(new EventTarget(), { onchange: null });
     vi.stubGlobal('screen', changeable);
   });
-  /**
-   * Shows the dock with its command, and waits until it has, so all it was doing before has
-   * finished, as it does one thing at a time.
-   */
-  const shownAgain = async (context: ModuleContext, shows: unknown[]) => {
-    const before = shows.length;
-    await context.commands.execute('qordia.dock.show');
-    await vi.waitFor(() => {
-      expect(shows.length).toBeGreaterThan(before);
-    });
+
+  /** One monitor at 96 dpi, with another app bar `bar` pixels deep along its left. */
+  const beside = (bar: number) => {
+    const area = { x: 0, y: 0, width: 2560, height: 1440 };
+    return [{ name: 'wide', area, work: { ...area, x: bar, width: 2560 - bar }, dpi: 96 }];
   };
 
-  it('places itself again, without showing, where the page hears it, unless it keeps its edge', async () => {
-    const { reserved, placed, shows, context } = await watchedEdge({ now: true });
+  // At once where the page hears the screen change, and on every system once the desk says the
+  // monitors settled, there beside a bar 60 pixels deep, then 90.
+  it.each([
+    ['where the page hears it', () => changed(), 0],
+    [
+      'as the desk says',
+      (desk: TestDesk, bar: number) => {
+        desk.setMonitors(beside(bar));
+      },
+      60,
+    ],
+  ])('places itself again, without showing, %s, unless it keeps its edge', async (_, change, x) => {
+    const { reserved, placed, shows, context, desk: started } = await watchedEdge({ now: true });
     await vi.waitFor(() => {
       expect(shows).toHaveLength(1);
     });
     placed.length = 0;
-    changed();
+    change(started, 60);
     await vi.waitFor(() => {
-      expect(placed.at(-1)?.size?.width).toBe(52);
+      expect(placed.at(-1)).toMatchObject({ position: { x, y: 0 }, size: { width: 52 } });
     });
     expect(shows).toHaveLength(1);
     await context.settings.set('reserve', true);
@@ -158,7 +176,7 @@ describe("the dock's edge as the screen changes", () => {
     });
     const asked = reserved.length;
     placed.length = 0;
-    changed();
+    change(started, 90);
     await shownAgain(context, shows);
     // Showing it again asks for the strip again, and places it nowhere either.
     expect([reserved.length, placed]).toEqual([asked + 1, []]);
