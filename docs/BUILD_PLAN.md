@@ -526,11 +526,11 @@ Design:
 - **Found in the E2 review (tracked TODO, from M6):** a package is looked for in every `node_modules` folder above a local desk, and one found there wins over the runtime's own copy unless `RequireModuleIntegrity` is set. On a shared computer, another user can plant one in a folder any user may create, such as `C:\ProgramData\node_modules\@qordia\dock`, and every desk below it runs that code. Stop the search at folders the user owns, or let the runtime's own copy of an `@qordia/*` package win.
 
 Acceptance:
-- [ ] With `RequireSignedManifest`, an unsigned or wrongly signed manifest is refused with a clear error; a signed one opens.
-- [ ] A `qordia://` link to a non-allowed origin is refused.
-- [ ] A user setting cannot re-enable dev tools that machine policy disabled (property test on precedence).
-- [ ] The generated ADMX template imports into the Group Policy editor.
-- [ ] After M6: a module with a changed tarball fails to load.
+- [x] With `RequireSignedManifest`, an unsigned or wrongly signed manifest is refused with a clear error; a signed one opens.
+- [x] A `qordia://` link to a non-allowed origin is refused.
+- [x] A user setting cannot re-enable dev tools that machine policy disabled (property test on precedence).
+- [ ] The generated ADMX template imports into the Group Policy editor. Checked against Microsoft's ADMX schemas by `cargo xtask check codegen`; the import itself is a manual step.
+- [x] After M6: a module with a changed tarball fails to load.
 
 Left open when E2 was done (8 Dec 2026): what M7, M8 and E3 to E7 track as "From E2" TODOs, and the planted-package TODO above. `AllowedManifestOrigins` became `AllowedManifestUrls`, as it holds folders and file URLs too.
 
