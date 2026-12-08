@@ -372,7 +372,9 @@ and `screen.reserve` granted, it keeps its edge on Windows, so windows maximise 
 It shows an app's first icon, or the first letter of its title when it has none or it does not
 load. It has no taskbar button: its command `qordia.dock.show` puts it back after the user closes
 or minimises it.
-Any module with the same permissions (`apps.launch`, `windows.manage`, `channels.manage`,
+It shows only what the desk grants it: without `apps.launch` it has no app tiles and shows each
+window by its first letter, without `windows.manage` no open windows, and without `channels.manage`
+each window's swatch only shows its channel. Any module with the same permissions (`apps.launch`, `windows.manage`, `channels.manage`,
 `auth.signOut` and `screen.reserve`) can be the desk's dock in its place.
 
 `@qordia/launcher` is a search box near the top of the primary monitor. As the user types, it lists

@@ -85,13 +85,14 @@ function itemTiles({ commands }: ModuleContext, items: readonly DockItemInfo[]):
 }
 
 /**
- * The open app windows, each with its user channel. Answers its element, and what to call when
- * the windows may have changed.
+ * The open app windows, each with its user channel, which the user changes if the dock `picks`.
+ * Answers its element, and what to call when the windows may have changed.
  */
 function openWindows(
   { windows, channels: picker }: ModuleContext,
   apps: readonly AppMetadata[],
   channels: readonly Channel[],
+  picks: boolean,
 ): { element: HTMLElement; refresh: () => void } {
   const element = group('Open windows', 'q-dock-windows');
   let shown: WindowInfo[] = [];
@@ -109,18 +110,19 @@ function openWindows(
     draw();
     focusKey(element, `${instanceId} channel`);
   };
+  const toggle = (instanceId: string): void => {
+    if (expanded === instanceId) {
+      close(instanceId);
+    } else {
+      expanded = instanceId;
+      draw();
+    }
+  };
   const actions: WindowActions = {
     focus: (instanceId) => {
       windows.focus(instanceId).catch(failed('bring a window to the front'));
     },
-    toggle: (instanceId) => {
-      if (expanded === instanceId) {
-        close(instanceId);
-      } else {
-        expanded = instanceId;
-        draw();
-      }
-    },
+    toggle: picks ? toggle : undefined,
     join: (instanceId, channelId) => {
       close(instanceId);
       picker.join(instanceId, channelId).catch(failed('put a window on a channel'));
@@ -139,26 +141,48 @@ function openWindows(
   return { element, refresh };
 }
 
+/**
+ * The dock's bar, with only the parts the desk granted it the permissions for. Its open windows,
+ * if it shows them, are listed again as they change.
+ */
+async function barOf(ctx: ModuleContext): Promise<HTMLElement> {
+  const { module, fdc3, windows, dock, auth, events } = ctx;
+  const launches = module.permissions.includes('apps.launch');
+  const manages = module.permissions.includes('windows.manage');
+  const signsOut = module.permissions.includes('auth.signOut');
+  const [apps, channels, items, session] = await Promise.all([
+    launches ? windows.apps() : [],
+    manages ? fdc3.getUserChannels() : [],
+    dock.items(),
+    signsOut ? auth.getSession() : null,
+  ]);
+  const bar = document.createElement('main');
+  if (launches) {
+    bar.append(appTiles(ctx, apps));
+  }
+  if (manages) {
+    const picks = module.permissions.includes('channels.manage');
+    const shown = openWindows(ctx, apps, channels, picks);
+    bar.append(shown.element);
+    await Promise.all(CHANGES.map((type) => events.on(type, shown.refresh)));
+    shown.refresh();
+  }
+  bar.append(itemTiles(ctx, items));
+  if (session !== null) {
+    bar.append(
+      signOutTile(() => {
+        auth.signOut().catch(failed('sign out'));
+      }),
+    );
+  }
+  return bar;
+}
+
 export default defineModule({
   async activate(ctx) {
     adoptKit(CSS);
-    const { module, fdc3, windows, dock, settings, events, window, commands, auth } = ctx;
-    const [apps, channels, items, session] = await Promise.all([
-      windows.apps(),
-      fdc3.getUserChannels(),
-      dock.items(),
-      auth.getSession(),
-    ]);
-    const shown = openWindows(ctx, apps, channels);
-    const bar = document.createElement('main');
-    bar.append(appTiles(ctx, apps), shown.element, itemTiles(ctx, items));
-    if (session !== null && module.permissions.includes('auth.signOut')) {
-      bar.append(
-        signOutTile(() => {
-          auth.signOut().catch(failed('sign out'));
-        }),
-      );
-    }
+    const { module, settings, window, commands } = ctx;
+    const bar = await barOf(ctx);
     document.body.replaceChildren(bar);
     const granted = module.permissions.includes('screen.reserve');
     const arrange = serially(async () => {
@@ -179,7 +203,5 @@ export default defineModule({
     await Promise.all(['position', 'reserve'].map((name) => settings.onChange(name, arrange)));
     // The way back after the user closes or minimises the dock, which has no taskbar button.
     await commands.handle(`${module.id}.show`, arrange);
-    await Promise.all(CHANGES.map((type) => events.on(type, shown.refresh)));
-    shown.refresh();
   },
 });

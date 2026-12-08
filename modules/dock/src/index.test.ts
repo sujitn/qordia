@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import {
   type ModuleContext,
+  type ModuleInfo,
   type ModuleManifest,
   type Placement,
   type ReservedEdge,
@@ -25,6 +26,9 @@ const desk: Parameters<typeof createDesk>[0] = {
     { ...app('chart', 'Chart'), icons: [{ src: 'chart/icon.png' }] },
   ],
 };
+/** A permission a desk may grant a module. */
+type Permission = ModuleInfo['permissions'][number];
+
 /** A module with a command, and a dock item that runs it. */
 const audit: ModuleManifest = {
   id: 'acme.audit',
@@ -38,15 +42,28 @@ const audit: ModuleManifest = {
   },
 };
 
-/** The dock's manifest, with the id `id`, and its command's to match. */
-function renamed(id: string): ModuleManifest {
-  const { contributes } = manifest as ModuleManifest;
+/**
+ * The dock's manifest, with the id `id` and its command's to match, asking for the permissions it
+ * does but `withheld`, as a desk that does not grant those gives it.
+ */
+function renamed(id: string, withheld: readonly Permission[] = []): ModuleManifest {
+  const own = manifest as ModuleManifest;
   const commands = [{ id: `${id}.show`, title: 'Show the dock', tray: true }];
-  return { ...(manifest as ModuleManifest), id, contributes: { ...contributes, commands } };
+  const permissions = (own.permissions ?? []).filter((granted) => !withheld.includes(granted));
+  return { ...own, id, permissions, contributes: { ...own.contributes, commands } };
 }
 
-/** A desk with a dock of the id `id`, and the module `audit`, which calls `shown` when run. */
-function docked(id = 'qordia.dock', shown: () => void = vi.fn()) {
+interface Docked {
+  id?: string;
+  shown?: () => void;
+  withheld?: readonly Permission[];
+}
+
+/**
+ * A desk with a dock of the id `id`, granted what it asks for but `withheld`, and the module
+ * `audit`, which calls `shown` when run.
+ */
+function docked({ id = 'qordia.dock', shown = vi.fn(), withheld = [] }: Docked = {}) {
   const handled = defineModule({
     async activate({ commands }) {
       await commands.handle('acme.audit.show', shown);
@@ -54,7 +71,7 @@ function docked(id = 'qordia.dock', shown: () => void = vi.fn()) {
   });
   return createDesk(desk, {
     modules: [
-      { manifest: renamed(id), definition: dock },
+      { manifest: renamed(id, withheld), definition: dock },
       { manifest: audit, definition: handled },
     ],
   });
@@ -73,6 +90,7 @@ async function found(selector: string): Promise<HTMLElement> {
 const channelOf = (appId: string) => found(`[data-app="${appId}"] > .q-dock-swatch`);
 
 afterEach(() => {
+  vi.restoreAllMocks();
   document.body.replaceChildren();
   document.adoptedStyleSheets = [];
   Reflect.deleteProperty(globalThis, 'fdc3');
@@ -239,14 +257,12 @@ describe("the dock's edge", () => {
   });
 
   it('keeps no edge when the desk does not grant it screen.reserve', async () => {
-    const own = manifest as ModuleManifest;
-    const permissions = (own.permissions ?? []).filter((p) => p !== 'screen.reserve');
     const reserveEdge = vi.fn();
     const watched = defineModule({
       activate: (ctx) => dock.activate({ ...ctx, window: { ...ctx.window, reserveEdge } }),
     });
     await createDesk(desk, {
-      modules: [{ manifest: { ...own, permissions }, definition: watched }],
+      modules: [{ manifest: renamed('qordia.dock', ['screen.reserve']), definition: watched }],
     });
     await vi.waitFor(() => {
       expect(document.querySelector('[aria-label="Apps"]')).not.toBeNull();
@@ -297,11 +313,7 @@ describe("the dock's sign-out", () => {
   });
 
   it('offers none when the dock is not granted auth.signOut', async () => {
-    const own = manifest as ModuleManifest;
-    const permissions = (own.permissions ?? []).filter(
-      (permission) => permission !== 'auth.signOut',
-    );
-    const capped = { ...own, permissions };
+    const capped = renamed('qordia.dock', ['auth.signOut']);
     await createDesk(signedIn, { modules: [{ manifest: capped, definition: dock }] });
     await found('[aria-label="Apps"]');
     expect(document.querySelector('[aria-label="Sign out…"]')).toBeNull();
@@ -311,7 +323,7 @@ describe("the dock's sign-out", () => {
 describe('the dock, as any module', () => {
   it("runs the buttons the desk's modules contribute", async () => {
     const shown = vi.fn();
-    await docked('qordia.dock', shown);
+    await docked({ shown });
     (await found('[aria-label="Tools"] [aria-label="Audit"]')).click();
     await vi.waitFor(() => {
       expect(shown).toHaveBeenCalledOnce();
@@ -319,12 +331,47 @@ describe('the dock, as any module', () => {
   });
 
   it('works the same from any package, as nothing in the desk names it', async () => {
-    const started = await docked('acme.dock');
+    const started = await docked({ id: 'acme.dock' });
     const { fdc3: blotter } = await started.connect('blotter');
     (await channelOf('blotter')).click();
     (await found('[data-channel="fdc3.channel.3"]')).click();
     await vi.waitFor(async () => {
       expect((await blotter.getCurrentChannel())?.id).toBe('fdc3.channel.3');
     });
+  });
+});
+
+describe('the dock, as the desk grants it', () => {
+  it('opens no apps when the desk does not grant apps.launch', async () => {
+    const started = await docked({ withheld: ['apps.launch'] });
+    await started.connect('blotter');
+    await found('[data-app="blotter"]');
+    await found('[aria-label="Tools"] [aria-label="Audit"]');
+    expect(document.querySelector('[aria-label="Apps"]')).toBeNull();
+  });
+
+  it('shows no windows when the desk does not grant windows.manage', async () => {
+    const logged = vi.spyOn(console, 'error');
+    const started = await docked({ withheld: ['windows.manage'] });
+    await started.connect('blotter');
+    await found('[aria-label="Tools"] [aria-label="Audit"]');
+    await found('[aria-label="Apps"] [aria-label="Chart"]');
+    expect(document.querySelector('[aria-label="Open windows"]')).toBeNull();
+    expect(logged).not.toHaveBeenCalled();
+  });
+
+  it("shows a window's channel but offers no other when the desk does not grant channels.manage", async () => {
+    const started = await docked({ withheld: ['channels.manage'] });
+    const { fdc3: blotter } = await started.connect('blotter');
+    const [one] = await blotter.getUserChannels();
+    await blotter.joinUserChannel(String(one?.id));
+    const name = String(one?.displayMetadata?.name);
+    await vi.waitFor(async () => {
+      expect((await channelOf('blotter')).getAttribute('aria-label')).toBe(`Blotter: ${name}`);
+    });
+    const swatch = await channelOf('blotter');
+    expect(swatch.matches('button')).toBe(false);
+    swatch.click();
+    expect(document.querySelector('[data-channel]')).toBeNull();
   });
 });

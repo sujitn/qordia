@@ -54,10 +54,11 @@ main.q-dock-side .q-dock-session { flex-direction: column-reverse; }
   height: 14px;
   padding: 0;
   border: 2px solid var(--q-border, GrayText);
+  box-sizing: border-box;
   border-radius: 50%;
   background: var(--q-swatch, transparent);
-  cursor: pointer;
 }
+button.q-dock-swatch { cursor: pointer; }
 .q-dock-swatch[aria-pressed='true'] { outline: 2px solid currentColor; outline-offset: 1px; }
 .q-dock-swatch:focus-visible { outline: 2px solid var(--q-accent, Highlight); outline-offset: 1px; }
 `;
@@ -66,8 +67,11 @@ main.q-dock-side .q-dock-session { flex-direction: column-reverse; }
 export interface WindowActions {
   /** Brings the window to the front. */
   focus: (instanceId: string) => void;
-  /** Shows the user channels to put the window on, or hides them. */
-  toggle: (instanceId: string) => void;
+  /**
+   * Shows the user channels to put the window on, or hides them; `undefined` when the dock may
+   * not put windows on channels.
+   */
+  toggle: ((instanceId: string) => void) | undefined;
   /** Puts the window on the user channel `channelId`, or on none. */
   join: (instanceId: string, channelId: string | null) => void;
 }
@@ -117,9 +121,9 @@ export function group(label: string, className = ''): HTMLElement {
 
 /**
  * An open app window, named `title`: a tile that brings it to the front, and a swatch of its
- * user channel.
- * When `expanded`, the channels to put it on follow, as swatches with `data-channel` set. Each
- * button's `data-key` finds it again after the dock redraws.
+ * user channel, which shows the channels to put it on if the dock may.
+ * When `expanded`, those follow, as swatches with `data-channel` set. Each button's `data-key`
+ * finds it again after the dock redraws.
  */
 export function windowEntry(
   window: WindowInfo,
@@ -135,12 +139,18 @@ export function windowEntry(
     actions.focus(instanceId);
   });
   front.dataset['key'] = `${instanceId} window`;
-  const label = `${title}: ${current ? nameOf(current) : 'no channel'}. Change channel`;
-  const picker = swatch(current, label, () => {
-    actions.toggle(instanceId);
-  });
+  const on = `${title}: ${current ? nameOf(current) : 'no channel'}`;
+  const { toggle } = actions;
+  let picker: HTMLElement;
+  if (toggle === undefined) {
+    picker = swatch(current, on);
+  } else {
+    picker = swatch(current, `${on}. Change channel`, () => {
+      toggle(instanceId);
+    });
+    picker.setAttribute('aria-expanded', String(expanded));
+  }
   picker.dataset['key'] = `${instanceId} channel`;
-  picker.setAttribute('aria-expanded', String(expanded));
   const entry = document.createElement('div');
   entry.className = 'q-dock-window';
   entry.dataset['app'] = window.appId;
@@ -172,17 +182,26 @@ function choices(
   return row;
 }
 
-/** A round button named `label`, in the colour of `channel`, or hollow for none. */
-function swatch(
-  channel: Channel | undefined,
-  label: string,
-  onClick: () => void,
-): HTMLButtonElement {
-  const made = labelled('q-dock-swatch', label, onClick);
+/**
+ * A round button named `label`, in the colour of `channel`, or hollow for none, or without
+ * `onClick` a round picture.
+ */
+function swatch(channel: Channel | undefined, label: string, onClick?: () => void): HTMLElement {
+  const made = onClick === undefined ? picture(label) : labelled('q-dock-swatch', label, onClick);
   const color = channel?.displayMetadata?.color;
   if (color !== undefined) {
     made.style.setProperty('--q-swatch', color);
   }
+  return made;
+}
+
+/** A picture of class `q-dock-swatch`, named `label` for people and screen readers. */
+function picture(label: string): HTMLElement {
+  const made = document.createElement('span');
+  made.className = 'q-dock-swatch';
+  made.title = label;
+  made.setAttribute('role', 'img');
+  made.setAttribute('aria-label', label);
   return made;
 }
 
