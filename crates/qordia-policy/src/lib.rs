@@ -22,7 +22,6 @@ use serde_json::Value;
 
 pub use decide::{ModuleOrigin, Policies};
 pub use error::{Level, PolicyError, Refusal};
-pub use settings::KEYS;
 
 /// The policy each level sets: its settings as a JSON object in the shape of
 /// `schemas/policy.v1.json`, such as `{"DevToolsEnabled": false}`, or `None` when it sets none.

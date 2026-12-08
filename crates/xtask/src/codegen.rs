@@ -153,6 +153,12 @@ fn render(root: &Path, files: &[String]) -> Result<Vec<Output>> {
         text: rustfmt(root, dacp::MODULE, &rust)?,
     });
     modules.push(dacp::MODULE.to_owned());
+    let (templates, settings) = policy::render(root)?;
+    outputs.push(Output {
+        path: format!("{RUST_DIR}/{}.rs", policy::MODULE),
+        text: rustfmt(root, policy::MODULE, &settings)?,
+    });
+    modules.push(policy::MODULE.to_owned());
     modules.sort();
     outputs.push(Output {
         path: format!("{RUST_DIR}/mod.rs"),
@@ -162,7 +168,7 @@ fn render(root: &Path, files: &[String]) -> Result<Vec<Output>> {
         path: format!("{PRELOAD_DIR}/preload.js"),
         text: node(root, &["tools/bundle.mjs", "preload"])?,
     });
-    outputs.extend(policy::render(root)?);
+    outputs.extend(templates);
     for name in first_party(files) {
         outputs.push(Output {
             path: format!("modules/{name}/dist/index.js"),

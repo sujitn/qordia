@@ -4,26 +4,13 @@
 use qordia_core::Limit;
 use qordia_manifest::{Issue, Issues, LocalMode};
 use qordia_modules::ModuleId;
+use qordia_types::policy_settings::SETTINGS;
 use semver::VersionReq;
 use serde_json::{Map, Value};
 
 use crate::error::{Level, PolicyError};
 use crate::jws::SigningKey;
 use crate::prefix::Prefix;
-
-/// Every setting of policy, as `schemas/policy.v1.json` names it.
-pub const KEYS: [&str; 10] = [
-    "AllowedManifestUrls",
-    "ManifestSigningKeys",
-    "RequireSignedManifest",
-    "AllowedRuntimeVersions",
-    "DevToolsEnabled",
-    "AllowedModules",
-    "AllowedModuleRegistries",
-    "RequireModuleIntegrity",
-    "StateLocalMode",
-    "AllowedStateServices",
-];
 
 const URL_FIX: &str =
     "give full URLs, such as https://desks.acme.example/, and end a folder with /";
@@ -129,7 +116,9 @@ impl Reader<'_> {
     /// Reports the names it does not know, as many as there is room for.
     fn report_unknown(&mut self) {
         let map = self.map;
-        let unknown = map.keys().filter(|k| !KEYS.contains(&k.as_str()));
+        let unknown = map
+            .keys()
+            .filter(|key| !SETTINGS.iter().any(|(name, _)| name == key));
         for key in unknown.take(Limit::ManifestIssues.max()) {
             let fix = "check its name in the ADMX file or schemas/policy.v1.json";
             self.issue(

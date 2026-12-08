@@ -14,6 +14,7 @@ publish = false
 [workspace.dependencies]
 qordia-adapter-http = { path = "crates/qordia-adapter-http" }
 qordia-adapter-keyring = { path = "crates/qordia-adapter-keyring" }
+qordia-adapter-policy = { path = "crates/qordia-adapter-policy" }
 qordia-adapter-postgres = { path = "crates/qordia-adapter-postgres" }
 qordia-adapter-sqlite = { path = "crates/qordia-adapter-sqlite" }
 qordia-adapter-tauri = { path = "crates/qordia-adapter-tauri" }
@@ -44,6 +45,8 @@ objc2-core-graphics = { version = "0.3", default-features = false, features = ["
 # and every algorithm it has, and a domain crate needs neither.
 p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
 percent-encoding = "2"
+# Reads the managed preferences of macOS, which are property lists.
+plist = { version = "1.10", default-features = false }
 postgres-native-tls = "0.5"
 prettyplease = "0.2"
 proptest = "1"
@@ -80,6 +83,8 @@ url = { version = "2.5", features = ["serde"] }
 wasm-bindgen = "=0.2.130"
 webbrowser = "1.2"
 windows-native-keyring-store = { version = "1.1", default-features = false }
+windows-registry = "0.6"
+windows-result = "0.4"
 windows-sys = { version = "0.61", features = ["Win32_UI_Shell"] }
 winsafe = { version = "0.0.29", features = ["user"] }
 

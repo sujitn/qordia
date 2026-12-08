@@ -3825,6 +3825,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "qordia-adapter-policy"
+version = "0.0.0"
+dependencies = [
+ "plist",
+ "qordia-core",
+ "qordia-policy",
+ "qordia-runtime",
+ "qordia-types",
+ "serde_json",
+ "tempfile",
+ "windows-registry",
+ "windows-result",
+]
+
+[[package]]
 name = "qordia-adapter-postgres"
 version = "0.0.0"
 dependencies = [
@@ -4001,6 +4016,7 @@ dependencies = [
  "qordia-manifest",
  "qordia-modules",
  "qordia-policy",
+ "qordia-types",
  "semver",
  "serde_json",
  "thiserror 2.0.21",

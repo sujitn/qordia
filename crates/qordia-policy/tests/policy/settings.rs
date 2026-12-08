@@ -2,36 +2,21 @@
 
 use qordia_core::Limit;
 use qordia_manifest::LocalMode;
-use qordia_policy::{KEYS, Level, ModuleOrigin, Policies, PolicyError, Read};
+use qordia_policy::{Level, ModuleOrigin, Policies, PolicyError, Read};
+use qordia_types::policy_settings::SETTINGS;
 use semver::Version;
 use serde_json::{Map, Value, json};
 
 use crate::support::{machine, module, url};
 
 #[test]
-fn every_setting_in_the_schema_is_known() {
-    let schema: Value =
-        serde_json::from_str(include_str!("../../../../schemas/policy.v1.json")).unwrap();
-    let mut named: Vec<&str> = schema["properties"]
-        .as_object()
-        .unwrap()
-        .keys()
-        .map(String::as_str)
-        .collect();
-    let mut known = KEYS.to_vec();
-    named.sort_unstable();
-    known.sort_unstable();
-    assert_eq!(named, known);
-}
-
-#[test]
 fn a_setting_that_cannot_be_read_counts_as_its_strictest() {
-    let unreadable: Map<String, Value> = KEYS
+    let unreadable: Map<String, Value> = SETTINGS
         .iter()
-        .map(|key| ((*key).to_owned(), json!({ "not": "a value" })))
+        .map(|(name, _)| ((*name).to_owned(), json!({ "not": "a value" })))
         .collect();
     let policies = machine(Value::Object(unreadable));
-    assert_eq!(policies.issues().len(), KEYS.len());
+    assert_eq!(policies.issues().len(), SETTINGS.len());
     assert!(
         policies
             .issues()

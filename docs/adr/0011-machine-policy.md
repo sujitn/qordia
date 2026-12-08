@@ -20,15 +20,18 @@ system keeps managed settings.
 
 `schemas/policy.v1.json` names every setting. Codegen makes its Rust and TypeScript types and, in
 `policy/`, the templates IT sets them with: an ADMX file and its en-US ADML, a macOS
-configuration profile and a sample `/etc/qordia/policy.json`. `qordia-policy` reads each setting
-by its name rather than through the generated type, so that a value it cannot read loses only
-itself. A setting arrives in E2 only with something that enforces it; the rest wait for the
-milestone that does (see BUILD_PLAN).
+configuration profile and a sample `/etc/qordia/policy.json`. Codegen also lists each setting's
+name and kind, by which the adapter and `qordia-policy` read each setting on its own, rather than
+through the generated type, so that a value that cannot be read loses only itself. A setting
+arrives in E2 only with something that enforces it; the rest wait for the milestone that does
+(see BUILD_PLAN).
 
 Policy is read from:
 - Windows: `HKLM\Software\Policies\Qordia` (the machine), then `HKCU\Software\Policies\Qordia`
-  (the user). A list is a subkey with values named 1, 2, 3, and a boolean a DWORD, 1 or 0. The
-  adapter reads them by name and hands on the schema's JSON.
+  (the user). A boolean is a DWORD, 1 or 0. A list is a subkey with values named 1, 2, 3, beside
+  a DWORD of the same name that is 1 while the list is set: Group Policy empties the subkey both
+  when a list is set empty and when it is disabled, so only the DWORD tells them apart. The
+  adapter reads each setting by name and hands on the schema's JSON.
 - macOS: the managed preferences of the runtime's bundle identifier, `dev.qordia.desktop`, for the
   machine.
 - Linux: `/etc/qordia/policy.json`, for the machine.

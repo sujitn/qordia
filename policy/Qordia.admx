@@ -14,23 +14,41 @@
     <category name="Qordia" displayName="$(string.Qordia)" />
   </categories>
   <policies>
-    <policy name="AllowedManifestUrls" class="Both" displayName="$(string.AllowedManifestUrls)" explainText="$(string.AllowedManifestUrls_Explain)" key="Software\Policies\Qordia" presentation="$(presentation.AllowedManifestUrls)">
+    <policy name="AllowedManifestUrls" class="Both" displayName="$(string.AllowedManifestUrls)" explainText="$(string.AllowedManifestUrls_Explain)" key="Software\Policies\Qordia" valueName="AllowedManifestUrls" presentation="$(presentation.AllowedManifestUrls)">
       <parentCategory ref="Qordia" />
       <supportedOn ref="SUPPORTED_Qordia" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <delete />
+      </disabledValue>
       <elements>
         <list id="AllowedManifestUrls" key="Software\Policies\Qordia\AllowedManifestUrls" valuePrefix="" />
       </elements>
     </policy>
-    <policy name="AllowedModuleRegistries" class="Both" displayName="$(string.AllowedModuleRegistries)" explainText="$(string.AllowedModuleRegistries_Explain)" key="Software\Policies\Qordia" presentation="$(presentation.AllowedModuleRegistries)">
+    <policy name="AllowedModuleRegistries" class="Both" displayName="$(string.AllowedModuleRegistries)" explainText="$(string.AllowedModuleRegistries_Explain)" key="Software\Policies\Qordia" valueName="AllowedModuleRegistries" presentation="$(presentation.AllowedModuleRegistries)">
       <parentCategory ref="Qordia" />
       <supportedOn ref="SUPPORTED_Qordia" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <delete />
+      </disabledValue>
       <elements>
         <list id="AllowedModuleRegistries" key="Software\Policies\Qordia\AllowedModuleRegistries" valuePrefix="" />
       </elements>
     </policy>
-    <policy name="AllowedModules" class="Both" displayName="$(string.AllowedModules)" explainText="$(string.AllowedModules_Explain)" key="Software\Policies\Qordia" presentation="$(presentation.AllowedModules)">
+    <policy name="AllowedModules" class="Both" displayName="$(string.AllowedModules)" explainText="$(string.AllowedModules_Explain)" key="Software\Policies\Qordia" valueName="AllowedModules" presentation="$(presentation.AllowedModules)">
       <parentCategory ref="Qordia" />
       <supportedOn ref="SUPPORTED_Qordia" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <delete />
+      </disabledValue>
       <elements>
         <list id="AllowedModules" key="Software\Policies\Qordia\AllowedModules" valuePrefix="" />
       </elements>
@@ -42,9 +60,15 @@
         <text id="AllowedRuntimeVersions" valueName="AllowedRuntimeVersions" required="true" />
       </elements>
     </policy>
-    <policy name="AllowedStateServices" class="Both" displayName="$(string.AllowedStateServices)" explainText="$(string.AllowedStateServices_Explain)" key="Software\Policies\Qordia" presentation="$(presentation.AllowedStateServices)">
+    <policy name="AllowedStateServices" class="Both" displayName="$(string.AllowedStateServices)" explainText="$(string.AllowedStateServices_Explain)" key="Software\Policies\Qordia" valueName="AllowedStateServices" presentation="$(presentation.AllowedStateServices)">
       <parentCategory ref="Qordia" />
       <supportedOn ref="SUPPORTED_Qordia" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <delete />
+      </disabledValue>
       <elements>
         <list id="AllowedStateServices" key="Software\Policies\Qordia\AllowedStateServices" valuePrefix="" />
       </elements>
@@ -59,9 +83,15 @@
         <decimal value="0" />
       </disabledValue>
     </policy>
-    <policy name="ManifestSigningKeys" class="Both" displayName="$(string.ManifestSigningKeys)" explainText="$(string.ManifestSigningKeys_Explain)" key="Software\Policies\Qordia" presentation="$(presentation.ManifestSigningKeys)">
+    <policy name="ManifestSigningKeys" class="Both" displayName="$(string.ManifestSigningKeys)" explainText="$(string.ManifestSigningKeys_Explain)" key="Software\Policies\Qordia" valueName="ManifestSigningKeys" presentation="$(presentation.ManifestSigningKeys)">
       <parentCategory ref="Qordia" />
       <supportedOn ref="SUPPORTED_Qordia" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <delete />
+      </disabledValue>
       <elements>
         <list id="ManifestSigningKeys" key="Software\Policies\Qordia\ManifestSigningKeys" valuePrefix="" />
       </elements>

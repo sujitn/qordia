@@ -26,6 +26,7 @@ pub mod ipc_qordia_workspace_event_v1;
 pub mod ipc_qordia_workspace_info_v1;
 pub mod module_manifest_v1;
 pub mod platform_manifest_v1;
+pub mod policy_settings;
 pub mod policy_v1;
 pub mod state_v1;
 pub mod workspace_v1;

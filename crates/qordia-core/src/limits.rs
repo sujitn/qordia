@@ -137,11 +137,13 @@ pub enum Limit {
     /// Largest signature of a desk's manifest (`qordia.json.jws`), in bytes: room for a header
     /// whose place is as long as an entry of policy, even escaped.
     SignatureBytes,
+    /// Largest file of policy, JSON or a property list, in bytes (1 MiB).
+    PolicyBytes,
 }
 
 impl Limit {
     /// Every limit, so tests can hit each one.
-    pub const ALL: [Self; 61] = [
+    pub const ALL: [Self; 62] = [
         Self::ContextPayloadBytes,
         Self::ListenersPerChannel,
         Self::WindowsPerApp,
@@ -203,6 +205,7 @@ impl Limit {
         Self::PolicyEntries,
         Self::PolicyEntryBytes,
         Self::SignatureBytes,
+        Self::PolicyBytes,
     ];
 
     /// The largest allowed value.
@@ -213,7 +216,8 @@ impl Limit {
             | Self::ChannelContextBytes
             | Self::InspectedContextBytes
             | Self::ManifestBytes
-            | Self::IconBytes => 1024 * 1024,
+            | Self::IconBytes
+            | Self::PolicyBytes => 1024 * 1024,
             Self::BundleFileBytes => 32 * 1024 * 1024,
             Self::DocumentBytes => 4 * 1024 * 1024,
             Self::StateBytes | Self::NotificationBytes | Self::DockIconBytes => 64 * 1024,

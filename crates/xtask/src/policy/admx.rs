@@ -12,10 +12,13 @@ pub(super) const ADMX: &str = "policy/Qordia.admx";
 /// Group Policy looks for an ADML in a folder named for its language.
 pub(super) const ADML: &str = "policy/en-US/Qordia.adml";
 /// Where Group Policy writes the settings, under HKLM and HKCU.
-const KEY: &str = r"Software\Policies\Qordia";
+pub(super) const KEY: &str = r"Software\Policies\Qordia";
 const XMLNS: &str = "http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions";
 /// A flag's values: 1 when enabled, 0 when disabled.
 const FLAG: &str = "      <enabledValue>\n        <decimal value=\"1\" />\n      </enabledValue>\n      <disabledValue>\n        <decimal value=\"0\" />\n      </disabledValue>\n";
+/// The mark beside a list's subkey: 1 while the list is set, and gone when it is disabled. Group
+/// Policy empties the subkey either way, so only the mark tells an empty list from none.
+const LISTED: &str = "      <enabledValue>\n        <decimal value=\"1\" />\n      </enabledValue>\n      <disabledValue>\n        <delete />\n      </disabledValue>\n";
 
 pub(super) fn admx(settings: &[Setting]) -> String {
     let policies: Vec<String> = settings.iter().map(policy).collect();
@@ -46,19 +49,20 @@ pub(super) fn admx(settings: &[Setting]) -> String {
 /// One `<policy>`: for both the computer and the user, under [`KEY`].
 fn policy(setting: &Setting) -> String {
     let name = &setting.name;
-    let extra = if matches!(setting.kind, Kind::Flag) {
-        format!(r#"valueName="{name}""#)
-    } else {
-        format!(r#"presentation="$(presentation.{name})""#)
+    let extra = match setting.kind {
+        Kind::Flag => format!(r#"valueName="{name}""#),
+        Kind::List => format!(r#"valueName="{name}" presentation="$(presentation.{name})""#),
+        Kind::Text | Kind::Choice(_) => format!(r#"presentation="$(presentation.{name})""#),
     };
     let body = match &setting.kind {
         Kind::Flag => FLAG.to_owned(),
         Kind::Text => elements(&format!(
             r#"<text id="{name}" valueName="{name}" required="true" />"#
         )),
-        Kind::List => elements(&format!(
-            r#"<list id="{name}" key="{KEY}\{name}" valuePrefix="" />"#
-        )),
+        Kind::List => {
+            let list = format!(r#"<list id="{name}" key="{KEY}\{name}" valuePrefix="" />"#);
+            format!("{LISTED}{}", elements(&list))
+        }
         Kind::Choice(values) => choice(name, values),
     };
     format!(

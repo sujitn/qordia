@@ -2,13 +2,14 @@
 
 use qordia_manifest::{Issue, Issues, LocalMode};
 use qordia_modules::{ModuleId, admits};
+use qordia_types::policy_settings::SETTINGS;
 use semver::Version;
 use url::Url;
 
 use crate::Read;
 use crate::error::{Level, PolicyError, Refusal};
 use crate::jws::Signature;
-use crate::settings::{KEYS, Settings, Versions};
+use crate::settings::{Settings, Versions};
 
 const SIGN_FIX: &str = "sign it with a key in ManifestSigningKeys (`qordia manifest sign`)";
 
@@ -50,7 +51,7 @@ impl Policies {
         for (level, policy) in [(Level::Machine, &read.machine), (Level::User, &read.user)] {
             if let Some(policy) = policy {
                 levels.push(Settings::read(level, policy, &mut issues)?);
-                managed |= KEYS.iter().any(|key| policy.get(key).is_some());
+                managed |= SETTINGS.iter().any(|(name, _)| policy.get(name).is_some());
             }
         }
         debug_assert!(levels.is_sorted_by_key(|s| s.level));
