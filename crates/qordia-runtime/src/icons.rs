@@ -11,7 +11,8 @@ use qordia_core::Limit;
 use qordia_modules::{Contributed, Registry, image_type};
 use url::Url;
 
-use crate::load::{Fetch, LoadError, inside, load_bytes};
+use crate::files::inside;
+use crate::load::{Fetch, LoadError, load_bytes};
 
 /// The icons of the dock items of `registry`, all read at once, as `data:` URLs by item id. One
 /// that cannot be read, or is larger than [`Limit::DockIconBytes`], is left out, with a warning.

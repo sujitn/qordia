@@ -32,10 +32,11 @@ fn hides_separator(path: &str) -> bool {
     path.contains('\\') || path.as_bytes().windows(3).any(encoded)
 }
 
-/// A `file:` path's Windows drive letter, in upper case, and the rest of the path.
+/// A `file:` path's drive letter on Windows, in upper case, and the rest of the path. Elsewhere,
+/// `/c:` is a folder like any other.
 fn drive(path: &str, file: bool) -> (Option<u8>, &str) {
     match path.as_bytes() {
-        [b'/', letter, b':', ..] if file && letter.is_ascii_alphabetic() => (
+        [b'/', letter, b':', ..] if file && cfg!(windows) && letter.is_ascii_alphabetic() => (
             Some(letter.to_ascii_uppercase()),
             path.get(3..).unwrap_or_default(),
         ),
@@ -103,7 +104,11 @@ mod tests {
 
     #[test]
     fn only_a_drive_letter_matches_in_either_case() {
-        assert!(allows("file:///C:/Desks/", "file:///c:/Desks/fx.json"));
+        let windows = cfg!(windows);
+        assert_eq!(
+            allows("file:///C:/Desks/", "file:///c:/Desks/fx.json"),
+            windows
+        );
         assert!(!allows("file:///C:/Desks/", "file:///C:/desks/fx.json"));
         assert!(!allows("file:///C:/Desks/", "file:///D:/Desks/fx.json"));
         assert!(!allows("https://a.example/C:/", "https://a.example/c:/x"));

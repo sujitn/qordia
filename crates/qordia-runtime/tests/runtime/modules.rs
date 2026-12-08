@@ -2,12 +2,10 @@
 //! module's own permissions, and FDC3 as the module itself.
 
 use core::time::Duration;
-use std::path::Path;
 
 use qordia_core::{InstanceId, Limit};
-use qordia_modules::Registry;
 use qordia_permissions::Command;
-use qordia_runtime::{Caller, Fetched, load_manifest};
+use qordia_runtime::{Caller, Fetched};
 use qordia_types::ErrorCode;
 use qordia_windows::fakes::Request;
 use qordia_windows::{
@@ -17,10 +15,9 @@ use serde_json::{Value, json};
 use url::Url;
 
 use crate::choosing::{desk_with_modules, started};
-use crate::loading::{listing, load_listed};
+use crate::loading::{fixture_manifest, ids, load_desk, unmanaged, write_module};
 use crate::support::{
-    CannedFetch, Desk, fixture, manifest_with_sign_in, no_fetch, now, sign_in, sign_in_page,
-    signed_in_on,
+    CannedFetch, Desk, manifest_with_sign_in, no_fetch, sign_in, sign_in_page, signed_in_on,
 };
 
 fn audit() -> Value {
@@ -71,7 +68,7 @@ fn a_module_window_opens_hidden_once_someone_signs_in() {
 
 #[test]
 fn a_desk_without_sign_in_opens_its_modules_as_it_starts() {
-    let manifest = now(load_manifest(&fixture("qordia.json"), &no_fetch())).unwrap();
+    let manifest = fixture_manifest();
     let desk = desk_with_modules(manifest, &[audit()]);
     desk.runtime.start();
     assert_eq!(module_window(&desk).app.as_str(), "acme.audit");
@@ -299,33 +296,6 @@ fn a_module_window_shows_when_asked_hides_while_locked_and_closes_after_sign_out
     assert!(desk.serve().contains(&Request::Close(audit)));
 }
 
-/// Writes the module `id`, for runtimes `engine`, into the folder `at` in `root`.
-fn write_module(root: &Path, at: &str, id: &str, engine: &str) {
-    let folder = root.join(at);
-    std::fs::create_dir_all(&folder).unwrap();
-    let module = json!({"id": id, "version": "1.0.0", "engine": engine, "title": id,
-        "main": "index.js"});
-    std::fs::write(folder.join("qordia-module.json"), module.to_string()).unwrap();
-}
-
-/// What a desk in `root/desk` that lists `modules` loads, as [`load_listed`] does, with its
-/// runtime's own modules in `root/runtime`.
-fn load_desk(
-    root: &Path,
-    modules: &Value,
-    fetch: &CannedFetch,
-    dev: bool,
-) -> (Registry, Vec<String>) {
-    let (at, own) = (root.join("desk/qordia.json"), root.join("runtime"));
-    let (_, registry, left_out) = load_listed(&at, &listing(modules), fetch, Some(&own), dev);
-    (registry, left_out)
-}
-
-fn ids(registry: &Registry) -> Vec<String> {
-    let loaded = registry.modules().iter();
-    loaded.map(|l| l.module.id.to_string()).collect()
-}
-
 #[test]
 fn modules_load_from_a_folder_a_package_the_runtime_and_a_url_and_the_rest_are_left_out() {
     let root = tempfile::tempdir().unwrap();
@@ -347,7 +317,7 @@ fn modules_load_from_a_folder_a_package_the_runtime_and_a_url_and_the_rest_are_l
         body: tools.to_string().into_bytes(),
     }));
 
-    let (registry, left_out) = load_desk(root.path(), &modules, &served, false);
+    let (registry, left_out) = load_desk(root.path(), &modules, &served, false, &unmanaged());
     assert_eq!(
         ids(&registry),
         ["acme.audit", "acme.dock", "acme.clock", "acme.tools"]
@@ -371,7 +341,9 @@ fn a_desk_started_with_dev_gets_the_runtimes_inspector_after_its_modules_unless_
     write("node_modules/@qordia/inspector", "acme.other");
     write("desk/modules/audit", "acme.audit");
     write("desk/modules/twin", "qordia-inspector");
-    let load = |modules: Value, dev: bool| load_desk(root.path(), &modules, &no_fetch(), dev);
+    let load = |modules: Value, dev: bool| {
+        load_desk(root.path(), &modules, &no_fetch(), dev, &unmanaged())
+    };
 
     let audit = json!([{ "source": "./modules/audit" }]);
     assert_eq!(ids(&load(audit.clone(), false).0), ["acme.audit"]);

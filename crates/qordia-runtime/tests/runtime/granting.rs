@@ -6,14 +6,15 @@ use std::sync::Arc;
 use qordia_modules::Registry;
 use qordia_modules::fakes::listed;
 use qordia_permissions::Command;
-use qordia_runtime::{Caller, load_manifest};
+use qordia_runtime::Caller;
 use qordia_types::manifest_v1::Permission;
 use semver::Version;
 use serde_json::json;
 use url::Url;
 
+use crate::loading::fixture_manifest;
 use crate::modules::module_window;
-use crate::support::{desk_with, fixture, no_fetch, now};
+use crate::support::desk_with;
 
 #[test]
 fn a_module_learns_what_it_asked_for_less_what_the_desk_withheld() {
@@ -25,7 +26,7 @@ fn a_module_learns_what_it_asked_for_less_what_the_desk_withheld() {
     audit.entry.permissions = Some(BTreeSet::from(ceiling));
     let (registry, problems) = Registry::build(vec![audit], &[], &Version::new(0, 1, 0));
     assert!(problems.is_empty(), "{problems:?}");
-    let manifest = now(load_manifest(&fixture("qordia.json"), &no_fetch())).unwrap();
+    let manifest = fixture_manifest();
     let desk = desk_with(manifest, registry, Arc::default(), None);
     desk.runtime.start();
 

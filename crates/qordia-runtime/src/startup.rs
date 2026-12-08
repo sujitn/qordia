@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use qordia_manifest::{NetworkRefusal, check_network};
+use qordia_policy::Policies;
 use url::Url;
 
 /// The manifest file the runtime looks for next to its binary.
@@ -92,10 +93,10 @@ pub fn manifest_source(
 }
 
 /// Whether `args` start the desk for a developer: with `--dev` as an argument of its own, which
-/// no link can pass.
+/// no link can pass, when `policies` allow dev tools.
 #[must_use]
-pub fn dev_flag(args: &[String]) -> bool {
-    args.iter().any(|arg| arg == DEV_FLAG)
+pub fn dev_flag(args: &[String], policies: &Policies) -> bool {
+    policies.dev(args.iter().any(|arg| arg == DEV_FLAG))
 }
 
 /// The `qordia://auth` link in `args`, which brings the browser back from a sign-in.
@@ -281,14 +282,32 @@ mod tests {
         }
     }
 
+    fn policies(machine: Option<serde_json::Value>) -> Policies {
+        let read = qordia_policy::Read {
+            machine,
+            user: None,
+        };
+        Policies::parse(&read).unwrap()
+    }
+
     #[test]
     fn only_an_argument_of_its_own_starts_a_desk_for_a_developer() {
-        let dev = |args: &[&str]| dev_flag(&args.iter().map(|&a| a.to_owned()).collect::<Vec<_>>());
+        let unmanaged = policies(None);
+        let dev = |args: &[&str]| {
+            let args: Vec<String> = args.iter().map(|&a| a.to_owned()).collect();
+            dev_flag(&args, &unmanaged)
+        };
         assert!(dev(&["--manifest", "qordia.json", "--dev"]));
         assert!(!dev(&["--manifest", "qordia.json"]));
         assert!(!dev(&[
             "qordia://launch?manifest=https://acme.example/q.json&--dev"
         ]));
         assert!(!dev(&["--dev=true"]));
+    }
+
+    #[test]
+    fn policy_can_turn_dev_tools_off() {
+        let off = policies(Some(serde_json::json!({"DevToolsEnabled": false})));
+        assert!(!dev_flag(&["--dev".to_owned()], &off));
     }
 }

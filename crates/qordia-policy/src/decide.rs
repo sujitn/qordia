@@ -48,11 +48,15 @@ impl Policies {
         let mut issues = Issues::default();
         let mut levels = Vec::with_capacity(2);
         let mut managed = false;
-        for (level, policy) in [(Level::Machine, &read.machine), (Level::User, &read.user)] {
-            if let Some(policy) = policy {
-                levels.push(Settings::read(level, policy, &mut issues)?);
-                managed |= SETTINGS.iter().any(|(name, _)| policy.get(name).is_some());
-            }
+        let read = [(Level::Machine, &read.machine), (Level::User, &read.user)];
+        let read = read.map(|(level, policy)| policy.as_ref().map(|policy| (level, policy)));
+        for (level, policy) in read.into_iter().flatten() {
+            levels.push(Settings::read(level, policy, &mut issues)?);
+            managed |= SETTINGS.iter().any(|(name, _)| policy.get(name).is_some());
+        }
+        // Last, so that misspelt names at one level cannot crowd out what is wrong at either.
+        for (level, policy) in read.into_iter().flatten() {
+            Settings::report_unknown(level, policy, &mut issues);
         }
         debug_assert!(levels.is_sorted_by_key(|s| s.level));
         Ok(Self {

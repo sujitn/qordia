@@ -92,6 +92,12 @@ impl Manifest {
         &self.state
     }
 
+    /// Keeps layouts and app state in memory only, whatever the manifest asks for, as machine
+    /// policy may require.
+    pub const fn keep_in_memory(&mut self) {
+        self.state.local = LocalMode::Memory;
+    }
+
     /// The modules the desk lists, in order, or Qordia's own ([`FIRST_PARTY`]) when it has no
     /// `modules` list. No two have the same source.
     ///

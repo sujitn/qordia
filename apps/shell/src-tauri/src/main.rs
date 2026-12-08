@@ -1,6 +1,6 @@
-//! The Qordia runtime. A composition root only: it finds and loads the desk's manifest and
-//! modules, builds the adapters, injects them into the runtime, and wires the Tauri plugins, the
-//! tray and the windows. It holds no logic.
+//! The Qordia runtime. A composition root only: it reads machine policy, finds and loads the
+//! desk's manifest and modules as policy allows, builds the adapters, injects them into the
+//! runtime, and wires the Tauri plugins, the tray and the windows. It holds no logic.
 #![forbid(unsafe_code)]
 // Release builds are GUI apps on Windows: no console window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -16,6 +16,7 @@ use std::thread;
 
 use qordia_adapter_http::{FETCH_TIMEOUT, HttpFetch, HttpIdp, HttpStateService, SystemBrowser};
 use qordia_adapter_keyring::OsKeyring;
+use qordia_adapter_policy::StoredPolicy;
 use qordia_adapter_sqlite::SqliteStore;
 use qordia_adapter_tauri::{
     OsNotifier, OsPresence, OsRandom, SystemClock, TauriWindowHost, confirm_link, grant, hotkeys,
@@ -28,7 +29,7 @@ use qordia_manifest::{LocalMode, Manifest};
 use qordia_modules::Registry;
 use qordia_runtime::{
     ManifestSource, Ports, Runtime, StateSync, dev_flag, load_bytes, load_manifest, load_modules,
-    manifest_source, sign_in_link,
+    load_policy, manifest_source, sign_in_link,
 };
 use tauri::image::Image;
 use tauri::plugin::TauriPlugin;
@@ -52,42 +53,29 @@ fn main() -> ExitCode {
 }
 
 fn start(args: &[String]) -> Result<(), String> {
-    let cwd =
-        std::env::current_dir().map_err(|e| format!("cannot read the current folder: {e}"))?;
-    let exe = std::env::current_exe().ok();
-    let exe_dir = exe
-        .as_deref()
-        .and_then(|exe| exe.parent())
-        .map_or_else(|| cwd.clone(), PathBuf::from);
-    let source = manifest_source(args, &cwd, &exe_dir).map_err(|e| e.to_string())?;
-    let dev = dev_flag(args);
+    let context = context();
+    let version = context.package_info().version.clone();
+    let policies = load_policy(&StoredPolicy::of_this_system(), &version);
+    let policies = policies.map_err(|e| e.to_string())?;
+    let source = find_manifest(args)?;
+    let dev = dev_flag(args, &policies);
     let fetch = HttpFetch::new(FETCH_TIMEOUT).map_err(|e| e.to_string())?;
-    let loaded = tauri::async_runtime::block_on(load_manifest(&source, &fetch));
+    let loaded = tauri::async_runtime::block_on(load_manifest(&source, &policies, &fetch));
     let manifest = loaded.map_err(|e| e.to_string())?;
-    // A desk from a link fetches nothing more until the user has confirmed it.
-    if matches!(
-        source,
-        ManifestSource::Url {
-            from_link: true,
-            ..
-        }
-    ) {
-        let origin = manifest.location().origin().ascii_serialization();
-        if !confirm_link(&origin, &manifest.platform().name) {
-            return Ok(());
-        }
+    if !confirmed(&source, &manifest) {
+        return Ok(());
     }
 
-    let mut context = desk_context(manifest.desk_id());
+    let mut context = identify(context, manifest.desk_id());
     context.config_mut().product_name = Some(manifest.platform().name.clone());
-    let version = context.package_info().version.clone();
     let own = own_modules(&context);
     // At once, so a slow server holds the desk up for two fetch timeouts at most: the modules'
     // manifests, then their icons.
     let (icon, (modules, left_out)) = tauri::async_runtime::block_on(futures_util::future::join(
         desk_icon(&manifest, &fetch),
-        load_modules(&manifest, &version, &fetch, own.as_deref(), dev),
+        load_modules(&manifest, &version, &fetch, own.as_deref(), dev, &policies),
     ));
+    let unmanaged = !policies.is_managed();
     for reason in &left_out {
         tracing::warn!(%reason, "a module is left out");
     }
@@ -104,7 +92,7 @@ fn start(args: &[String]) -> Result<(), String> {
         .map_err(|e| e.to_string())?
         .setup(move |app| {
             // Tauri panics on a setup error, so failures are reported and end the run here.
-            if let Err(error) = setup(app, manifest, modules, &left_out, icon, dev) {
+            if let Err(error) = setup(app, manifest, modules, &left_out, icon, dev, unmanaged) {
                 report_failure(&error.to_string());
                 app.handle().exit(1);
             }
@@ -114,6 +102,31 @@ fn start(args: &[String]) -> Result<(), String> {
         .map_err(|e| format!("cannot start: {e}"))?;
     app.run(keep_running_in_tray);
     Ok(())
+}
+
+/// Where the desk's manifest is, from `args`, the current folder and the binary's.
+fn find_manifest(args: &[String]) -> Result<ManifestSource, String> {
+    let cwd =
+        std::env::current_dir().map_err(|e| format!("cannot read the current folder: {e}"))?;
+    let exe = std::env::current_exe().ok();
+    let exe_dir = exe
+        .as_deref()
+        .and_then(|exe| exe.parent())
+        .map_or_else(|| cwd.clone(), PathBuf::from);
+    manifest_source(args, &cwd, &exe_dir).map_err(|e| e.to_string())
+}
+
+/// Whether the desk of `manifest` may start: one from a link only once the user confirms it, as
+/// nothing but the manifest and its signature is fetched until then.
+fn confirmed(source: &ManifestSource, manifest: &Manifest) -> bool {
+    let ManifestSource::Url {
+        from_link: true, ..
+    } = source
+    else {
+        return true;
+    };
+    let origin = manifest.location().origin().ascii_serialization();
+    confirm_link(&origin, &manifest.platform().name)
 }
 
 /// The folder of the modules that come with the runtime, among its bundled resources, if it can
@@ -141,17 +154,16 @@ fn hand_over(link: &Url) -> Result<(), String> {
     let desk = desk_of(link).ok_or("the sign-in link names no desk")?;
     let plugin = tauri_plugin_single_instance::init(|_app, _args, _cwd| {});
     let builder = tauri::Builder::default().plugin(plugin);
-    let app = builder.build(desk_context(&desk));
+    let app = builder.build(identify(context(), &desk));
     let app = app.map_err(|error| error.to_string())?;
     // The user may start the desk before they have closed the message.
     tauri_plugin_single_instance::destroy(&app);
     Err("the desk you signed in to is not running: start it, and sign in again".to_owned())
 }
 
-/// The Tauri context of a desk, which gets its own identifier beneath the runtime's
+/// `context` with the identifier of the desk `desk_id`, beneath the runtime's own
 /// (docs/adr/0002).
-fn desk_context<R: tauri::Runtime>(desk_id: &str) -> tauri::Context<R> {
-    let mut context = context();
+fn identify<R: tauri::Runtime>(mut context: tauri::Context<R>, desk_id: &str) -> tauri::Context<R> {
     let identifier = format!("{}.{desk_id}", context.config().identifier);
     context.config_mut().identifier = identifier;
     context
@@ -173,8 +185,8 @@ async fn desk_icon(manifest: &Manifest, fetch: &HttpFetch) -> Option<Image<'stat
     qordia_adapter_tauri::icon(&bytes.body)
 }
 
-/// Starts the desk of `manifest` with `modules`, telling the user of those `left_out`, and for a
-/// developer with `dev`.
+/// Starts the desk of `manifest` with `modules`, telling the user of those `left_out`, for a
+/// developer with `dev`, and saying in its tray when the computer is `unmanaged` by policy.
 fn setup(
     app: &mut App,
     manifest: Manifest,
@@ -182,6 +194,7 @@ fn setup(
     left_out: &[String],
     icon: Option<Image<'static>>,
     dev: bool,
+    unmanaged: bool,
 ) -> Result<(), Box<dyn Error>> {
     let pages = manage_pages(app);
     let (reports, reported) = sync_channel(Limit::QueueDepth.max());
@@ -218,7 +231,13 @@ fn setup(
     let runtime = Arc::new(Runtime::new(manifest, modules, ports).with_dev(dev));
     grant(app, &runtime.access(), &runtime.module_access())?;
     app.manage(Arc::clone(&runtime));
-    tray(app, runtime.manifest(), &runtime.tray_commands(), icon)?;
+    tray(
+        app,
+        runtime.manifest(),
+        &runtime.tray_commands(),
+        icon,
+        unmanaged,
+    )?;
     #[cfg(any(windows, target_os = "linux"))]
     register_link_scheme(app);
     runtime.left_out(left_out);

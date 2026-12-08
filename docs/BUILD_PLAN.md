@@ -523,6 +523,7 @@ Design:
 - `schemas/policy.v1.json` is the single source of truth. Codegen produces ADMX/ADML templates and a macOS `.mobileconfig` sample from it.
 - CLI: `qordia manifest sign` and `qordia validate --policy <file>`.
 - **From E12 (tracked TODO):** policy sets and locks `state.local.mode`, which gains `off` (no local store at all), and locks the `state.remote` URLs so users cannot redirect their data.
+- **Found in the E2 review (tracked TODO, from M6):** a package is looked for in every `node_modules` folder above a local desk, and one found there wins over the runtime's own copy unless `RequireModuleIntegrity` is set. On a shared computer, another user can plant one in a folder any user may create, such as `C:\ProgramData\node_modules\@qordia\dock`, and every desk below it runs that code. Stop the search at folders the user owns, or let the runtime's own copy of an `@qordia/*` package win.
 
 Acceptance:
 - [ ] With `RequireSignedManifest`, an unsigned or wrongly signed manifest is refused with a clear error; a signed one opens.

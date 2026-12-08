@@ -7,7 +7,7 @@ use qordia_types::policy_settings::SETTINGS;
 use semver::Version;
 use serde_json::{Map, Value, json};
 
-use crate::support::{machine, module, url};
+use crate::support::{levels, machine, module, url};
 
 #[test]
 fn a_setting_that_cannot_be_read_counts_as_its_strictest() {
@@ -82,11 +82,15 @@ fn misspelt_names_hide_no_setting_and_no_problem() {
         (0..100).map(|n| (format!("Aaa{n:03}"), json!(1))).collect();
     policy.insert("RequireSignedManifest".to_owned(), json!(true));
     policy.insert("DevToolsEnabled".to_owned(), json!("yes"));
-    let policies = machine(Value::Object(policy));
+    let policies = machine(Value::Object(policy.clone()));
     let desk = url("https://desks.acme.example/qordia.json");
     assert!(policies.check_manifest(&desk, b"{}", None).is_err());
     assert_eq!(policies.issues().len(), Limit::ManifestIssues.max());
     assert_eq!(policies.issues()[0].path, "machine policy: DevToolsEnabled");
+
+    let user = json!({"AllowedModules": 7});
+    let policies = levels(Some(Value::Object(policy)), Some(user));
+    assert_eq!(policies.issues()[1].path, "user policy: AllowedModules");
 }
 
 #[test]

@@ -95,9 +95,15 @@ impl Settings {
             local_mode: reader.local_mode(),
             state_services: reader.list("AllowedStateServices", Prefix::parse, URL_FIX),
         };
-        // Last, so that misspelt names cannot crowd out what is wrong with the rest.
-        reader.report_unknown();
         Ok(settings)
+    }
+
+    /// Reports the names `level` sets in `policy` that Qordia does not have, as many as there is
+    /// room for.
+    pub(crate) fn report_unknown(level: Level, policy: &Value, issues: &mut Issues) {
+        if let Value::Object(map) = policy {
+            Reader { level, map, issues }.report_unknown();
+        }
     }
 }
 
@@ -113,7 +119,6 @@ impl Reader<'_> {
         self.issues.push(Issue::new(path, problem, fix));
     }
 
-    /// Reports the names it does not know, as many as there is room for.
     fn report_unknown(&mut self) {
         let map = self.map;
         let unknown = map

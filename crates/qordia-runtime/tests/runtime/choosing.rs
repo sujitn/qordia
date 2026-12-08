@@ -9,7 +9,7 @@ use qordia_manifest::Manifest;
 use qordia_modules::Registry;
 use qordia_modules::fakes::listed;
 use qordia_permissions::Command;
-use qordia_runtime::{Caller, load_manifest};
+use qordia_runtime::Caller;
 use qordia_types::ErrorCode;
 use qordia_windows::HostEvent;
 use qordia_windows::fakes::Request;
@@ -17,10 +17,9 @@ use semver::Version;
 use serde_json::{Value, json};
 use url::Url;
 
+use crate::loading::fixture_manifest;
 pub(crate) use crate::support::Answered;
-use crate::support::{
-    Desk, desk_with, fixture, manifest_with_sign_in, no_fetch, now, signed_in_on,
-};
+use crate::support::{Desk, desk_with, manifest_with_sign_in, signed_in_on};
 
 /// A module that answers the desk's intent choices.
 pub(crate) fn resolver(id: &str) -> Value {
@@ -68,7 +67,7 @@ pub(crate) fn started(modules: &[Value]) -> (Desk, Vec<(String, InstanceId)>) {
 
 /// The desk of the fixture `qordia.json` with `modules`, not yet started.
 pub(crate) fn desk_of(modules: &[Value]) -> Desk {
-    let manifest = now(load_manifest(&fixture("qordia.json"), &no_fetch())).unwrap();
+    let manifest = fixture_manifest();
     desk_with_modules(manifest, modules)
 }
 

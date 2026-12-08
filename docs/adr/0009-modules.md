@@ -95,9 +95,10 @@ typify replacement) and TypeScript (an import), not a copy.
 A desk entry's `source` is an npm package name, a folder relative to `qordia.json` (starting with
 `./`), or the URL of a folder. A package resolves to the nearest `node_modules/<name>` above a local
 manifest, as Node does, else to the runtime's built-in copy, which only first-party modules have.
-`cargo xtask codegen` builds each first-party module into its `dist/`, which is committed, and the
-runtime ships each one as a resource beside its executable, in `modules/@qordia/<name>/`. So
-building the runtime needs no Node, and a desk needs no `node_modules`.
+When machine policy does not let the installed copy run (ADR 0011), the built-in copy runs in its
+place. `cargo xtask codegen` builds each first-party module into its `dist/`, which is committed,
+and the runtime ships each one as a resource beside its executable, in `modules/@qordia/<name>/`.
+So building the runtime needs no Node, and a desk needs no `node_modules`.
 
 Without a `modules` list, a desk gets the intent resolver, notification center, dock and launcher.
 With one, it gets exactly what it lists, so `[]` gives none. The one exception is a desk started

@@ -24,3 +24,4 @@ mod settings;
 mod state;
 mod support;
 mod sync;
+mod trusting;
