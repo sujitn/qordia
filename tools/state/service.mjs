@@ -170,12 +170,19 @@ class StateService {
 
 /**
  * Serves the documents of `provider` to the desks of the sign-in provider `issuer`, behind a proxy
- * at `url`.
+ * at `url`. The issuer's keys are at `keys`, if not where its discovery document says.
  * @param {import('@qordia/storage-provider-kit').StorageProvider} provider
  * @param {string} issuer
+ * @param {string} [keys]
  */
-export async function serveState(provider, issuer) {
-  const options = { provider, issuer, audience: AUDIENCE, log: () => undefined };
+export async function serveState(provider, issuer, keys) {
+  const options = {
+    provider,
+    issuer,
+    audience: AUDIENCE,
+    log: () => undefined,
+    ...(keys === undefined ? {} : { keys }),
+  };
   const server = createStorageServer(options);
   const service = new StateService(
     provider,

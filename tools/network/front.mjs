@@ -1,6 +1,6 @@
 // A TLS front for `pnpm test:network`, as a bank puts before a service that wants client
-// certificates: it serves 127.0.0.1 with a certificate from the test CA, refuses a client without
-// one from that CA, and passes each request on to a server over HTTP.
+// certificates: it serves 127.0.0.1 and `state.qordia.test` with a certificate from the test CA,
+// refuses a client without one from that CA, and passes each request on to a server over HTTP.
 import { request as forward } from 'node:http';
 import { createServer } from 'node:https';
 

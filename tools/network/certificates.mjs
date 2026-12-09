@@ -1,7 +1,7 @@
 // Certificates for `pnpm test:network`, made fresh for each run in the user's personal store: a CA,
-// a server certificate for 127.0.0.1 that it signs, and a client certificate it signs whose key
-// cannot be exported, as from a TPM. The CA's, with its key, expires last, so a desk that took any
-// certificate of the issuer would take it. Windows only.
+// a server certificate for 127.0.0.1 and `state.qordia.test` that it signs, and a client
+// certificate it signs whose key cannot be exported, as from a TPM. The CA's, with its key, expires
+// last, so a desk that took any certificate of the issuer would take it. Windows only.
 import { X509Certificate, randomBytes } from 'node:crypto';
 import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -26,7 +26,7 @@ const MAKE = `$ErrorActionPreference = 'Stop'
 $store = 'Cert:\\CurrentUser\\My'
 $until = (Get-Date).AddDays(1)
 $ca = New-SelfSignedCertificate -Subject 'CN=Qordia Test CA @TAG@' -CertStoreLocation $store -KeyAlgorithm ECDSA_nistP256 -KeyUsage CertSign, CRLSign, DigitalSignature -TextExtension @('2.5.29.19={critical}{text}ca=1&pathlength=0') -KeyExportPolicy NonExportable -NotAfter $until.AddDays(1)
-$server = New-SelfSignedCertificate -Subject 'CN=127.0.0.1' -Signer $ca -CertStoreLocation $store -KeyAlgorithm ECDSA_nistP256 -TextExtension @('2.5.29.17={text}IPAddress=127.0.0.1', '2.5.29.37={text}1.3.6.1.5.5.7.3.1') -KeyExportPolicy Exportable -NotAfter $until
+$server = New-SelfSignedCertificate -Subject 'CN=127.0.0.1' -Signer $ca -CertStoreLocation $store -KeyAlgorithm ECDSA_nistP256 -TextExtension @('2.5.29.17={text}IPAddress=127.0.0.1&DNS=state.qordia.test', '2.5.29.37={text}1.3.6.1.5.5.7.3.1') -KeyExportPolicy Exportable -NotAfter $until
 $client = New-SelfSignedCertificate -Subject 'CN=Qordia Test User @TAG@' -Signer $ca -CertStoreLocation $store -KeyAlgorithm ECDSA_nistP256 -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.2') -KeyExportPolicy NonExportable -NotAfter $until
 $pass = ConvertTo-SecureString -String '@PASS@' -Force -AsPlainText
 $null = Export-PfxCertificate -Cert $server -FilePath '@PFX@' -Password $pass

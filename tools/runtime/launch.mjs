@@ -2,9 +2,17 @@
 // tests drive the webviews over WebView2's DevTools protocol.
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:net';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { poll } from './devtools.mjs';
 
@@ -214,6 +222,29 @@ export function listen(server) {
       }
     });
   });
+}
+
+/**
+ * The Python of the virtual environment in `dir`, which it makes if need be, with the packages
+ * that the file `requirements` names, installed again when that file changes.
+ * @param {string} dir
+ * @param {string} requirements
+ */
+export function venv(dir, requirements) {
+  const windows = process.platform === 'win32';
+  const python = resolve(dir, windows ? 'Scripts/python.exe' : 'bin/python');
+  const wanted = readFileSync(requirements, 'utf8');
+  const installed = join(dir, 'requirements.txt');
+  if (existsSync(installed) && readFileSync(installed, 'utf8') === wanted) {
+    return python;
+  }
+  if (!existsSync(python)) {
+    execFileSync(windows ? 'python' : 'python3', ['-m', 'venv', dir], { stdio: 'inherit' });
+  }
+  const pip = ['-m', 'pip', 'install', '--quiet', '--disable-pip-version-check'];
+  execFileSync(python, [...pip, '-r', requirements], { stdio: 'inherit' });
+  writeFileSync(installed, wanted);
+  return python;
 }
 
 /** A port that was free a moment ago. */

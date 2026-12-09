@@ -118,7 +118,14 @@ jobs:
         if: runner.os == 'Windows'
         run: pnpm test:state
 
-      # Client certificates and CAs from machine policy, and later proxies. ADR 0012
+      # For the test proxies, which `pnpm test:network` installs.
+      - uses: actions/setup-python@v7
+        if: runner.os == 'Windows'
+        with:
+          python-version: '3.13'
+
+      # Client certificates and CAs from machine policy, an NTLM proxy and a TLS-inspecting proxy.
+      # ADR 0012
       - name: Network
         if: runner.os == 'Windows'
         run: pnpm test:network
