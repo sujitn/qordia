@@ -9,6 +9,7 @@ use std::path::Path;
 
 use serde_json::{Map, Value};
 
+#[cfg(windows)]
 pub(crate) use admx::invalid;
 
 use crate::codegen::Output;

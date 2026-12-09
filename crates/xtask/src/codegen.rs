@@ -81,6 +81,8 @@ pub(crate) fn check(root: &Path) -> Result {
     if !violations.is_empty() {
         violations.push("run `cargo xtask codegen` and commit the result".to_owned());
     }
+    // Only Windows can check them against Microsoft's schemas: CI does on its Windows runner.
+    #[cfg(windows)]
     if violations.is_empty() {
         violations.extend(policy::invalid(root)?);
     }

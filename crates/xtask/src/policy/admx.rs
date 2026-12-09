@@ -1,12 +1,14 @@
 //! The ADMX and en-US ADML for Group Policy and Intune, and on Windows their check against
 //! Microsoft's schemas in `crates/xtask/admx/`.
 
+#[cfg(windows)]
 use std::path::Path;
 
 use super::{GENERATED, Kind, Setting, xml};
-use crate::failure::Result;
 #[cfg(windows)]
-use crate::{failure::Failure, process};
+use crate::failure::{Failure, Result};
+#[cfg(windows)]
+use crate::process;
 
 pub(super) const ADMX: &str = "policy/Qordia.admx";
 /// Group Policy looks for an ADML in a folder named for its language.
@@ -164,12 +166,6 @@ pub(crate) fn invalid(root: &Path) -> Result<Vec<String>> {
         .filter(|line| !line.trim().is_empty())
         .map(str::to_owned)
         .collect())
-}
-
-/// Elsewhere, nothing: see the Windows version.
-#[cfg(not(windows))]
-pub(crate) fn invalid(_root: &Path) -> Result<Vec<String>> {
-    Ok(Vec::new())
 }
 
 /// The PowerShell that validates `@FILES@` against `@SCHEMAS@`, with `@XMLNS@` to fill in. It runs
