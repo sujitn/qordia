@@ -576,6 +576,7 @@ Design:
 - Optional fleet heartbeat (policy): runtime version, WebView2 version, OS and update ring.
 - **From E12 (tracked TODO):** `@qordia/storage-server` and the Rust state service emit audit events for document writes, deletes and refusals, with the user and the place but never the document.
 - **From E2 (tracked TODO):** the policy keys `TelemetryMode`, `TelemetryEndpoint` and `AuditSinks` go in `schemas/policy.v1.json`, so the ADMX and the profile carry them.
+- **From E3 (tracked TODO):** the HTTP audit sink, the OTLP exporter, the crash upload and the heartbeat make their requests through `Network` in `qordia-adapter-http` (ADR 0012), so they follow the computer's proxies, `CustomCAs` and client certificates. No second HTTP client.
 
 Acceptance:
 - [ ] Each audit event type is emitted by a test and appears in the file, syslog and OTLP sinks.
@@ -888,6 +889,7 @@ Tasks:
 - Every error message names the problem, the file and line, and the fix, with a docs link.
 - Templates are generated from one source per framework, with no hand-copied variants.
 - **From E12 (tracked TODO):** `qordia storage serve --provider <package>` (local dev, over `@qordia/storage-server`), `qordia storage test <url>` (over `@qordia/storage-conformance`), and `qordia storage export` and `import`, which move documents between services as JSON lines.
+- **From E3 (tracked TODO):** the CLI's downloads (the runtime packages, the release URL and `QORDIA_RUNTIME_MIRROR`) work behind a proxy that wants a password and inspects TLS. Node.js uses the computer's CAs and the `HTTPS_PROXY` variables only when asked (`--use-system-ca`, `NODE_USE_ENV_PROXY`), so the CLI asks, and `qordia doctor` says which proxy and CAs it uses.
 - **From E2 (tracked TODO):** `qordia validate --policy <file>` checks a policy file against `schemas/policy.v1.json` and says what each setting would refuse. `qordia manifest keygen` and `sign` (E2) move into the command structure.
 
 Acceptance:
@@ -917,6 +919,8 @@ Tasks:
 - Side-by-side runtimes: the launcher keeps several runtime versions and starts the one a manifest pins, with a fallback rule and a cleanup policy.
 - Updates: the runtime self-updates via the Tauri updater plugin (stable and beta channels, per-deployment pin, rollback). Desks update by changing the manifest and app bundles on the server, with no reinstall.
 - Logging to a rotating file, with a redacted "collect diagnostics" command.
+- **From E3 (tracked TODO):** the updater's requests go through `Network`, so updates follow the computer's proxies, `CustomCAs` and client certificates. The Tauri updater plugin makes its own HTTP client, so give it `Network`'s or fetch the update through `Network`.
+- **From E3 (tracked TODO):** macOS, which E3 wrote for but never built or ran: the proxies in System Settings, `CustomCAs` beside the system's trust, a proxy that wants a password, a registry token kept with `security add-generic-password` (and whether macOS asks the user before the desk reads it), and how WKWebView pages follow proxies and CAs. Signing in to a proxy as the user (Kerberos) and client certificates from the Keychain are Windows only for now.
 - A docs site (Docusaurus or VitePress):
   - quick start (Node.js only)
   - FDC3 recipes
