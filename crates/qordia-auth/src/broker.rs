@@ -164,9 +164,9 @@ impl<W> Broker<W> {
 
     /// Takes one input at `now`, and returns what to do.
     pub fn handle(&mut self, now: Timestamp, input: Input<W>) -> Vec<Action<W>> {
-        self.notice_wake(now);
+        let woke = self.notice_wake(now);
         let session = mem::replace(&mut self.session, Session::SignedOut(SignedOut::default()));
-        let session = self.keep_to_policy(session, self.idle(&input, now), now);
+        let session = self.keep_to_policy(session, self.idle(&input, now), woke, now);
         self.session = match input {
             Input::Start(stored) => self.start(session, stored.as_ref(), now),
             Input::SignIn {

@@ -8,7 +8,7 @@
   runtime may present when a server asks. Windows only for now.
 - `OfflineGraceMinutes`: how long a desk keeps working when it cannot reach its identity
   provider, counted from when the provider last confirmed the session. Then the session is
-  `expired`.
+  `expired`, and a desk that starts or wakes after that signs in again.
 
 The first two grant trust, so only machine policy sets them: a user's value is ignored.
 
