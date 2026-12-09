@@ -9,7 +9,7 @@ use serde_json::json;
 
 use crate::edges::{asked, left, reserve, show, strip};
 use crate::inspecting::{activity, inspect, once};
-use crate::loading::{listing, load_listed};
+use crate::loading::{listing, load_listed, unmanaged};
 use crate::support::{Desk, desk_with, no_fetch, sign_in_settings, signed_in_on};
 
 fn clock_manifest(title: &str) -> String {
@@ -32,7 +32,8 @@ fn clock_desk(root: &Path, dev: bool) -> (Desk, InstanceId) {
     let mut desk = listing(&json!([{ "source": "./clock" }]));
     desk["auth"] = sign_in_settings();
     let at = root.join("qordia.json");
-    let (manifest, registry, left_out) = load_listed(&at, &desk, &no_fetch(), None, false);
+    let (manifest, registry, left_out) =
+        load_listed(&at, &desk, &no_fetch(), None, false, &unmanaged());
     assert_eq!(left_out, [] as [String; 0]);
     let mut desk = desk_with(manifest, registry, Arc::default(), None);
     desk.runtime = desk.runtime.with_dev(dev);

@@ -517,19 +517,22 @@ Design:
 - New domain crate `qordia-policy` (pure). It owns the policy schema, the precedence rule and decisions such as "is this manifest origin allowed".
 - Precedence, highest first: **machine policy** > **user policy** (both from GPO or MDM) > **signed manifest** > **user settings**. A lower level can only narrow what a higher level allows.
 - `PolicySource` port with adapters: Windows registry (`HKLM\Software\Policies\Qordia`, `HKCU\…`), macOS managed preferences (`/Library/Managed Preferences/dev.qordia.desktop.plist`), Linux `/etc/qordia/policy.json`, and a fake.
-- First policy keys: `AllowedManifestOrigins`, `ManifestSigningKeys`, `RequireSignedManifest`, `AllowedRuntimeVersions`, `AllowedModuleRegistries`, `AllowedModules`, `DevToolsEnabled`, `UpdateMode` (`self`, `managed`, `off`), `UpdateChannel`, `UpdateMirrorUrl`, `TelemetryMode`, `TelemetryEndpoint`, `AuditSinks`, `BridgeEnabled`, `ProxyMode`, `CustomCAs`, `LockedSettings` (E5) and `DataProtection.*` (E6).
-- Manifest trust: accepted only from an origin in `AllowedManifestOrigins`, or with a detached signature (JWS) from a key in `ManifestSigningKeys`. With no policy at all (developer machines), any manifest opens with an "unmanaged" banner.
+- First policy keys: `AllowedManifestUrls`, `ManifestSigningKeys`, `RequireSignedManifest`, `AllowedRuntimeVersions`, `AllowedModuleRegistries`, `AllowedModules`, `DevToolsEnabled`, `UpdateMode` (`self`, `managed`, `off`), `UpdateChannel`, `UpdateMirrorUrl`, `TelemetryMode`, `TelemetryEndpoint`, `AuditSinks`, `BridgeEnabled`, `ProxyMode`, `CustomCAs`, `LockedSettings` (E5) and `DataProtection.*` (E6).
+- Manifest trust: accepted only from a place in `AllowedManifestUrls`, or with a detached signature (JWS) from a key in `ManifestSigningKeys`. With no policy at all (developer machines), any manifest opens with an "unmanaged" banner.
 - Module, extension and theme trust (after M6): entries must pin an exact version and an integrity hash (`sha512-…`, the npm format). The module host refuses a hash mismatch or a registry outside `AllowedModuleRegistries`.
 - `schemas/policy.v1.json` is the single source of truth. Codegen produces ADMX/ADML templates and a macOS `.mobileconfig` sample from it.
 - CLI: `qordia manifest sign` and `qordia validate --policy <file>`.
-- **From E12 (tracked TODO):** policy sets and locks `state.local.mode`, which gains `off` (no local store at all), and locks the `state.remote` URLs so users cannot redirect their data.
+- **From E12 (tracked TODO):** policy sets and locks `state.local.mode`, which gains `off` (no local store at all), and locks the `state.remote` URLs so users cannot redirect their data. Done in E2 as `StateLocalMode` (`cache` or `memory`) and `AllowedStateServices`; `off` moves to E6.
+- **Found in the E2 review (from M6):** a package planted in a `node_modules` folder above a local desk can run in place of the runtime's own copy. Moved to E6, which tracks it.
 
 Acceptance:
-- [ ] With `RequireSignedManifest`, an unsigned or wrongly signed manifest is refused with a clear error; a signed one opens.
-- [ ] A `qordia://` link to a non-allowed origin is refused.
-- [ ] A user setting cannot re-enable dev tools that machine policy disabled (property test on precedence).
-- [ ] The generated ADMX template imports into the Group Policy editor.
-- [ ] After M6: a module with a changed tarball fails to load.
+- [x] With `RequireSignedManifest`, an unsigned or wrongly signed manifest is refused with a clear error; a signed one opens.
+- [x] A `qordia://` link to a non-allowed origin is refused.
+- [x] A user setting cannot re-enable dev tools that machine policy disabled (property test on precedence).
+- [x] The generated ADMX template imports into the Group Policy editor. Imported by hand on Windows 11 (8 Dec 2026). With "Open only signed desks" set there, the real runtime refused an unsigned desk and opened it once signed by `qordia manifest sign`. `cargo xtask check codegen` checks the files against Microsoft's ADMX schemas.
+- [x] After M6: a module with a changed tarball fails to load.
+
+Left open when E2 was done (8 Dec 2026): what M7, M8 and E3 to E7 track as "From E2" TODOs, and the planted-package hole, which E6 tracks. `AllowedManifestOrigins` became `AllowedManifestUrls`, as it holds folders and file URLs too.
 
 Prompt:
 ```
@@ -547,6 +550,7 @@ Tasks:
 - Windows integrated sign-in (Kerberos) for on-premises IdPs (moved here from Part D).
 - Map IdP group claims to Qordia roles (used by E6).
 - Offline grace period: a locked but usable session for a policy-set time when the IdP is unreachable.
+- **From E2 (tracked TODO):** a pinned module whose `.tgz` is on a registry that needs sign-in, as most corporate ones do: send the registry's token, kept by the `SecretStore`, never written in the manifest. The policy keys `ProxyMode` and `CustomCAs` arrive here.
 
 Acceptance:
 - [ ] Sign-in and state sync work through an authenticated proxy doing TLS inspection with a private CA (mitmproxy in CI).
@@ -571,6 +575,7 @@ Design:
 - `qordia diagnostics`: one zip with logs, versions, policy, a redacted manifest and recent audit records.
 - Optional fleet heartbeat (policy): runtime version, WebView2 version, OS and update ring.
 - **From E12 (tracked TODO):** `@qordia/storage-server` and the Rust state service emit audit events for document writes, deletes and refusals, with the user and the place but never the document.
+- **From E2 (tracked TODO):** the policy keys `TelemetryMode`, `TelemetryEndpoint` and `AuditSinks` go in `schemas/policy.v1.json`, so the ADMX and the profile carry them.
 
 Acceptance:
 - [ ] Each audit event type is emitted by a test and appears in the file, syslog and OTLP sinks.
@@ -774,6 +779,7 @@ Do milestone M6. Start with the module manifest schema, the qordia-modules API a
 - **Replaceable surfaces.** Beyond the M6 rule that any first-party module can be swapped, add named slots for a custom title bar, sign-in screen, splash and empty-workspace screen. A slot is filled by a web module and falls back to the default.
 - **Localisation.** All first-party strings go through one i18n package with locale fallback and right-to-left support. A theme package or a separate locale package can add or override strings.
 - **Per-team defaults.** Team-scoped theme, settings and layouts can be published by an admin (uses the admin service from E6 when it exists; until then, a team defaults file referenced from the manifest).
+- **From E2 (tracked TODO):** the policy key `LockedSettings` goes in `schemas/policy.v1.json` with what enforces it.
 
 ### Acceptance
 - [ ] Switching the theme package in the manifest rebrands the dock, launcher, notifications, resolver, title bars, tray icon and splash, with no rebuild.
@@ -802,6 +808,8 @@ Tasks:
 - **From E12 (tracked TODO):** with `state.local.mode` `memory`, what pages store stays off the disk too: one InPrivate session shared by every webview of the desk, or a profile removed when it quits, on Windows and macOS.
 - **From E12 (tracked TODO):** role checks for writes to `team` scope in `@qordia/storage-server`, the Rust state service and the conformance suite. Until then, team documents are read-only to desks.
 - **From E12 (tracked TODO):** routing by kind (E12, design point 7): `state.remote.kinds` sends a kind to another service with its own scopes, such as layouts to the company's own API and state to `@qordia/storage-server`. E2's lock on the `state.remote` URLs covers the URL of each kind too, so that routing cannot redirect a user's data.
+- **From E2 (tracked TODO):** `DataProtection.*` policy keys for the capture, clipboard, print and download controls, and `StateLocalMode` `off`, with no local store at all.
+- **From E2 (tracked TODO):** planted packages. A package is looked for in every `node_modules` folder above a local desk, and one found there wins over the runtime's own copy unless `RequireModuleIntegrity` is set. On a shared computer, another user can plant one in a folder any user may create, such as `C:\ProgramData\node_modules\@qordia\dock`, and every desk below it runs that code. Stop the search at folders the user owns, or let the runtime's own copy of an `@qordia/*` package win.
 
 Acceptance:
 - [ ] Two apps without a shared `session` cannot read each other's cookies or storage (test it).
@@ -845,6 +853,7 @@ Tasks:
 - Out-of-process extensions: a manifest entry `extensions[]` with `{ "package": "@acme/excel-bridge" }`. The runtime starts the extension's prebuilt binary (resolved from its npm platform package), supervises it, and restarts it within a capped retry budget.
 - Templates for out-of-process extensions in Node (no compile), Rust and .NET. Rust and .NET templates include a CI workflow that publishes prebuilt binaries as per-platform npm packages, so users of the extension never compile.
 - Headless mode: `qordia-runtime --headless --manifest ...` runs the agent and bridge without windows, for CI and backend integration tests.
+- **From E2 (tracked TODO):** the policy key `BridgeEnabled`: when 0, the runtime opens no bridge.
 
 Acceptance:
 - [ ] A Node script with only `npm i @qordia/node` broadcasts a context that a desktop app receives, and handles an intent raised from a desktop app.
@@ -878,6 +887,7 @@ Tasks:
 - Every error message names the problem, the file and line, and the fix, with a docs link.
 - Templates are generated from one source per framework, with no hand-copied variants.
 - **From E12 (tracked TODO):** `qordia storage serve --provider <package>` (local dev, over `@qordia/storage-server`), `qordia storage test <url>` (over `@qordia/storage-conformance`), and `qordia storage export` and `import`, which move documents between services as JSON lines.
+- **From E2 (tracked TODO):** `qordia validate --policy <file>` checks a policy file against `schemas/policy.v1.json` and says what each setting would refuse. `qordia manifest keygen` and `sign` (E2) move into the command structure.
 
 Acceptance:
 - [ ] CI job on clean Windows and macOS runners **with no Rust toolchain on PATH** (assert `cargo` is absent) runs `npx create-qordia`, `qordia dev` (smoke), and both `qordia package` modes successfully.
@@ -938,6 +948,7 @@ Tasks:
 - **Platform matrix:** publish supported Windows and macOS versions and the WebView2 minimum.
 - **From E12 (tracked TODO):** build the `@qordia/storage-server` image from `pnpm-lock.yaml`, not from what npm resolves when it is built, and run the conformance suite against the image itself in CI.
 - **Group Policy and MDM files:** ship the E2 ADMX/ADML and `.mobileconfig` with the installers, with Intune, SCCM, GPO and Jamf guides.
+- **From E2 (tracked TODO):** the policy keys `UpdateMode`, `UpdateChannel` and `UpdateMirrorUrl`.
 
 Acceptance:
 - [ ] A crafted update manifest pointing at an older signed release is refused.

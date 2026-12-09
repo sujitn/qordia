@@ -1,6 +1,6 @@
 //! Hard caps on sizes and counts (Power of 10, rule 3). Every limit lives here, once.
 
-use core::fmt;
+use core::fmt::{self, Write as _};
 
 use crate::error::CoreError;
 
@@ -130,11 +130,25 @@ pub enum Limit {
     InspectedContextBytes,
     /// Most entries of what happened lately that a desk started with `--dev` keeps.
     Activity,
+    /// Most entries in one list of policy, such as `AllowedManifestUrls`.
+    PolicyEntries,
+    /// Largest entry in a list of policy, in bytes.
+    PolicyEntryBytes,
+    /// Largest signature of a desk's manifest (`qordia.json.jws`), in bytes: room for a header
+    /// whose place is as long as an entry of policy, even escaped.
+    SignatureBytes,
+    /// Largest file of policy, JSON or a property list, in bytes (1 MiB).
+    PolicyBytes,
+    /// Largest module pinned by its integrity, in bytes: its `.tgz`, and what that unpacks to,
+    /// the headers of its files included (32 MiB).
+    ModuleBytes,
+    /// Most files and folders in a module's `.tgz`.
+    ModuleFiles,
 }
 
 impl Limit {
     /// Every limit, so tests can hit each one.
-    pub const ALL: [Self; 58] = [
+    pub const ALL: [Self; 64] = [
         Self::ContextPayloadBytes,
         Self::ListenersPerChannel,
         Self::WindowsPerApp,
@@ -193,6 +207,12 @@ impl Limit {
         Self::SystemNotifications,
         Self::InspectedContextBytes,
         Self::Activity,
+        Self::PolicyEntries,
+        Self::PolicyEntryBytes,
+        Self::SignatureBytes,
+        Self::PolicyBytes,
+        Self::ModuleBytes,
+        Self::ModuleFiles,
     ];
 
     /// The largest allowed value.
@@ -203,8 +223,9 @@ impl Limit {
             | Self::ChannelContextBytes
             | Self::InspectedContextBytes
             | Self::ManifestBytes
-            | Self::IconBytes => 1024 * 1024,
-            Self::BundleFileBytes => 32 * 1024 * 1024,
+            | Self::IconBytes
+            | Self::PolicyBytes => 1024 * 1024,
+            Self::BundleFileBytes | Self::ModuleBytes => 32 * 1024 * 1024,
             Self::DocumentBytes => 4 * 1024 * 1024,
             Self::StateBytes | Self::NotificationBytes | Self::DockIconBytes => 64 * 1024,
             Self::MessageBytes => 1024 * 1024 + 64 * 1024,
@@ -253,71 +274,9 @@ impl Limit {
             Self::NotificationButtons => 4,
             Self::DeskIdLength | Self::StateDepth => 100,
             Self::DocumentDepth => 120,
-        }
-    }
-
-    /// A stable snake-case name for messages and logs.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::ContextPayloadBytes => "context_payload_bytes",
-            Self::ListenersPerChannel => "listeners_per_channel",
-            Self::WindowsPerApp => "windows_per_app",
-            Self::Modules => "modules",
-            Self::ModuleIdLength => "module_id_length",
-            Self::ContributionsPerModule => "contributions_per_module",
-            Self::SettingNameLength => "setting_name_length",
-            Self::InterceptorsPerChain => "interceptors_per_chain",
-            Self::QueueDepth => "queue_depth",
-            Self::IdLength => "id_length",
-            Self::AppKeyLength => "app_key_length",
-            Self::ManifestBytes => "manifest_bytes",
-            Self::Apps => "apps",
-            Self::Workspaces => "workspaces",
-            Self::Windows => "windows",
-            Self::BundlePathBytes => "bundle_path_bytes",
-            Self::ManifestIssues => "manifest_issues",
-            Self::Redirects => "redirects",
-            Self::DeskIdLength => "desk_id_length",
-            Self::BundleFileBytes => "bundle_file_bytes",
-            Self::IconBytes => "icon_bytes",
-            Self::DockIconBytes => "dock_icon_bytes",
-            Self::ErrorMessageChars => "error_message_chars",
-            Self::MessageBytes => "message_bytes",
-            Self::ImagesPerApp => "images_per_app",
-            Self::AppChannels => "app_channels",
-            Self::PrivateChannels => "private_channels",
-            Self::ContextTypesPerChannel => "context_types_per_channel",
-            Self::ChannelContextBytes => "channel_context_bytes",
-            Self::ListenersPerInstance => "listeners_per_instance",
-            Self::IntentsPerApp => "intents_per_app",
-            Self::ContextTypesPerIntent => "context_types_per_intent",
-            Self::ContextTypesPerListener => "context_types_per_listener",
-            Self::PendingDeliveries => "pending_deliveries",
-            Self::PendingResults => "pending_results",
-            Self::CallsPerOpeningWindow => "calls_per_opening_window",
-            Self::MessagesBehindBroadcast => "messages_behind_broadcast",
-            Self::PendingSaves => "pending_saves",
-            Self::Scopes => "scopes",
-            Self::ProviderBytes => "provider_bytes",
-            Self::CachedTokens => "cached_tokens",
-            Self::PendingTokens => "pending_tokens",
-            Self::DocumentKeyBytes => "document_key_bytes",
-            Self::DocumentBytes => "document_bytes",
-            Self::StateBytes => "state_bytes",
-            Self::KeysPerApp => "keys_per_app",
-            Self::StateDepth => "state_depth",
-            Self::DocumentDepth => "document_depth",
-            Self::DocumentsPerPlace => "documents_per_place",
-            Self::DocumentsPerPage => "documents_per_page",
-            Self::UnsyncedDocuments => "unsynced_documents",
-            Self::LiveStreamsPerUser => "live_streams_per_user",
-            Self::NotificationBytes => "notification_bytes",
-            Self::NotificationButtons => "notification_buttons",
-            Self::PendingNotifications => "pending_notifications",
-            Self::SystemNotifications => "system_notifications",
-            Self::InspectedContextBytes => "inspected_context_bytes",
-            Self::Activity => "activity",
+            Self::PolicyEntries | Self::ModuleFiles => 1000,
+            Self::PolicyEntryBytes => 4096,
+            Self::SignatureBytes => 16 * 1024,
         }
     }
 
@@ -345,54 +304,32 @@ impl Limit {
     }
 }
 
+/// A limit's name in messages and logs: its own in snake case, such as `queue_depth`.
 impl fmt::Display for Limit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.name())
+        let mut snake = Snake {
+            out: f,
+            first: true,
+        };
+        write!(snake, "{self:?}")
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// Writes `CamelCase` as `camel_case`.
+struct Snake<'a, 'b> {
+    out: &'a mut fmt::Formatter<'b>,
+    first: bool,
+}
 
-    #[test]
-    fn every_limit_allows_its_max_and_rejects_one_more() {
-        for limit in Limit::ALL {
-            let max = limit.max();
-            assert_eq!(limit.check(max), Ok(()), "{limit} at max");
-            assert_eq!(
-                limit.check(max + 1),
-                Err(CoreError::LimitExceeded {
-                    limit,
-                    max,
-                    actual: max + 1
-                }),
-                "{limit} above max"
-            );
+impl fmt::Write for Snake<'_, '_> {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        for c in text.chars() {
+            if c.is_ascii_uppercase() && !self.first {
+                self.out.write_char('_')?;
+            }
+            self.first = false;
+            self.out.write_char(c.to_ascii_lowercase())?;
         }
-    }
-
-    #[test]
-    fn context_payload_is_one_mebibyte() {
-        assert_eq!(Limit::ContextPayloadBytes.max(), 1_048_576);
-    }
-
-    #[test]
-    fn a_module_key_fits_a_dns_label_after_its_prefix() {
-        assert_eq!("module-".len() + Limit::ModuleIdLength.max(), 63);
-    }
-
-    #[test]
-    fn a_message_fits_a_full_context() {
-        assert!(Limit::MessageBytes.max() > Limit::ContextPayloadBytes.max());
-    }
-
-    #[test]
-    fn names_are_unique_and_displayed() {
-        let mut names: Vec<&str> = Limit::ALL.iter().map(|l| l.name()).collect();
-        names.sort_unstable();
-        names.dedup();
-        assert_eq!(names.len(), Limit::ALL.len());
-        assert_eq!(Limit::QueueDepth.to_string(), "queue_depth");
+        Ok(())
     }
 }

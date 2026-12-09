@@ -3,7 +3,6 @@
 
 use std::collections::BTreeSet;
 use std::future::Future;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -11,10 +10,15 @@ use qordia_core::{AppId, Limit};
 use qordia_manifest::{
     INSPECTOR, Manifest, ManifestError, ModuleEntry, ModuleSource, NetworkRefusal, Permission,
 };
-use qordia_modules::{Listed, MANIFEST_FILE, Module, Registry};
+use qordia_modules::{Listed, Module, Registry};
+use qordia_policy::{Policies, PolicyError};
 use semver::Version;
 use url::Url;
 
+use crate::files::{ReadError, invalid, read_file};
+use crate::folders::{from_folders, manifest_in, package_folders, refused};
+use crate::pinned::unpack_pinned;
+use crate::policy::{admit, local_url, signature};
 use crate::startup::ManifestSource;
 
 /// A fetched response.
@@ -51,8 +55,8 @@ pub enum FetchError {
 
 /// The `Fetch` port: an HTTP GET. `qordia-adapter-http` implements it.
 pub trait Fetch: Send + Sync {
-    /// GETs `url`. The implementation has a timeout, follows at most
-    /// `qordia_core::Limit::Redirects` redirects, each to a URL that
+    /// GETs `url`. The implementation has a timeout, which may grow with `max_bytes`, follows at
+    /// most `qordia_core::Limit::Redirects` redirects, each to a URL that
     /// `qordia_manifest::check_network` accepts, and stops reading once the body passes
     /// `max_bytes`.
     fn fetch(
@@ -106,35 +110,71 @@ pub enum LoadError {
         /// Every problem found.
         source: ManifestError,
     },
+    /// Machine policy does not let the desk open.
+    #[error(transparent)]
+    Refused(#[from] PolicyError),
+    /// Machine policy does not let a module run.
+    #[error("the module at {location} may not run: {source}")]
+    ModuleRefused {
+        /// Its folder.
+        location: String,
+        /// Why.
+        source: PolicyError,
+    },
+    /// A module's `.tgz` does not match the integrity that pins it.
+    #[error("{location} is not the module the desk pins: it does not match its integrity")]
+    Tampered {
+        /// The `.tgz`.
+        location: Url,
+    },
+    /// A module's `.tgz` could not be unpacked.
+    #[error("cannot unpack the module {location}: {reason}")]
+    Unpack {
+        /// The `.tgz`.
+        location: Url,
+        /// Why.
+        reason: String,
+    },
 }
 
-/// Loads and checks the manifest from `source`. Encoding and content are checked by
-/// `qordia_manifest::parse`.
+/// Loads and checks the manifest from `source`, as `policies` allow. Nothing is fetched from a
+/// place where the desk could not open; its signature is fetched when policy wants one; and the
+/// desk is judged by the URL it loaded from, after any redirect. A local manifest is matched on
+/// its real path, with links followed, and its relative paths resolve against that. Encoding and
+/// content are checked by `qordia_manifest::parse`, and the desk is narrowed to what policy
+/// allows it to keep.
 ///
 /// # Errors
 ///
-/// [`LoadError`] when the manifest cannot be read or fetched, is too large, or is invalid.
+/// [`LoadError`] when the manifest cannot be read or fetched, is too large, or is invalid, or
+/// policy does not let it open.
 pub async fn load_manifest(
     source: &ManifestSource,
+    policies: &Policies,
     fetch: &impl Fetch,
 ) -> Result<Manifest, LoadError> {
     let location = match source {
-        ManifestSource::File(path) => file_url(path).map_err(|source| LoadError::Read {
-            path: path.clone(),
-            source,
-        })?,
+        ManifestSource::File(path) => local_url(path, policies)?,
         ManifestSource::Url { url, .. } => url.clone(),
     };
-    load_parsed(&location, fetch, qordia_manifest::parse).await
+    policies.may_open(&location)?;
+    let loaded = load_bytes(&location, Limit::ManifestBytes.max(), fetch).await?;
+    policies.may_open(&loaded.url)?;
+    let signature = if policies.wants_signature(&loaded.url) {
+        signature(&loaded.url, fetch).await?
+    } else {
+        None
+    };
+    policies.check_manifest(&loaded.url, &loaded.body, signature.as_deref())?;
+    let mut manifest = parsed(&loaded, qordia_manifest::parse)?;
+    admit(&mut manifest, policies)?;
+    Ok(manifest)
 }
 
-/// Reads or fetches the manifest at `location`, and checks it with `parse`.
-async fn load_parsed<T>(
-    location: &Url,
-    fetch: &impl Fetch,
+fn parsed<T>(
+    loaded: &Fetched,
     parse: fn(&[u8], &Url) -> Result<T, ManifestError>,
 ) -> Result<T, LoadError> {
-    let loaded = load_bytes(location, Limit::ManifestBytes.max(), fetch).await?;
     parse(&loaded.body, &loaded.url).map_err(|source| LoadError::Invalid {
         location: loaded.url.to_string(),
         source,
@@ -143,24 +183,29 @@ async fn load_parsed<T>(
 
 /// Loads the modules `manifest` lists, for a runtime at `version`, and with `dev`, for a desk
 /// started with `--dev`, Qordia's inspector after them: each one's `qordia-module.json`, from
-/// its package, folder or URL, then the desk's registry of them. A package installed beside the
-/// manifest comes first; otherwise one of the runtime's own, in the folder of its name in `own`,
-/// such as `<own>/@qordia/dock`. A module that cannot be loaded, or that the registry refuses, is
-/// left out, and the reasons are returned. A contribution the registry refuses is only logged.
+/// its package, folder, URL or pinned `.tgz`, then the desk's registry of them. A package
+/// installed beside the manifest comes first, then one of the runtime's own, in the folder of its
+/// name in `own`, such as `<own>/@qordia/dock`: the first that `policies` let it come from. A
+/// pinned module is kept and unpacked in `pinned`, the desk's own folder for them, if it has one,
+/// which [`crate::forget_unpinned`] tidies. A module that
+/// cannot be loaded, that `policies` do not allow, or that the registry refuses, is left out, and
+/// the reasons are returned. A contribution the registry refuses is only logged.
 pub async fn load_modules(
     manifest: &Manifest,
     version: &Version,
     fetch: &impl Fetch,
     own: Option<&Path>,
+    pinned: Option<&Path>,
     dev: bool,
+    policies: &Policies,
 ) -> (Registry, Vec<String>) {
     let inspector = if dev { inspector(manifest, own) } else { None };
     let entries: Vec<&ModuleEntry> = manifest.modules().iter().chain(&inspector).collect();
     // All at once, then all their icons at once, so a slow server holds the desk up for two
-    // fetch timeouts at most.
+    // fetch timeouts at most, more only while a large pinned module loads for the first time.
     let loads = entries
         .iter()
-        .map(|entry| load_module(manifest, entry, fetch, own));
+        .map(|entry| load_module(manifest, entry, fetch, own, pinned, policies));
     let loaded = futures_util::future::join_all(loads).await;
     let mut listed: Vec<Listed> = Vec::new();
     let mut left_out = Vec::new();
@@ -211,39 +256,38 @@ fn inspector(manifest: &Manifest, own: Option<&Path>) -> Option<ModuleEntry> {
     })
 }
 
+/// Loads the module `entry` names, and checks its id with `policies`: a pinned one from the folder
+/// its `.tgz` is unpacked in, in `pinned`, named by its `.tgz`; any other from the first of its
+/// folders that `policies` let it come from, the runtime's own modules being in `own`.
 async fn load_module(
     manifest: &Manifest,
     entry: &ModuleEntry,
     fetch: &impl Fetch,
     own: Option<&Path>,
+    pinned: Option<&Path>,
+    policies: &Policies,
 ) -> Result<Module, LoadError> {
-    let mut location = match &entry.source {
-        ModuleSource::Folder(folder) | ModuleSource::Remote(folder) => folder.clone(),
-        ModuleSource::Package(name) => package_folder(manifest.location(), name, own)?,
+    let (loaded, named) = match &entry.source {
+        ModuleSource::Pinned { tarball, integrity } => {
+            let folder = unpack_pinned(tarball, integrity, pinned, fetch, policies).await?;
+            let location = manifest_in(&folder);
+            let loaded = load_bytes(&location, Limit::ManifestBytes.max(), fetch).await?;
+            (loaded, tarball.clone())
+        }
+        ModuleSource::Folder(folder) | ModuleSource::Remote(folder) => {
+            let folders = (folder.clone(), None);
+            from_folders(folders, &entry.source, fetch, own, policies).await?
+        }
+        ModuleSource::Package(name) => {
+            let folders = package_folders(manifest.location(), name, own)?;
+            from_folders(folders, &entry.source, fetch, own, policies).await?
+        }
     };
-    location.set_path(&format!("{}{MANIFEST_FILE}", location.path()));
-    load_parsed(&location, fetch, qordia_modules::parse).await
-}
-
-/// The folder of the npm package `name`: in the nearest `node_modules` above the folder of
-/// `manifest` when that is a local file, or else in `own`. Package managers may link it from
-/// elsewhere: the bundle server follows the link.
-fn package_folder(manifest: &Url, name: &str, own: Option<&Path>) -> Result<Url, LoadError> {
-    let missing = || LoadError::NoPackage {
-        name: name.to_owned(),
-    };
-    let path = manifest.to_file_path().unwrap_or_default();
-    // Not at the root of a drive, where on Windows any user may make folders.
-    let mut folders = path
-        .ancestors()
-        .skip(1)
-        .take_while(|folder| folder.parent().is_some());
-    let installed = folders.find_map(|folder| {
-        let package = folder.join("node_modules").join(name);
-        package.is_dir().then_some(package)
-    });
-    let found = installed.or_else(|| own.map(|own| own.join(name)).filter(|p| p.is_dir()));
-    Url::from_directory_path(found.ok_or_else(missing)?).map_err(|()| missing())
+    let module = parsed(&loaded, qordia_modules::parse)?;
+    policies
+        .check_module(&module.id)
+        .map_err(|source| refused(&named, source))?;
+    Ok(module)
 }
 
 /// Reads a `file:` URL, or fetches a network URL through `fetch`, refusing anything over
@@ -281,72 +325,4 @@ pub async fn load_bytes(
         url: url.clone(),
         body,
     })
-}
-
-/// Why [`read_file`] failed.
-#[derive(Debug, thiserror::Error)]
-pub enum ReadError {
-    /// The file could not be opened or read, or is not a regular file.
-    #[error(transparent)]
-    Io(#[from] std::io::Error),
-    /// The file is larger than allowed.
-    #[error("the file is larger than {max} bytes")]
-    TooLarge {
-        /// The cap.
-        max: usize,
-    },
-}
-
-/// The file `file` once links and junctions are followed, when it is in the folder `root`, which
-/// is canonical: so that a link cannot lead out of the folder.
-///
-/// # Errors
-///
-/// When the file cannot be found, or is outside `root`.
-pub fn inside(root: &Path, file: &Path) -> std::io::Result<PathBuf> {
-    let real = file.canonicalize()?;
-    if real.starts_with(root) {
-        Ok(real)
-    } else {
-        Err(invalid("it is outside its folder"))
-    }
-}
-
-/// Reads a regular file of at most `max_bytes`. The size is checked before reading, and the
-/// read stops one byte past the cap in case the file grows meanwhile.
-///
-/// # Errors
-///
-/// [`ReadError::Io`] when the file cannot be read or is not a regular file, and
-/// [`ReadError::TooLarge`] when it is larger than `max_bytes`.
-pub fn read_file(path: &Path, max_bytes: usize) -> Result<Vec<u8>, ReadError> {
-    let file = std::fs::File::open(path)?;
-    let metadata = file.metadata()?;
-    if !metadata.is_file() {
-        return Err(invalid("not a regular file").into());
-    }
-    let too_large = ReadError::TooLarge { max: max_bytes };
-    let len = usize::try_from(metadata.len()).unwrap_or(usize::MAX);
-    if len > max_bytes {
-        return Err(too_large);
-    }
-    let mut body = Vec::with_capacity(len);
-    let cap = u64::try_from(max_bytes)
-        .unwrap_or(u64::MAX)
-        .saturating_add(1);
-    file.take(cap).read_to_end(&mut body)?;
-    if body.len() > max_bytes {
-        return Err(too_large);
-    }
-    Ok(body)
-}
-
-fn invalid(reason: &'static str) -> std::io::Error {
-    std::io::Error::new(std::io::ErrorKind::InvalidInput, reason)
-}
-
-fn file_url(path: &Path) -> std::io::Result<Url> {
-    let absolute = std::path::absolute(path)?;
-    Url::from_file_path(&absolute)
-        .map_err(|()| invalid("the path cannot be expressed as a file URL"))
 }

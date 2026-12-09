@@ -1,0 +1,32 @@
+[package]
+name = "qordia-policy"
+description = "Machine policy: what IT allows Qordia to do, and the decisions it makes about desks, modules and state."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# A policy source in memory, for tests in any crate.
+fakes = []
+
+[dependencies]
+base64 = { workspace = true }
+p256 = { workspace = true }
+qordia-core = { workspace = true }
+qordia-manifest = { workspace = true }
+qordia-modules = { workspace = true }
+qordia-types = { workspace = true }
+semver = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+url = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+qordia-policy = { workspace = true, features = ["fakes"] }
+
+[lints]
+workspace = true

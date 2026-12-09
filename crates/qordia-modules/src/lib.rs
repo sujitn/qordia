@@ -29,3 +29,4 @@ pub use qordia_types::module_manifest_v1::{
     InterceptionPoint, Interceptor, NotificationAction, Setting,
 };
 pub use registry::{Contributed, Listed, Loaded, Problem, Registry};
+pub use resolve::admits;

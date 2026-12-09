@@ -1,0 +1,24 @@
+{
+  "AllowedManifestUrls": [
+    "https://desks.acme.example/"
+  ],
+  "AllowedModuleRegistries": [
+    "https://registry.npmjs.org/@acme/",
+    "https://modules.acme.example/"
+  ],
+  "AllowedModules": [
+    "qordia.*",
+    "acme.blotter-tools"
+  ],
+  "AllowedRuntimeVersions": ">=0.4, <0.6",
+  "AllowedStateServices": [
+    "https://state.acme.example/"
+  ],
+  "DevToolsEnabled": false,
+  "ManifestSigningKeys": [
+    "{\"kty\":\"EC\",\"crv\":\"P-256\",\"kid\":\"91khzW07t7NAXCGmR9gt3BgE2zeKfckPlTf9E3W_EWE\",\"x\":\"mAJDCm8VdBfkktSnfOespWE1aL_QUWBV-emLLJZ9tjY\",\"y\":\"8iwrm1D8RLxEJ_DeRHWTVp88aV4mFw6IQmbCyJ-lqsE\"}"
+  ],
+  "RequireModuleIntegrity": true,
+  "RequireSignedManifest": true,
+  "StateLocalMode": "memory"
+}

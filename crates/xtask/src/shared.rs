@@ -3,7 +3,7 @@
 //! language. typify reads one schema at a time, so each such definition is named in it, by an
 //! empty definition that the type the other schema generates replaces: typify never reads it.
 //! `tools/codegen-ts.mjs` replaces each such `$ref`, at the pointers found here, with the other
-//! file's type, and imports it.
+//! file's type, and imports it. Both keep the keywords beside the `$ref`, such as a description.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -11,7 +11,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use crate::dacp::{MAX_NODES, reference};
-use crate::failure::{Context, Failure, Result};
+use crate::failure::{Failure, Result};
 use crate::repo;
 
 /// A definition taken from another schema.
@@ -57,8 +57,10 @@ pub(crate) fn inline(root: &Path, path: &str, schema: Value) -> Result<Inlined> 
     {
         let other = join(&dir, &file);
         let module = crate::codegen::module_name(&other);
-        if let Some(at) = rust.pointer_mut(&pointer) {
-            *at = reference(&name);
+        if let (Some(Value::Object(at)), Value::Object(local)) =
+            (rust.pointer_mut(&pointer), reference(&name))
+        {
+            at.extend(local);
         }
         refs.push((pointer, name.clone()));
         if let Some(taken) = shared.iter().find(|s| s.name == name) {
@@ -69,9 +71,7 @@ pub(crate) fn inline(root: &Path, path: &str, schema: Value) -> Result<Inlined> 
             continue;
         }
         if !sources.contains_key(&other) {
-            let text = repo::read(root, &other)?;
-            let source = serde_json::from_str(&text).context(format!("{other} is not JSON"))?;
-            sources.insert(other.clone(), source);
+            sources.insert(other.clone(), repo::json(root, &other)?);
         }
         check_defined(sources.get(&other), path, &other, &name)?;
         let definitions = rust
@@ -97,7 +97,7 @@ fn check_defined(source: Option<&Value>, path: &str, other: &str, name: &str) ->
 }
 
 /// `file`, relative to the folder `dir`, as a repo-relative path with no `.` or `..` in it.
-fn join(dir: &str, file: &str) -> String {
+pub(crate) fn join(dir: &str, file: &str) -> String {
     let mut parts: Vec<&str> = dir.split('/').filter(|p| !p.is_empty()).collect();
     for part in file.split('/') {
         match part {
@@ -177,7 +177,7 @@ mod tests {
         let schema = json!({
             "properties": {
                 "permissions": { "items": { "$ref": "platform-manifest.v1.json#/definitions/Permission" } },
-                "again": { "$ref": "platform-manifest.v1.json#/definitions/Permission" },
+                "again": { "$ref": "platform-manifest.v1.json#/definitions/Permission", "description": "Kept." },
                 "own": { "$ref": "#/definitions/Own" }
             },
             "definitions": { "Own": { "type": "string" } }
@@ -186,7 +186,8 @@ mod tests {
         let Inlined { rust, shared, refs } = inline(&repo_root(), path, schema).unwrap();
         let local = json!({ "$ref": "#/definitions/Permission" });
         assert_eq!(rust["properties"]["permissions"]["items"], local);
-        assert_eq!(rust["properties"]["again"], local);
+        let described = json!({ "$ref": "#/definitions/Permission", "description": "Kept." });
+        assert_eq!(rust["properties"]["again"], described);
         assert_eq!(rust["properties"]["own"]["$ref"], "#/definitions/Own");
         assert_eq!(rust["definitions"]["Permission"], json!({}));
         let mut pointers: Vec<&str> = refs.iter().map(|(at, _)| at.as_str()).collect();

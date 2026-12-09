@@ -55,6 +55,11 @@ pub(crate) fn read(root: &Path, relative: &str) -> Result<String> {
     std::fs::read_to_string(root.join(relative)).context(format!("cannot read {relative}"))
 }
 
+/// The repo-relative file `relative`, parsed as JSON.
+pub(crate) fn json(root: &Path, relative: &str) -> Result<serde_json::Value> {
+    serde_json::from_str(&read(root, relative)?).context(format!("{relative} is not JSON"))
+}
+
 /// The lower-case extension of a repo-relative path, or `""`.
 pub(crate) fn extension(path: &str) -> String {
     Path::new(path)

@@ -58,6 +58,7 @@ impl HttpIdp {
         // hours apart, so a connection kept between them may be closing at the provider, and a
         // token request is not safe to send again.
         let client = client(Policy::none(), FETCH_TIMEOUT, Connections::EachRequest)
+            .build()
             .map_err(|error| unreachable(&error))?;
         Ok(Self {
             client,

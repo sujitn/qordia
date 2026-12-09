@@ -10,11 +10,14 @@ use url::Url;
 use crate::check::{SPLIT, within};
 use crate::error::{Issue, Issues};
 use crate::hotkey::Hotkey;
+use crate::integrity::Integrity;
 use crate::location::{Base, is_loopback};
 use crate::model::{ModuleEntry, ModuleSource};
 
 /// npm's own cap on a package name, in bytes.
 const PACKAGE_NAME_BYTES: usize = 214;
+
+const PIN_FIX: &str = "give the URL of the module's .tgz as `source`, and its `integrity`, as `npm view <package> dist.tarball dist.integrity` prints them";
 
 /// The packages of Qordia's own modules, which a desk without a `modules` list gets, in order.
 /// The launcher is first, so its command is the desk's home: the first in the tray menu.
@@ -69,7 +72,11 @@ fn module(
     let fix = "set only what the module declares";
     within(&at("settings"), record.settings.len(), limit, fix, issues);
     within(&at("hotkeys"), record.hotkeys.len(), limit, fix, issues);
-    let source = issues.keep(source(&record.source, &at("source"), base))?;
+    let source = match record.integrity.as_deref() {
+        Some(integrity) => pinned(&record.source, integrity, at, base),
+        None => source(&record.source, &at("source"), base),
+    };
+    let source = issues.keep(source)?;
     let permissions = record
         .permissions
         .as_ref()
@@ -111,8 +118,7 @@ fn hotkeys(
 
 /// A package name as it is; a path or URL resolved against the manifest, as a folder.
 fn source(raw: &str, path: &str, base: &Base) -> Result<ModuleSource, Issue> {
-    let is_path = raw.starts_with("./") || raw.starts_with("../") || raw.starts_with('/');
-    if !is_path && Url::parse(raw).is_err() {
+    if !is_path_or_url(raw) {
         if is_package_name(raw) {
             return Ok(ModuleSource::Package(raw.to_owned()));
         }
@@ -123,6 +129,11 @@ fn source(raw: &str, path: &str, base: &Base) -> Result<ModuleSource, Issue> {
         ));
     }
     let mut url = base.resolve(raw, path)?;
+    if url.path().to_ascii_lowercase().ends_with(".tgz") {
+        let problem =
+            format!("`{raw}` is a module's .tgz, which runs only pinned by its integrity");
+        return Err(Issue::new(path, problem, PIN_FIX));
+    }
     if !url.path().ends_with('/') {
         let folder = format!("{}/", url.path());
         url.set_path(&folder);
@@ -131,6 +142,35 @@ fn source(raw: &str, path: &str, base: &Base) -> Result<ModuleSource, Issue> {
         return Ok(ModuleSource::Folder(url));
     }
     Ok(ModuleSource::Remote(url))
+}
+
+/// A module pinned by `integrity` to the `.tgz` at `raw`, the path or URL of a file resolved
+/// against the manifest, whatever its name ends in, as some registries' do not end in `.tgz`.
+/// `at` gives the JSON path of a field of its entry.
+fn pinned(
+    raw: &str,
+    integrity: &str,
+    at: impl Fn(&str) -> String,
+    base: &Base,
+) -> Result<ModuleSource, Issue> {
+    let Some(integrity) = Integrity::parse(integrity) else {
+        let problem = "it is not a sha512 hash in base64, such as npm writes";
+        return Err(Issue::new(at("integrity"), problem, PIN_FIX));
+    };
+    let path = at("source");
+    if is_path_or_url(raw) {
+        let tarball = base.resolve(raw, &path)?;
+        if !tarball.path().ends_with('/') {
+            return Ok(ModuleSource::Pinned { tarball, integrity });
+        }
+    }
+    let problem = format!("`{raw}` is not the path or URL of a file, its .tgz");
+    Err(Issue::new(path, problem, PIN_FIX))
+}
+
+fn is_path_or_url(raw: &str) -> bool {
+    let is_path = raw.starts_with("./") || raw.starts_with("../") || raw.starts_with('/');
+    is_path || Url::parse(raw).is_ok()
 }
 
 /// An npm package name, `name` or `@scope/name`: lowercase letters, digits, `-`, `.`, `_` and
@@ -212,5 +252,47 @@ mod tests {
         let long = "a".repeat(PACKAGE_NAME_BYTES);
         assert!(is_package_name(&long));
         assert!(!is_package_name(&format!("{long}a")));
+    }
+
+    #[test]
+    fn a_tgz_runs_only_pinned_by_its_integrity() {
+        let integrity = format!("sha512-{}==", "A".repeat(86));
+        let at = |field: &str| format!("modules[0].{field}");
+        let desk = base("https://desks.acme.example/fx/qordia.json");
+        let pin = |raw: &str, integrity: &str| pinned(raw, integrity, at, &desk);
+        let tarball = "https://registry.acme.example/acme-audit/-/acme-audit-1.2.0.tgz";
+        let Ok(ModuleSource::Pinned { tarball: url, .. }) = pin(tarball, &integrity) else {
+            panic!("not pinned");
+        };
+        assert_eq!(url.as_str(), tarball);
+        for raw in [
+            "./modules/acme-audit-1.2.0.tgz",
+            "https://npm.pkg.github.com/download/@acme/audit/1.2.0/0123abcd",
+        ] {
+            let pinned = pin(raw, &integrity);
+            assert!(matches!(pinned, Ok(ModuleSource::Pinned { .. })), "{raw}");
+        }
+
+        for raw in [
+            "@acme/audit",
+            "./modules/audit/",
+            "https://registry.acme.example/",
+        ] {
+            let issue = pin(raw, &integrity).unwrap_err();
+            assert_eq!(issue.path, "modules[0].source", "{raw}");
+            assert!(
+                issue
+                    .problem
+                    .ends_with("is not the path or URL of a file, its .tgz"),
+                "{issue}"
+            );
+        }
+        let issue = pin(tarball, "sha512-A").unwrap_err();
+        assert_eq!(issue.path, "modules[0].integrity");
+        let issue = source(tarball, "modules[0].source", &desk).unwrap_err();
+        assert!(
+            issue.problem.ends_with("runs only pinned by its integrity"),
+            "{issue}"
+        );
     }
 }

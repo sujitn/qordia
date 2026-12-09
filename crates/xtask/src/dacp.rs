@@ -90,8 +90,7 @@ fn load(root: &Path, files: &[String]) -> Result<BTreeMap<String, Value>> {
         let Some(name) = path.strip_prefix(&prefix).filter(|n| n.ends_with(SUFFIX)) else {
             continue;
         };
-        let doc = serde_json::from_str(&repo::read(root, path)?)
-            .context(format!("{path} is not JSON"))?;
+        let doc = repo::json(root, path)?;
         docs.insert(name.to_owned(), doc);
     }
     Ok(docs)

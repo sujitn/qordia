@@ -15,6 +15,7 @@ mod failure;
 mod hygiene;
 mod layers;
 mod miri;
+mod policy;
 mod process;
 mod protocol;
 mod purity;

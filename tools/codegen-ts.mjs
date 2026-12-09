@@ -9,6 +9,8 @@ import { compile } from 'json-schema-to-typescript';
 
 /** @typedef {{ [key: string]: unknown }} Json */
 
+const LOCAL = '#/definitions/';
+
 const [schema, ...flags] = process.argv.slice(2);
 if (schema === undefined || flags.length % 2 !== 0) {
   console.error(
@@ -27,9 +29,10 @@ for (let i = 0; i < flags.length; i += 2) {
   const split = value.lastIndexOf('=');
   const [left, right] = [value.slice(0, split), value.slice(split + 1)];
   if (flag === '--import') imports.set(right, [...(imports.get(right) ?? []), left]);
-  else if (flag === '--type') replace(json, left, { tsType: right });
+  else if (flag === '--type') retype(json, left, right);
   else throw new Error(`unknown flag ${String(flag)}`);
 }
+nameLocalRefs(json);
 const lines = [...imports].map(
   ([file, names]) => `import type { ${names.sort().join(', ')} } from './${file}';`,
 );
@@ -44,22 +47,48 @@ const ts = await compile(json, json.title, {
 process.stdout.write(ts);
 
 /**
- * Replaces the value at the JSON pointer `pointer` in `root` with `value`.
+ * Gives the object at the JSON pointer `pointer` in `root` the type `name` in place of its `$ref`,
+ * and keeps its other keywords, such as its description.
  * @param {Json} root
  * @param {string} pointer
- * @param {unknown} value
+ * @param {string} name
  */
-function replace(root, pointer, value) {
+function retype(root, pointer, name) {
   const keys = pointer
     .split('/')
     .slice(1)
     .map((key) => key.replaceAll('~1', '/').replaceAll('~0', '~'));
-  const last = keys.pop();
   /** @type {unknown} */
   let node = root;
   for (const key of keys) node = /** @type {Json} */ (node)[key];
-  if (typeof node !== 'object' || node === null || last === undefined) {
+  if (typeof node !== 'object' || node === null) {
     throw new Error(`the schema has nothing at ${pointer}`);
   }
-  /** @type {Json} */ (node)[last] = value;
+  const holder = /** @type {Json} */ (node);
+  delete holder['$ref'];
+  holder['tsType'] = name;
+}
+
+/**
+ * Gives each `$ref` to one of `root`'s own definitions that has keywords beside it, such as a
+ * description, that definition's type by name, as `retype` does for another schema's. Otherwise
+ * json-schema-to-typescript declares a copy of the type for each such `$ref`.
+ * @param {Json} root
+ */
+function nameLocalRefs(root) {
+  const definitions = /** @type {Record<string, Json | undefined>} */ (root['definitions'] ?? {});
+  /** @type {unknown[]} */
+  const work = [root];
+  for (let node = work.pop(); node !== undefined; node = work.pop()) {
+    if (typeof node !== 'object' || node === null) continue;
+    const holder = /** @type {Json} */ (node);
+    const ref = holder['$ref'];
+    if (typeof ref === 'string' && ref.startsWith(LOCAL) && Object.keys(holder).length > 1) {
+      const title = definitions[ref.slice(LOCAL.length)]?.['title'];
+      if (typeof title !== 'string') throw new Error(`${ref} has no title`);
+      delete holder['$ref'];
+      holder['tsType'] = title;
+    }
+    work.push(...Object.values(holder));
+  }
 }

@@ -9,6 +9,7 @@ use qordia_windows::fakes::Request;
 use qordia_windows::{Content, HostError, HostEvent, Size, WindowError};
 use url::Url;
 
+use crate::loading::unmanaged;
 use crate::support::{CannedFetch, STATE, app, desk, fixture, fixture_path, no_fetch, now};
 
 #[test]
@@ -97,7 +98,12 @@ fn access_follows_each_apps_permissions() {
 
 #[test]
 fn a_bad_manifest_names_its_location_field_and_fix() {
-    let error = now(load_manifest(&fixture("bad/qordia.json"), &no_fetch())).unwrap_err();
+    let error = now(load_manifest(
+        &fixture("bad/qordia.json"),
+        &unmanaged(),
+        &no_fetch(),
+    ))
+    .unwrap_err();
     let text = error.to_string();
     assert!(text.starts_with("invalid manifest file:///"), "{text}");
     assert!(text.contains("bad/qordia.json\nthe manifest has 1 problem\nat apps[0].type: unknown variant `native`, expected `web`"), "{text}");
@@ -105,7 +111,12 @@ fn a_bad_manifest_names_its_location_field_and_fix() {
         text.ends_with("fix: use one of the expected values"),
         "{text}"
     );
-    let missing = now(load_manifest(&fixture("missing.json"), &no_fetch())).unwrap_err();
+    let missing = now(load_manifest(
+        &fixture("missing.json"),
+        &unmanaged(),
+        &no_fetch(),
+    ))
+    .unwrap_err();
     assert!(matches!(missing, LoadError::Read { .. }));
 }
 
@@ -121,11 +132,11 @@ fn a_fetched_manifest_resolves_against_its_final_url() {
         url: Url::parse("https://short.example/d").unwrap(),
         from_link: true,
     };
-    let manifest = now(load_manifest(&source, &fetch)).unwrap();
+    let manifest = now(load_manifest(&source, &unmanaged(), &fetch)).unwrap();
     assert_eq!(manifest.desk_id(), "test-desk.https.desks.example-3a443");
 
     let refused = CannedFetch(Err(FetchError::Status(404)));
-    let error = now(load_manifest(&source, &refused)).unwrap_err();
+    let error = now(load_manifest(&source, &unmanaged(), &refused)).unwrap_err();
     assert_eq!(
         error.to_string(),
         "cannot fetch https://short.example/d: the server answered with status 404"
@@ -134,7 +145,7 @@ fn a_fetched_manifest_resolves_against_its_final_url() {
         url: Url::parse("https://desks.example/q").unwrap(),
         body: vec![0xff],
     }));
-    let error = now(load_manifest(&source, &binary)).unwrap_err();
+    let error = now(load_manifest(&source, &unmanaged(), &binary)).unwrap_err();
     assert!(
         error.to_string().contains("the manifest is not UTF-8 text"),
         "{error}"

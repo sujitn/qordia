@@ -17,9 +17,10 @@ const COMMAND: &str = "command:";
 const SIGN_OUT: &str = "sign-out";
 const QUIT: &str = "quit";
 
-/// Adds the tray icon of the desk `manifest` describes: its name, its `icon` (or the runtime's
-/// own), and a menu of the modules' `commands`, then Sign out if users sign in, then Quit. A
-/// click shows the desk's home, and a right-click the menu.
+/// Adds the tray icon of the desk `manifest` describes: its name, with "(unmanaged)" when the
+/// computer is `unmanaged` by machine policy, its `icon` (or the runtime's own), and a menu of the
+/// modules' `commands`, then Sign out if users sign in, then Quit. A click shows the desk's home,
+/// and a right-click the menu.
 ///
 /// # Errors
 ///
@@ -29,6 +30,7 @@ pub fn tray<R: Runtime, M: Manager<R>>(
     manifest: &Manifest,
     commands: &[CommandInfo],
     icon: Option<Image<'static>>,
+    unmanaged: bool,
 ) -> tauri::Result<()> {
     let menu = Menu::new(manager)?;
     for item in items(commands, manifest.auth().is_some()) {
@@ -39,8 +41,14 @@ pub fn tray<R: Runtime, M: Manager<R>>(
             None => menu.append(&PredefinedMenuItem::separator(manager)?)?,
         }
     }
+    let name = &manifest.platform().name;
+    let tooltip = if unmanaged {
+        format!("{name} (unmanaged)")
+    } else {
+        name.clone()
+    };
     let mut tray = TrayIconBuilder::with_id("desk")
-        .tooltip(&manifest.platform().name)
+        .tooltip(tooltip)
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {

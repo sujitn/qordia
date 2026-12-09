@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use qordia_windows::fakes::Request;
 
 use crate::choosing::{heard, heard_by, signed_in_with, started, window};
-use crate::loading::{listing, load_listed};
+use crate::loading::{listing, load_listed, unmanaged};
 use crate::support::{Answered, Desk, no_fetch};
 
 /// A module with a command that the user may run from a dock.
@@ -239,7 +239,7 @@ fn nothing_runs_while_the_desk_is_locked() {
 fn loaded_icon(root: &Path) -> Option<String> {
     let desk = listing(&json!([{"source": "./modules/audit"}]));
     let at = root.join("qordia.json");
-    let (_, registry, left_out) = load_listed(&at, &desk, &no_fetch(), None, false);
+    let (_, registry, left_out) = load_listed(&at, &desk, &no_fetch(), None, false, &unmanaged());
     assert!(left_out.is_empty(), "{left_out:?}");
     registry.icon("acme.audit.dock").map(ToString::to_string)
 }

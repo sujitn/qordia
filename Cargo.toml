@@ -14,6 +14,7 @@ publish = false
 [workspace.dependencies]
 qordia-adapter-http = { path = "crates/qordia-adapter-http" }
 qordia-adapter-keyring = { path = "crates/qordia-adapter-keyring" }
+qordia-adapter-policy = { path = "crates/qordia-adapter-policy" }
 qordia-adapter-postgres = { path = "crates/qordia-adapter-postgres" }
 qordia-adapter-sqlite = { path = "crates/qordia-adapter-sqlite" }
 qordia-adapter-tauri = { path = "crates/qordia-adapter-tauri" }
@@ -23,6 +24,7 @@ qordia-fdc3 = { path = "crates/qordia-fdc3" }
 qordia-manifest = { path = "crates/qordia-manifest" }
 qordia-modules = { path = "crates/qordia-modules" }
 qordia-permissions = { path = "crates/qordia-permissions" }
+qordia-policy = { path = "crates/qordia-policy" }
 qordia-runtime = { path = "crates/qordia-runtime" }
 qordia-sys-windows = { path = "crates/qordia-sys-windows" }
 qordia-types = { path = "crates/qordia-types" }
@@ -32,6 +34,10 @@ qordia-workspace = { path = "crates/qordia-workspace" }
 apple-native-keyring-store = { version = "1", features = ["keychain"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 base64 = "0.23"
+# The local data folder of a desk, where Tauri keeps it, before the app is built.
+dirs = "7"
+# Unpacks the .tgz of a pinned module; the Rust backend, so no C compiler is needed.
+flate2 = "1.1"
 futures-util = { version = "0.3", default-features = false }
 getrandom = "0.4"
 jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
@@ -39,7 +45,12 @@ keyring-core = "1.1"
 native-tls = "0.2"
 notify-rust = "4.19"
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["CGEventSource", "CGEventTypes"] }
+# Verifies the signatures of desks (ES256) in qordia-policy. Not jsonwebtoken: it brings getrandom
+# and every algorithm it has, and a domain crate needs neither.
+p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
 percent-encoding = "2"
+# Reads the managed preferences of macOS, which are property lists.
+plist = { version = "1.10", default-features = false }
 postgres-native-tls = "0.5"
 prettyplease = "0.2"
 proptest = "1"
@@ -56,6 +67,8 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 serde_path_to_error = "0.1"
 sha2 = "0.11"
 syn = "2"
+# Reads the .tgz of a pinned module. Without xattr: a module's files carry no attributes.
+tar = { version = "0.4.46", default-features = false }
 tauri = "2.13"
 tauri-build = "2.8"
 tauri-plugin = "2.8"
@@ -76,6 +89,8 @@ url = { version = "2.5", features = ["serde"] }
 wasm-bindgen = "=0.2.130"
 webbrowser = "1.2"
 windows-native-keyring-store = { version = "1.1", default-features = false }
+windows-registry = "0.6"
+windows-result = "0.4"
 windows-sys = { version = "0.61", features = ["Win32_UI_Shell"] }
 winsafe = { version = "0.0.29", features = ["user"] }
 

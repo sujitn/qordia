@@ -13,11 +13,13 @@ mod decode;
 mod desk_id;
 mod error;
 mod hotkey;
+mod integrity;
 mod intents;
 mod listing;
 mod location;
 mod model;
 mod modules;
+mod place;
 mod state;
 
 use url::Url;
@@ -28,13 +30,15 @@ pub use decode::decode;
 pub use desk_id::is_desk_id;
 pub use error::{Issue, Issues, ManifestError};
 pub use hotkey::{Hotkey, hotkey_keys};
+pub use integrity::Integrity;
 pub use intents::{check_contexts, check_intents};
-pub use location::{Base, NetworkRefusal, check_network};
+pub use location::{Base, NetworkRefusal, check_network, is_loadable};
 pub use model::{
     App, AppSource, Auth, Listing, Manifest, ModuleEntry, ModuleSource, Platform, RemoteState,
     State, Workspace, WorkspaceId, WorkspaceKind,
 };
 pub use modules::{FIRST_PARTY, INSPECTOR};
+pub use place::{hides_separator, inside};
 pub use qordia_types::manifest_v1::{LocalMode, Permission};
 
 /// Parses and checks a manifest that was loaded from `location`, a `file:` URL or a network

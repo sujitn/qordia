@@ -95,9 +95,30 @@ typify replacement) and TypeScript (an import), not a copy.
 A desk entry's `source` is an npm package name, a folder relative to `qordia.json` (starting with
 `./`), or the URL of a folder. A package resolves to the nearest `node_modules/<name>` above a local
 manifest, as Node does, else to the runtime's built-in copy, which only first-party modules have.
-`cargo xtask codegen` builds each first-party module into its `dist/`, which is committed, and the
-runtime ships each one as a resource beside its executable, in `modules/@qordia/<name>/`. So
-building the runtime needs no Node, and a desk needs no `node_modules`.
+When machine policy does not let the installed copy run (ADR 0011), the built-in copy runs in its
+place. `cargo xtask codegen` builds each first-party module into its `dist/`, which is committed,
+and the runtime ships each one as a resource beside its executable, in `modules/@qordia/<name>/`.
+So building the runtime needs no Node, and a desk needs no `node_modules`.
+
+An entry with `integrity`, a sha512 hash as npm writes `dist.integrity`, pins the module to one
+`.tgz`, and its `source` is the path or https URL of that file, whatever its name ends in. The
+runtime keeps a copy of the file among the desk's local data, named by the first 16 bytes of the
+hash in hex, and uses it while it matches; otherwise it loads the file again, and refuses it unless
+it matches. On every start it unpacks the file afresh into a folder of its own process beside the
+copy, so a second start, which hands over to the desk that runs, changes nothing that desk uses. It
+unpacks only files and folders, every part of whose path is a plain name (the rule the bundle server
+uses, in `qordia-permissions`): no links, and no path that leaves the folder, names a drive or a
+Windows device, or ends in a dot or a space. It drops the first folder of each path, which npm names
+`package`, refuses a file outside any folder, and stops at 32 MiB, of the file and of what it
+unpacks to, and at 1000 files and folders. A fetch that may read 32 MiB is allowed the time it takes
+at 2 Mbit/s. Once the desk runs, it removes the copies no entry pins any more, and what other
+starts unpacked. A `.tgz` without `integrity`, and `integrity` beside a package or a folder, are
+errors in the manifest. Machine policy judges a pinned module by where its `.tgz` is, before it is
+fetched and after any redirect, not where it is unpacked (ADR 0011).
+
+The hash is checked on every start, before anything of the module runs. While the desk runs, the
+module's files are read from its folder, among the user's local data, which the user's own programs
+can change, as they can the rest of what the desk keeps there.
 
 Without a `modules` list, a desk gets the intent resolver, notification center, dock and launcher.
 With one, it gets exactly what it lists, so `[]` gives none. The one exception is a desk started
@@ -187,8 +208,9 @@ resolver stops listening. On a desk without a resolver, a choice is cancelled at
 
 - Our dock, notification center, launcher and intent resolver use only public packages, so a
   company can replace each one with its own package and no runtime change.
-- A module from a URL runs code its desk did not ship. The ceiling bounds what it can do; E2 adds
-  integrity pins and allowed registries.
+- A module from a folder at a URL runs code its desk did not ship. The ceiling bounds what it can
+  do. A desk can pin a module's `.tgz` by its hash instead, and machine policy can require pins and
+  restrict where modules come from (ADR 0011).
 - Interceptors fail open. A company that must stop some broadcasts whatever happens needs a
   different mechanism.
 - Limits: 16 modules per desk, 32 entries in each contribution list, 8 interceptors per point, 16

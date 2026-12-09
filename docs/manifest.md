@@ -116,16 +116,27 @@ menu and a second start do.
 "modules": [
   { "source": "@qordia/launcher", "hotkeys": { "qordia.launcher.show": "Ctrl+Alt+Space" } },
   { "source": "./modules/channel-log", "settings": { "level": "all" } },
-  { "source": "https://modules.acme.example/news/", "permissions": ["apps.launch"] }
+  { "source": "https://modules.acme.example/news/", "permissions": ["apps.launch"] },
+  {
+    "source": "https://registry.npmjs.org/@acme/audit/-/audit-1.2.0.tgz",
+    "integrity": "sha512-…"
+  }
 ]
 ```
 
 - `source` (required): an npm package name, the path of the module's folder relative to this
-  manifest (starting with `./`), or the URL of its folder. Each holds a `qordia-module.json`. Each
-  module is listed once.
+  manifest (starting with `./`), or the URL of its folder. Each holds a `qordia-module.json`. With
+  `integrity`, it is the path or URL of the module's `.tgz` instead. Each module is listed once.
+- `integrity`: pins the module to one `.tgz`: its sha512 hash, as npm writes `dist.integrity`.
+  `npm view @acme/audit@1.2.0 dist.tarball dist.integrity` prints the URL and the hash. The module
+  runs only if the file matches, checked on every start, so a changed file, on the server or in
+  the desk's copy, never starts. The runtime keeps a copy among the desk's local data, and loads
+  the file again only when the copy does not match. [Machine policy](policy.md#modules) can run
+  only pinned modules (`RequireModuleIntegrity`).
 - `permissions`: the most the module may have. It gets the permissions its own `qordia-module.json`
-  asks for that are also listed here, so `[]` gives it none. A module from a URL other than
-  localhost must have this list, because its manifest could change after the desk listed it.
+  asks for that are also listed here, so `[]` gives it none. A module from a folder at a URL other
+  than localhost must have this list, because its manifest could change after the desk listed it;
+  a pinned one cannot change.
 - `settings`: values for the settings the module declares, by name.
 - `hotkeys`: keys for the module's commands, by command id, in place of the module's own. They
   work while a window of the desk has the keyboard; see [hotkeys](modules.md#commands-and-dock-items).
@@ -220,6 +231,10 @@ Each bundle app gets its own origin (`http://app-<key>.localhost` on Windows,
 `app-<key>://localhost` on macOS), so bundle apps never share cookies or storage. `<key>` is
 the `appId` in lowercase, with every character other than a letter or digit replaced by `-`.
 Two apps whose ids give the same key, such as `Blotter` and `blotter`, are refused.
+
+The runtime serves only files every part of whose path is a name any system can use: not a
+Windows device such as `con.js` or `com1`, nothing ending in a dot or a space, and none of
+`\ / : * ? " < > |` or control characters. A request for any other gets 404, on every system.
 
 When the manifest itself comes from a URL, relative paths resolve against that URL, as on the
 web.

@@ -17,14 +17,14 @@ use typespace::settings::ContainerType;
 
 use crate::failure::{self, Context, Failure, Result};
 use crate::repo::{self, extension};
-use crate::{dacp, process, protocol, shared};
+use crate::{dacp, policy, process, protocol, shared};
 
 const RUST_DIR: &str = "crates/qordia-types/src/generated";
 const TS_DIR: &str = "packages/protocol/src/generated";
 const PRELOAD_DIR: &str = "crates/qordia-adapter-tauri/src/generated";
 const POSTGRES_DIR: &str = "packages/storage-postgres/src/generated";
 /// Each directory that holds only generated output, but for the first-party modules'.
-const OUTPUT_DIRS: [&str; 4] = [RUST_DIR, TS_DIR, PRELOAD_DIR, POSTGRES_DIR];
+const OUTPUT_DIRS: [&str; 5] = [RUST_DIR, TS_DIR, PRELOAD_DIR, POSTGRES_DIR, policy::DIR];
 /// The SQL of the Rust Postgres adapter, which `@qordia/storage-postgres` runs too.
 const POSTGRES_SQL: &str = "crates/qordia-adapter-postgres/src/sql";
 const STATEMENTS: [&str; 7] = [
@@ -33,9 +33,9 @@ const STATEMENTS: [&str; 7] = [
 const SCRATCH_DIR: &str = "target/xtask/codegen";
 
 /// One generated file: repo-relative path and expected contents (LF line endings).
-struct Output {
-    path: String,
-    text: String,
+pub(crate) struct Output {
+    pub(crate) path: String,
+    pub(crate) text: String,
 }
 
 /// `cargo xtask codegen`: regenerates every output and deletes orphaned ones.
@@ -44,18 +44,17 @@ pub(crate) fn write(root: &Path) -> Result {
     let outputs = render(root, &files)?;
     let expected: BTreeSet<&str> = outputs.iter().map(|o| o.path.as_str()).collect();
     for dir in output_dirs(&files) {
-        fs::create_dir_all(root.join(&dir)).context(format!("cannot create {dir}"))?;
-        for orphan in existing(root, &dir)?
-            .iter()
-            .filter(|f| !expected.contains(f.as_str()))
-        {
+        for orphan in existing(root, &files, &dir).filter(|f| !expected.contains(f)) {
             fs::remove_file(root.join(orphan)).context(format!("cannot remove {orphan}"))?;
             eprintln!("removed {orphan}");
         }
     }
     for output in &outputs {
-        fs::write(root.join(&output.path), &output.text)
-            .context(format!("cannot write {}", output.path))?;
+        let path = root.join(&output.path);
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir).context(format!("cannot create {}", dir.display()))?;
+        }
+        fs::write(path, &output.text).context(format!("cannot write {}", output.path))?;
         eprintln!("wrote {}", output.path);
     }
     Ok(())
@@ -75,15 +74,17 @@ pub(crate) fn check(root: &Path) -> Result {
     }
     let expected: BTreeSet<&str> = outputs.iter().map(|o| o.path.as_str()).collect();
     for dir in output_dirs(&files) {
-        for file in existing(root, &dir)?
-            .iter()
-            .filter(|f| !expected.contains(f.as_str()))
-        {
+        for file in existing(root, &files, &dir).filter(|f| !expected.contains(f)) {
             violations.push(format!("{file} is not generated from any source"));
         }
     }
     if !violations.is_empty() {
         violations.push("run `cargo xtask codegen` and commit the result".to_owned());
+    }
+    // Only Windows can check them against Microsoft's schemas: CI does on its Windows runner.
+    #[cfg(windows)]
+    if violations.is_empty() {
+        violations.extend(policy::invalid(root)?);
     }
     violations.extend(dacp::drift(root, &files)?);
     violations.extend(protocol::unstated(root)?);
@@ -107,17 +108,14 @@ fn postgres_sql(root: &Path) -> Result<String> {
     ))
 }
 
-/// Files directly inside an output directory, repo-relative.
-fn existing(root: &Path, dir: &str) -> Result<Vec<String>> {
-    let Ok(entries) = fs::read_dir(root.join(dir)) else {
-        return Ok(Vec::new());
-    };
-    let mut files = Vec::new();
-    for entry in entries {
-        let name = entry?.file_name().to_string_lossy().into_owned();
-        files.push(format!("{dir}/{name}"));
-    }
-    Ok(files)
+/// The files of `files` anywhere under the output directory `dir` that are on disk: git lists one
+/// deleted but not yet removed from its index too.
+fn existing<'a>(root: &'a Path, files: &'a [String], dir: &str) -> impl Iterator<Item = &'a str> {
+    let prefix = format!("{dir}/");
+    files
+        .iter()
+        .map(String::as_str)
+        .filter(move |f| f.starts_with(&prefix) && root.join(f).is_file())
 }
 
 fn render(root: &Path, files: &[String]) -> Result<Vec<Output>> {
@@ -158,6 +156,12 @@ fn render(root: &Path, files: &[String]) -> Result<Vec<Output>> {
         text: rustfmt(root, dacp::MODULE, &rust)?,
     });
     modules.push(dacp::MODULE.to_owned());
+    let (templates, settings) = policy::render(root)?;
+    outputs.push(Output {
+        path: format!("{RUST_DIR}/{}.rs", policy::MODULE),
+        text: rustfmt(root, policy::MODULE, &settings)?,
+    });
+    modules.push(policy::MODULE.to_owned());
     modules.sort();
     outputs.push(Output {
         path: format!("{RUST_DIR}/mod.rs"),
@@ -167,6 +171,7 @@ fn render(root: &Path, files: &[String]) -> Result<Vec<Output>> {
         path: format!("{PRELOAD_DIR}/preload.js"),
         text: node(root, &["tools/bundle.mjs", "preload"])?,
     });
+    outputs.extend(templates);
     for name in first_party(files) {
         outputs.push(Output {
             path: format!("modules/{name}/dist/index.js"),
@@ -197,9 +202,7 @@ fn output_dirs(files: &[String]) -> Vec<String> {
 
 /// The Rust and TypeScript types of one schema, generated as the module `module`.
 fn schema_types(root: &Path, schema: &str, module: &str) -> Result<[Output; 2]> {
-    let parsed = serde_json::from_str(&repo::read(root, schema)?)
-        .context(format!("{schema} is not JSON"))?;
-    let inlined = shared::inline(root, schema, parsed)?;
+    let inlined = shared::inline(root, schema, repo::json(root, schema)?)?;
     let parsed = serde_json::from_value(inlined.rust)
         .context(format!("{schema} is not a valid JSON Schema"))?;
     let rust = Output {

@@ -12,10 +12,12 @@ publish.workspace = true
 tauri-build = { workspace = true }
 
 [dependencies]
+dirs = { workspace = true }
 futures-util = { workspace = true }
 qordia-adapter-http = { workspace = true }
 qordia-adapter-tauri = { workspace = true }
 qordia-adapter-keyring = { workspace = true }
+qordia-adapter-policy = { workspace = true }
 qordia-adapter-sqlite = { workspace = true }
 qordia-auth = { workspace = true }
 qordia-core = { workspace = true }

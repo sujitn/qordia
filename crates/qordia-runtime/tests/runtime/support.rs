@@ -20,7 +20,6 @@ use qordia_permissions::Command;
 use qordia_runtime::fakes::{RecordingEvents, RecordingHotkeys, RecordingNotifier};
 use qordia_runtime::{
     Caller, Fetch, FetchError, Fetched, ManifestSource, Ports, Runtime, StateService, StateSync,
-    load_manifest,
 };
 use qordia_types::{ErrorCode, PlatformError};
 use qordia_windows::fakes::{FakeWindowHost, Request};
@@ -28,6 +27,8 @@ use qordia_windows::{Corner, HostEvent, Size, WindowSpec, WindowState};
 use qordia_workspace::fakes::MemoryStore;
 use serde_json::{Value, json};
 use url::Url;
+
+use crate::loading::fixture_manifest;
 
 pub(crate) fn fixture_path(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -245,8 +246,7 @@ pub(crate) fn desk() -> Desk {
 
 /// The desk, with what `store` has.
 fn desk_on(store: Arc<MemoryStore>) -> Desk {
-    let manifest = now(load_manifest(&fixture("qordia.json"), &no_fetch()));
-    desk_for(manifest.unwrap(), store)
+    desk_for(fixture_manifest(), store)
 }
 
 /// The same desk, where users sign in and the chart may use the scope `trades`.
