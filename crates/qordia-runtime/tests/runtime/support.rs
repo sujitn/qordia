@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
+use qordia_auth::SecretString;
 use qordia_auth::fakes::{FakeBrowser, FakeEntropy, FakeIdp, FakePresence, MemorySecrets, reports};
 use qordia_core::fakes::{FakeClock, SequentialIdGen};
 use qordia_core::{AppId, InstanceId, Timestamp};
@@ -56,6 +57,7 @@ impl Fetch for CannedFetch {
         &self,
         _url: &Url,
         _max: usize,
+        _authorization: Option<&SecretString>,
     ) -> impl Future<Output = Result<Fetched, FetchError>> + Send {
         std::future::ready(self.0.clone())
     }

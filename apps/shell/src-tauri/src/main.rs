@@ -32,8 +32,8 @@ use qordia_modules::Registry;
 #[cfg(debug_assertions)]
 use qordia_policy::{PolicySource, Read};
 use qordia_runtime::{
-    ManifestSource, Ports, Runtime, StateSync, dev_flag, forget_unpinned, load_bytes,
-    load_manifest, load_modules, load_policy, manifest_source, sign_in_link,
+    ManifestSource, ModuleFolders, Ports, Runtime, StateSync, dev_flag, forget_unpinned,
+    load_bytes, load_manifest, load_modules, load_policy, manifest_source, sign_in_link,
 };
 use tauri::image::Image;
 use tauri::plugin::TauriPlugin;
@@ -75,6 +75,11 @@ fn start(args: &[String]) -> Result<(), String> {
     context.config_mut().product_name = Some(manifest.platform().name.clone());
     let own = own_modules(&context);
     let pinned = pinned_modules(&context);
+    let folders = ModuleFolders {
+        own: own.as_deref(),
+        pinned: pinned.as_deref(),
+    };
+    let secrets = Arc::new(OsKeyring::new().map_err(|e| e.to_string())?);
     // At once, so a slow server holds the desk up for two fetch timeouts at most: the modules'
     // manifests, then their icons. Only a large pinned module, loaded for the first time, takes
     // longer.
@@ -84,10 +89,10 @@ fn start(args: &[String]) -> Result<(), String> {
             &manifest,
             &version,
             &fetch,
-            own.as_deref(),
-            pinned.as_deref(),
+            folders,
             dev,
             &policies,
+            secrets.as_ref(),
         ),
     ));
     for reason in &left_out {
@@ -102,6 +107,7 @@ fn start(args: &[String]) -> Result<(), String> {
         left_out,
         icon,
         network,
+        secrets,
         dev,
         unmanaged: !policies.is_managed(),
     };
@@ -260,6 +266,8 @@ struct Desk {
     left_out: Vec<String>,
     icon: Option<Image<'static>>,
     network: Network,
+    /// The keyring, which keeps the user's tokens and the tokens of module registries.
+    secrets: Arc<OsKeyring>,
     /// Started by a developer, with dev tools.
     dev: bool,
     /// No policy manages the computer, which the tray says.
@@ -291,7 +299,7 @@ fn setup(app: &mut App, desk: Desk) -> Result<(), Box<dyn Error>> {
         clock: Arc::new(SystemClock),
         idp: Arc::new(HttpIdp::new(&desk.network, tasks.clone(), reports.clone())?),
         browser: Arc::new(SystemBrowser::new(tasks, reports)),
-        secrets: Arc::new(OsKeyring::new()?),
+        secrets: desk.secrets,
         presence: Arc::new(OsPresence),
         entropy: random,
         state: Arc::new(state),

@@ -7,6 +7,8 @@ use qordia_core::InstanceId;
 use qordia_windows::fakes::Request;
 use serde_json::json;
 
+use qordia_auth::fakes::MemorySecrets;
+
 use crate::edges::{asked, left, reserve, show, strip};
 use crate::inspecting::{activity, inspect, once};
 use crate::loading::{listing, load_listed, unmanaged};
@@ -32,8 +34,15 @@ fn clock_desk(root: &Path, dev: bool) -> (Desk, InstanceId) {
     let mut desk = listing(&json!([{ "source": "./clock" }]));
     desk["auth"] = sign_in_settings();
     let at = root.join("qordia.json");
-    let (manifest, registry, left_out) =
-        load_listed(&at, &desk, &no_fetch(), None, false, &unmanaged());
+    let (manifest, registry, left_out) = load_listed(
+        &at,
+        &desk,
+        &no_fetch(),
+        None,
+        false,
+        &unmanaged(),
+        &MemorySecrets::default(),
+    );
     assert_eq!(left_out, [] as [String; 0]);
     let mut desk = desk_with(manifest, registry, Arc::default(), None);
     desk.runtime = desk.runtime.with_dev(dev);

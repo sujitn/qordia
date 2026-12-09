@@ -60,6 +60,7 @@ impl Fetch for Served {
         &self,
         url: &Url,
         _max: usize,
+        _authorization: Option<&qordia_auth::SecretString>,
     ) -> impl Future<Output = Result<Fetched, FetchError>> + Send {
         lock(&self.asked).push(url.to_string());
         let answer = self.answers.iter().find(|(at, _)| at == url);

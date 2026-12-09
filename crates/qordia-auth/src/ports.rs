@@ -133,7 +133,8 @@ pub trait Browser: Send + Sync {
 #[error("the browser cannot be used to sign in: {0}")]
 pub struct BrowserError(pub String);
 
-/// The `SecretStore` port: one secret per desk, kept between runs.
+/// The `SecretStore` port: secrets kept between runs, each in its own entry: a desk's session, in
+/// its [`desk_entry`], and the tokens of package registries, each in its [`registry_entry`].
 pub trait SecretStore: Send + Sync {
     /// The secret of `entry`, if there is one.
     ///
@@ -155,6 +156,18 @@ pub trait SecretStore: Send + Sync {
     ///
     /// [`StoreError`] when the store cannot be changed.
     fn clear(&self, entry: &str) -> Result<(), StoreError>;
+}
+
+/// The entry of the session of the desk with the id `desk`, signing in as `auth` says.
+pub(crate) fn desk_entry(desk: &str, auth: &Auth) -> String {
+    format!("{desk} {} {}", auth.issuer, auth.client_id)
+}
+
+/// The entry of the token of the package registry at `origin`, such as `https://npm.acme.example`.
+/// It is never a desk's, as no desk's id holds a `:`.
+#[must_use]
+pub fn registry_entry(origin: &str) -> String {
+    format!("registry:{origin}")
 }
 
 /// Why the secret store failed.
@@ -183,3 +196,33 @@ pub trait Entropy: Send + Sync {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("the system has no randomness to sign in with")]
 pub struct NoEntropy;
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use proptest::prelude::*;
+
+    use super::*;
+
+    proptest! {
+        /// A registry's token never takes the place of a desk's session, nor the other way round.
+        #[test]
+        fn no_registry_entry_is_a_desk_entry(
+            desk in "(registry)?[a-z0-9.-]{0,16}",
+            origin in "[ -~]{0,24}",
+            client in "[ -~]{0,8}",
+        ) {
+            let auth = Auth {
+                issuer: "https://login.acme.example".to_owned(),
+                client_id: client,
+                scopes: BTreeSet::new(),
+                redirect: Url::parse("http://127.0.0.1/").unwrap(),
+                idle: None,
+                longest: None,
+                offline: None,
+            };
+            prop_assert_ne!(desk_entry(&desk, &auth), registry_entry(&origin));
+        }
+    }
+}

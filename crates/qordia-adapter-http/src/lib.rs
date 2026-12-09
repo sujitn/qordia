@@ -15,10 +15,11 @@ use std::sync::mpsc::SyncSender;
 use std::time::Duration;
 
 use network::Connections;
-use qordia_auth::Report;
+use qordia_auth::{ExposeSecret as _, Report, SecretString};
 use qordia_core::{Limit, causes, describe};
 use qordia_manifest::{NetworkRefusal, check_network};
 use qordia_runtime::{Fetch, FetchError, Fetched};
+use reqwest::header::{AUTHORIZATION, HeaderValue};
 use reqwest::redirect::{Action, Attempt, Policy};
 use url::Url;
 
@@ -128,16 +129,25 @@ fn redirect(attempt: Attempt<'_>) -> Action {
 }
 
 impl Fetch for HttpFetch {
-    async fn fetch(&self, url: &Url, max_bytes: usize) -> Result<Fetched, FetchError> {
+    async fn fetch(
+        &self,
+        url: &Url,
+        max_bytes: usize,
+        authorization: Option<&SecretString>,
+    ) -> Result<Fetched, FetchError> {
         check_network(url)?;
         let allowed = self.allowed(max_bytes);
-        let response = self
-            .client
-            .get(url.clone())
-            .timeout(allowed)
-            .send()
-            .await
-            .map_err(|e| classify(&e, allowed))?;
+        let mut request = self.client.get(url.clone()).timeout(allowed);
+        if let Some(authorization) = authorization {
+            // reqwest drops it on a redirect to another origin, and never shows it.
+            let value = HeaderValue::from_str(authorization.expose_secret());
+            let mut value = value.map_err(|_| {
+                FetchError::Failed("the credentials hold what no header may".to_owned())
+            })?;
+            value.set_sensitive(true);
+            request = request.header(AUTHORIZATION, value);
+        }
+        let response = request.send().await.map_err(|e| classify(&e, allowed))?;
         if !response.status().is_success() {
             return Err(FetchError::Status(response.status().as_u16()));
         }
@@ -161,7 +171,7 @@ mod tests {
     async fn a_server_behind_a_proxy_out_of_reach_cannot_be_reached() {
         let fetch = HttpFetch::new(&Network::cut_off(), FETCH_TIMEOUT).unwrap();
         let url = Url::parse("https://modules.qordia.test/a.json").unwrap();
-        let error = fetch.fetch(&url, 1024).await.unwrap_err();
+        let error = fetch.fetch(&url, 1024, None).await.unwrap_err();
         assert!(matches!(error, FetchError::Failed(_)), "{error:?}");
     }
 
@@ -172,7 +182,7 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let fetch = HttpFetch::new(&Network::cut_off(), FETCH_TIMEOUT).unwrap();
         let url = Url::parse(&format!("https://127.0.0.1:{port}/a.json")).unwrap();
-        let fetching = tokio::spawn(async move { fetch.fetch(&url, 1024).await });
+        let fetching = tokio::spawn(async move { fetch.fetch(&url, 1024, None).await });
         let reached = tokio::time::timeout(Duration::from_secs(10), listener.accept()).await;
         assert!(reached.is_ok_and(|accepted| accepted.is_ok()));
         fetching.abort();

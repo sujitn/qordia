@@ -80,8 +80,9 @@ impl Access {
     async fn fetch_keys(&self) -> Result<Arc<[u8]>, Box<dyn std::error::Error + Send + Sync>> {
         let max = Limit::ProviderBytes.max();
         let document = Provider::document(&self.issuer)?;
-        let document = self.fetch.fetch(&document, max).await?.body;
+        let document = self.fetch.fetch(&document, max, None).await?.body;
         let provider = Provider::parse(&document, &self.issuer)?;
-        Ok(self.fetch.fetch(&provider.keys, max).await?.body.into())
+        let keys = self.fetch.fetch(&provider.keys, max, None).await?;
+        Ok(keys.body.into())
     }
 }

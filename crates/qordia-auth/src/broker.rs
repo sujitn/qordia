@@ -17,7 +17,7 @@ use url::Url;
 
 use crate::attempt::Secrets;
 use crate::error::AuthError;
-use crate::ports::{ExchangeId, IdpAnswer, IdpError, IdpRequest, Report};
+use crate::ports::{ExchangeId, IdpAnswer, IdpError, IdpRequest, Report, desk_entry};
 use crate::scopes::{AppScopes, joined, user_for};
 use crate::secret::{AccessToken, RefreshToken};
 use crate::session::{Active, Exchange, Live, Refreshing, Session, SignedOut, Why};
@@ -100,7 +100,7 @@ impl<W> Broker<W> {
     #[must_use]
     pub fn new(desk: &str, auth: &Auth) -> Self {
         Self {
-            entry: format!("{desk} {} {}", auth.issuer, auth.client_id),
+            entry: desk_entry(desk, auth),
             auth: auth.clone(),
             session: Session::SignedOut(SignedOut::default()),
             exchanges: 0,

@@ -2,11 +2,13 @@
 
 use std::path::Path;
 
+use qordia_auth::SecretStore;
+use qordia_auth::fakes::MemorySecrets;
 use qordia_manifest::Manifest;
 use qordia_modules::Registry;
 use qordia_policy::fakes::FakeSource;
 use qordia_policy::{Policies, Read};
-use qordia_runtime::{load_manifest, load_modules, load_policy};
+use qordia_runtime::{Fetch, ModuleFolders, load_manifest, load_modules, load_policy};
 use semver::Version;
 use serde_json::{Value, json};
 use url::Url;
@@ -51,24 +53,21 @@ pub(crate) fn listing(modules: &Value) -> Value {
 pub(crate) fn load_listed(
     at: &Path,
     desk: &Value,
-    fetch: &CannedFetch,
+    fetch: &impl Fetch,
     own: Option<&Path>,
     dev: bool,
     policies: &Policies,
+    secrets: &dyn SecretStore,
 ) -> (Manifest, Registry, Vec<String>) {
     let location = Url::from_file_path(at).unwrap();
     let manifest = qordia_manifest::parse(desk.to_string().as_bytes(), &location).unwrap();
     let version = VERSION;
     let pinned = at.with_file_name("pinned");
-    let loading = load_modules(
-        &manifest,
-        &version,
-        fetch,
+    let folders = ModuleFolders {
         own,
-        Some(&pinned),
-        dev,
-        policies,
-    );
+        pinned: Some(&pinned),
+    };
+    let loading = load_modules(&manifest, &version, fetch, folders, dev, policies, secrets);
     let (registry, left_out) = now(loading);
     (manifest, registry, left_out)
 }
@@ -93,7 +92,9 @@ pub(crate) fn load_desk(
 ) -> (Registry, Vec<String>) {
     let (at, own) = (root.join("desk/qordia.json"), root.join("runtime"));
     let desk = listing(modules);
-    let (_, registry, left_out) = load_listed(&at, &desk, fetch, Some(&own), dev, policies);
+    let secrets = MemorySecrets::default();
+    let (_, registry, left_out) =
+        load_listed(&at, &desk, fetch, Some(&own), dev, policies, &secrets);
     (registry, left_out)
 }
 

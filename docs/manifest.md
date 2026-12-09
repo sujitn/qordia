@@ -141,6 +141,26 @@ menu and a second start do.
 - `hotkeys`: keys for the module's commands, by command id, in place of the module's own. They
   work while a window of the desk has the keyboard; see [hotkeys](modules.md#commands-and-dock-items).
 
+A pinned module's `.tgz` on a registry that wants sign-in, as most companies' do, is fetched with
+the registry's token. The token is never written in the manifest: it is kept in the user's
+keyring, in the entry `registry:` followed by the registry's origin, such as
+`registry:https://npm.acme.example`. A token alone is sent as `Bearer`, as npm sends an
+`_authToken`; a whole `Basic …` value, as for a feed that wants a user and password, is sent as it
+is. The runtime sends it over https only, only for that origin's `.tgz` files, and never after a
+redirect to another origin. When there is no token, or the keyring cannot be read, the `.tgz` is
+fetched without one. Once the desk keeps a matching copy, it fetches nothing.
+
+On Windows, IT or the user keeps it with `cmdkey`, which needs no administrator and asks for the
+token, so that it stays out of the command history:
+
+```
+cmdkey /generic:registry:https://npm.acme.example.Qordia /user:token /pass
+```
+
+On macOS, `security add-generic-password -s Qordia -a registry:https://npm.acme.example -w`
+asks for it. That line is not yet tested on a Mac, nor whether the Mac asks the user to let the
+desk read it; macOS is tested with M9.
+
 Five permissions are for modules only, and a manifest that gives one to an app is rejected:
 - `intents.resolve`: answer the user's intent choices. Only the first module granted it does.
 - `notifications.manage`: receive the desk's notifications, and have the operating system show them. Only the first module granted it does.
