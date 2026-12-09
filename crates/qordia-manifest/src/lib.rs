@@ -25,7 +25,7 @@ mod state;
 use url::Url;
 
 pub use apps::{for_modules_only, window_size};
-pub use check::{fdc3_name, is_lowercase_name, not_blank, within};
+pub use check::{is_lowercase_name, key_path, not_blank, short_name, within};
 pub use decode::decode;
 pub use desk_id::is_desk_id;
 pub use error::{Issue, Issues, ManifestError};
@@ -35,7 +35,7 @@ pub use intents::{check_contexts, check_intents};
 pub use location::{Base, NetworkRefusal, check_network, is_loadable};
 pub use model::{
     App, AppSource, Auth, Listing, Manifest, ModuleEntry, ModuleSource, Platform, RemoteState,
-    State, Workspace, WorkspaceId, WorkspaceKind,
+    Roles, State, Workspace, WorkspaceId, WorkspaceKind,
 };
 pub use modules::{FIRST_PARTY, INSPECTOR};
 pub use place::{hides_separator, inside};

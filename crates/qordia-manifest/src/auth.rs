@@ -1,19 +1,22 @@
 //! The desk's sign-in, and the scopes each app may have tokens for.
 
 use core::time::Duration;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use qordia_core::{Limit, Scope};
 use qordia_types::manifest_v1 as record;
 use url::Url;
 
-use crate::check::{not_blank, within};
+use crate::check::{is_lowercase_name, key_path, not_blank, short_name, within};
 use crate::error::{Issue, Issues};
 use crate::location::check_network;
-use crate::model::Auth;
+use crate::model::{Auth, Roles};
 
 /// The redirect address of a desk that names none.
 const REDIRECT: &str = "http://localhost/callback";
+
+/// The claim that grants roles when the manifest names none.
+const CLAIM: &str = "groups";
 
 const SCOPE_FIX: &str = "use the scope's name at the provider, such as `api://trades/read`";
 
@@ -41,6 +44,7 @@ pub(crate) fn check(
     let session = record.session.clone().unwrap_or_default();
     let idle = minutes(session.idle_minutes, "auth.session.idleMinutes", issues);
     let longest = minutes(session.max_minutes, "auth.session.maxMinutes", issues);
+    let roles = record.roles.as_ref().map(|it| check_roles(it, issues));
     Some(Auth {
         scopes,
         issuer: provider?,
@@ -49,7 +53,51 @@ pub(crate) fn check(
         idle,
         longest,
         offline: None,
+        roles,
     })
+}
+
+/// The roles `record` grants. The provider's values are matched exactly, as they are written.
+fn check_roles(record: &record::Roles, issues: &mut Issues) -> Roles {
+    let claim = record.claim.as_deref().unwrap_or(CLAIM);
+    let fix = "use the claim's name as the provider spells it, such as `groups` or `roles`";
+    short_name(claim, "auth.roles.claim", fix, issues);
+    let fix = format!("grant at most {} roles", Limit::Roles.max());
+    let (path, count) = ("auth.roles.grants", record.grants.len());
+    let mut grants = BTreeMap::new();
+    if within(path, count, Limit::Roles, &fix, issues) {
+        for (role, values) in &record.grants {
+            let path = key_path(path, role);
+            grants.insert(role.clone(), grant(role, values, &path, issues));
+        }
+    }
+    Roles {
+        claim: claim.to_owned(),
+        grants,
+    }
+}
+
+/// The values at `path` that grant `role`.
+fn grant(role: &str, values: &[String], path: &str, issues: &mut Issues) -> BTreeSet<String> {
+    if !is_lowercase_name(role, b"-") || Limit::IdLength.check(role.len()).is_err() {
+        let problem = format!("`{role}` is not a role's name");
+        let fix = "use lowercase letters, digits and hyphens, such as `risk-manager`";
+        issues.push(Issue::new(path, problem, fix));
+    }
+    let most = Limit::ValuesPerRole.max();
+    let fix = format!("list at most {most} values for one role");
+    if !within(path, values.len(), Limit::ValuesPerRole, &fix, issues) {
+        return BTreeSet::new();
+    }
+    if values.is_empty() {
+        let fix = "list the values of the claim that grant it, such as group ids";
+        issues.push(Issue::new(path, "it grants the role to nobody", fix));
+    }
+    for (i, value) in values.iter().enumerate() {
+        let fix = "use a value of the claim, such as a group's id";
+        short_name(value, &format!("{path}[{i}]"), fix, issues);
+    }
+    values.iter().cloned().collect()
 }
 
 /// The scopes `listed` at `path`, all of them the desk's.
@@ -161,6 +209,64 @@ mod tests {
         assert_eq!((auth.idle, auth.longest), (None, None));
         let scopes: Vec<&str> = desk.apps()[0].scopes.iter().map(Scope::as_str).collect();
         assert_eq!(scopes, ["openid", "trades"]);
+    }
+
+    #[test]
+    fn roles_come_from_the_groups_claim_unless_the_desk_names_another() {
+        let grants = json!({ "trader": ["0760b6cf", "Traders"], "risk-manager": ["Risk"] });
+        let with = |roles: Value| json!({ "issuer": ISSUER, "clientId": "desk", "roles": roles });
+        let roles = |auth: &Value| {
+            desk(auth, &["openid"])
+                .unwrap()
+                .auth()
+                .unwrap()
+                .roles
+                .clone()
+        };
+        let groups = roles(&with(json!({ "grants": grants }))).unwrap();
+        assert_eq!(groups.claim, "groups");
+        let trader = BTreeSet::from(["0760b6cf".to_owned(), "Traders".to_owned()]);
+        assert_eq!(groups.grants["trader"], trader);
+        let named = roles(&with(json!({ "claim": "roles", "grants": grants }))).unwrap();
+        assert_eq!(
+            (named.claim.as_str(), named.grants),
+            ("roles", groups.grants)
+        );
+        let none = json!({ "issuer": ISSUER, "clientId": "desk" });
+        assert_eq!(roles(&none), None);
+    }
+
+    #[test]
+    fn a_role_has_a_plain_name_and_values_that_grant_it() {
+        let grants = json!({ "Trader": ["x"], "ops": [], "risk": ["", "y", "Traders "] });
+        let roles = json!({ "claim": " ", "grants": grants });
+        let auth = json!({ "issuer": ISSUER, "clientId": "desk", "roles": roles });
+        let wrong = [
+            "auth.roles.claim",
+            r#"auth.roles.grants["Trader"]"#,
+            r#"auth.roles.grants["ops"]"#,
+            r#"auth.roles.grants["risk"][0]"#,
+            r#"auth.roles.grants["risk"][2]"#,
+        ];
+        assert_eq!(problems(&auth, &["openid"]), wrong);
+    }
+
+    #[test]
+    fn roles_and_the_values_that_grant_one_are_capped() {
+        let grants = |roles: usize, values: usize| {
+            let values: Vec<String> = (0..values).map(|i| i.to_string()).collect();
+            let grants = (0..roles).map(|i| (format!("role-{i}"), json!(values)));
+            let roles = json!({ "grants": grants.collect::<serde_json::Map<_, _>>() });
+            json!({ "issuer": ISSUER, "clientId": "desk", "roles": roles })
+        };
+        let (roles, values) = (Limit::Roles.max(), Limit::ValuesPerRole.max());
+        assert!(desk(&grants(roles, values), &["openid"]).is_ok());
+        assert_eq!(
+            problems(&grants(roles + 1, 1), &["openid"]),
+            ["auth.roles.grants"]
+        );
+        let wrong = [r#"auth.roles.grants["role-0"]"#];
+        assert_eq!(problems(&grants(1, values + 1), &["openid"]), wrong);
     }
 
     #[test]

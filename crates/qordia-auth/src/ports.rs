@@ -221,6 +221,7 @@ mod tests {
                 idle: None,
                 longest: None,
                 offline: None,
+                roles: None,
             };
             prop_assert_ne!(desk_entry(&desk, &auth), registry_entry(&origin));
         }

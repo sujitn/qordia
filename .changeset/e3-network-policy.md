@@ -23,3 +23,7 @@ fixed proxy, and sign in to a proxy as the Windows user, with Kerberos or NTLM. 
 A pinned module's `.tgz` on a registry that wants sign-in is fetched with the registry's token,
 kept in the user's keyring as `registry:` and the registry's origin, never in the manifest (see
 `docs/manifest.md`).
+
+The manifest has `auth.roles`: the roles a desk grants its user, from a claim of the provider's ID
+token such as `groups`, worked out at sign-in (see `docs/manifest.md`). `@qordia/protocol` has its
+type, `Roles`.

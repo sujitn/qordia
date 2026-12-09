@@ -1,8 +1,8 @@
 //! Hard caps on sizes and counts (Power of 10, rule 3). Every limit lives here, once.
 
-use core::fmt::{self, Write as _};
-
 use crate::error::CoreError;
+
+mod name;
 
 /// A hard cap. Code that accepts external input checks the matching limit and returns
 /// [`CoreError::LimitExceeded`] instead of growing without bound.
@@ -92,6 +92,10 @@ pub enum Limit {
     Scopes,
     /// Largest answer from a sign-in provider, in bytes (256 KiB).
     ProviderBytes,
+    /// Most roles a desk grants.
+    Roles,
+    /// Most values of the provider's claim that grant one role.
+    ValuesPerRole,
     /// Most access tokens kept for reuse, each for its own set of scopes.
     CachedTokens,
     /// Most calls that wait at once for an access token.
@@ -169,7 +173,7 @@ pub enum Limit {
 
 impl Limit {
     /// Every limit, so tests can hit each one.
-    pub const ALL: [Self; 73] = [
+    pub const ALL: [Self; 75] = [
         Self::ContextPayloadBytes,
         Self::ListenersPerChannel,
         Self::WindowsPerApp,
@@ -210,6 +214,8 @@ impl Limit {
         Self::PendingSaves,
         Self::Scopes,
         Self::ProviderBytes,
+        Self::Roles,
+        Self::ValuesPerRole,
         Self::CachedTokens,
         Self::PendingTokens,
         Self::DocumentKeyBytes,
@@ -306,13 +312,15 @@ impl Limit {
             | Self::IntentsPerApp
             | Self::PendingDeliveries
             | Self::Scopes
+            | Self::ValuesPerRole
             | Self::KeysPerApp
             | Self::CachedTokens
             | Self::PendingTokens => 64,
             Self::WindowsPerApp
             | Self::ContextTypesPerIntent
             | Self::ContextTypesPerListener
-            | Self::ContributionsPerModule => 32,
+            | Self::ContributionsPerModule
+            | Self::Roles => 32,
             Self::ManifestIssues => 20,
             Self::ImagesPerApp
             | Self::Modules
@@ -348,36 +356,6 @@ impl Limit {
                 max,
                 actual,
             });
-        }
-        Ok(())
-    }
-}
-
-/// A limit's name in messages and logs: its own in snake case, such as `queue_depth`.
-impl fmt::Display for Limit {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut snake = Snake {
-            out: f,
-            first: true,
-        };
-        write!(snake, "{self:?}")
-    }
-}
-
-/// Writes `CamelCase` as `camel_case`.
-struct Snake<'a, 'b> {
-    out: &'a mut fmt::Formatter<'b>,
-    first: bool,
-}
-
-impl fmt::Write for Snake<'_, '_> {
-    fn write_str(&mut self, text: &str) -> fmt::Result {
-        for c in text.chars() {
-            if c.is_ascii_uppercase() && !self.first {
-                self.out.write_char('_')?;
-            }
-            self.first = false;
-            self.out.write_char(c.to_ascii_lowercase())?;
         }
         Ok(())
     }

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use qordia_core::Limit;
 use qordia_types::manifest_v1::IntentHandler;
 
-use crate::check::{fdc3_name, within};
+use crate::check::{key_path, short_name, within};
 use crate::error::Issues;
 
 const INTENT_FIX: &str = "name it as apps raise it, such as `ViewChart`";
@@ -25,12 +25,11 @@ pub fn check_intents(
         return BTreeMap::new();
     }
     for (name, handler) in handled {
-        // The name as a JSON string, quoted and escaped.
-        let at = format!("{path}[{}]", serde_json::Value::from(name.as_str()));
-        fdc3_name(name, &at, INTENT_FIX, issues);
+        let at = key_path(path, name);
+        short_name(name, &at, INTENT_FIX, issues);
         check_contexts(&handler.contexts, &format!("{at}.contexts"), issues);
         if let Some(result_type) = &handler.result_type {
-            fdc3_name(result_type, &format!("{at}.resultType"), RESULT_FIX, issues);
+            short_name(result_type, &format!("{at}.resultType"), RESULT_FIX, issues);
         }
     }
     handled.clone()
@@ -45,6 +44,6 @@ pub fn check_contexts(contexts: &[String], path: &str, issues: &mut Issues) {
         return;
     }
     for (j, context) in contexts.iter().enumerate() {
-        fdc3_name(context, &format!("{path}[{j}]"), CONTEXT_FIX, issues);
+        short_name(context, &format!("{path}[{j}]"), CONTEXT_FIX, issues);
     }
 }

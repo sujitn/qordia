@@ -226,6 +226,9 @@ impl Runtime {
         if let Some(subject) = broker.subject() {
             session.user = UserKey::of(&broker.auth().issuer, subject);
         }
+        if state == SessionState::Active {
+            log_roles(broker);
+        }
     }
 
     /// Keeps the session for the next start. If that fails, the one there goes too, as its token
@@ -311,5 +314,18 @@ impl Runtime {
     /// held, but not the other way round, and the agent never is.
     pub(super) fn broker(&self) -> Result<MutexGuard<'_, Broker<Reply>>, RuntimeError> {
         self.broker.as_ref().map(lock).ok_or(RuntimeError::NoSignIn)
+    }
+}
+
+/// Logs the roles of `broker`'s user, so IT can check how the desk grants them, or why they have
+/// none when the provider's ID token did not list them.
+fn log_roles(broker: &Broker<Reply>) {
+    let (Some(granting), Some(roles)) = (&broker.auth().roles, broker.roles()) else {
+        return;
+    };
+    if let Some(missing) = broker.missing_roles() {
+        tracing::warn!(claim = granting.claim, "{missing}");
+    } else {
+        tracing::info!(?roles, "the user's roles");
     }
 }

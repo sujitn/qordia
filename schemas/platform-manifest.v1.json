@@ -576,6 +576,32 @@
         },
         "session": {
           "$ref": "#/definitions/SessionPolicy"
+        },
+        "roles": {
+          "$ref": "#/definitions/Roles"
+        }
+      }
+    },
+    "Roles": {
+      "title": "Roles",
+      "description": "The roles the desk grants its user, from a claim of the provider's ID token, such as the user's groups. They are worked out at sign-in.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["grants"],
+      "properties": {
+        "claim": {
+          "description": "The ID token's claim that lists the user's groups or roles, exactly as the provider names it. `groups` by default; `roles` for app roles in Entra ID.",
+          "type": "string"
+        },
+        "grants": {
+          "description": "Each role, by name, and the values of the claim that grant it, such as group ids. A role's name is lowercase letters, digits and hyphens.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
         }
       }
     },

@@ -13,6 +13,7 @@ mod error;
 pub mod fakes;
 mod ports;
 mod provider;
+mod roles;
 mod scopes;
 mod secret;
 mod session;
@@ -28,6 +29,7 @@ pub use ports::{
     NoEntropy, Presence, Report, SecretStore, StoreError, TokenError, registry_entry,
 };
 pub use provider::Provider;
+pub use roles::Missing;
 pub use scopes::{AppScopes, check_scopes, state_scopes};
 pub use secrecy::{ExposeSecret, SecretString};
 pub use secret::{AccessToken, RefreshToken};

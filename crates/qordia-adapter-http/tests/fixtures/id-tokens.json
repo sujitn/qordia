@@ -58,5 +58,25 @@
       "eyJpc3MiOiJodHRwczovL2xvZ2luLmFjbWUuZXhhbXBsZSIsInN1YiI6ImFsaWNlIiwiYXVkIjoiZGVzayIsImlhdCI6MTc5NjIxMTA0NSwiZXhwIjoxNzk2MjE0NjQ1LCJub25jZSI6Im4ifQ",
       "Nyso5t1J-RDcyh7D8Ah0mVGQyj3HcCuBCWV9SqI-iAW8OVHqaNVS1g5dvKkiQaSXloDYw2nOA5wJipDbK2jitg"
     ]
+  },
+  "roles": {
+    "key": {
+      "kty": "EC",
+      "x": "KjwQtsSco4LXGbKDXoC1NwuqZU1-77CEPdsR3mPvEv0",
+      "y": "ZnkW58Ju7fuLhiPAIPURHor1XTQylKE0SgwyM5_xPCA",
+      "crv": "P-256",
+      "alg": "ES256",
+      "use": "sig"
+    },
+    "groups": [
+      "eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9",
+      "eyJpc3MiOiJodHRwczovL2xvZ2luLmFjbWUuZXhhbXBsZSIsInN1YiI6ImFsaWNlIiwiYXVkIjoiZGVzayIsImlhdCI6MTc5NjIxMTA0NSwiZXhwIjoxNzk2MjE0NjQ1LCJub25jZSI6Im4iLCJncm91cHMiOlsiZzEiLCJnMiJdfQ",
+      "r1pn-I0qD_eh7T6k94YGM_yzuqMon34FrFVx3bh3lgyINqOow_pvhDBRl3vLoXayLNRaWG_k7irL-oRshzMktQ"
+    ],
+    "elsewhere": [
+      "eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9",
+      "eyJpc3MiOiJodHRwczovL2xvZ2luLmFjbWUuZXhhbXBsZSIsInN1YiI6ImFsaWNlIiwiYXVkIjoiZGVzayIsImlhdCI6MTc5NjIxMTA0NSwiZXhwIjoxNzk2MjE0NjQ1LCJub25jZSI6Im4iLCJfY2xhaW1fbmFtZXMiOnsiZ3JvdXBzIjoic3JjMSJ9LCJfY2xhaW1fc291cmNlcyI6eyJzcmMxIjp7ImVuZHBvaW50IjoiaHR0cHM6Ly9ncmFwaC5leGFtcGxlL2dldE1lbWJlck9iamVjdHMifX19",
+      "5AiBFsLx9NVrGLolaBb9Vsiqtdwxs6JwiIERRNgjqxu09P4b_uBw1jfBv4-LSnSQ7z0oQQisuUj7SdvCIDZVnA"
+    ]
   }
 }

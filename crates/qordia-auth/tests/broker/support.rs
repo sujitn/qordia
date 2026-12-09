@@ -33,7 +33,12 @@ pub(crate) fn desk(session: &Value) -> Desk {
 
 /// As [`desk`], whose app declares `scopes`.
 pub(crate) fn desk_with(session: &Value, scopes: &[&str]) -> Desk {
-    build(session, scopes, None)
+    build(&json!({ "session": session }), scopes, None)
+}
+
+/// A desk that grants `roles`, as its manifest's `auth.roles` says.
+pub(crate) fn desk_granting(roles: &Value) -> Desk {
+    build(&json!({ "roles": roles }), &["openid", "trades"], None)
 }
 
 /// A desk that may work for `grace` when it cannot reach its provider, as machine policy says.
@@ -41,14 +46,16 @@ pub(crate) fn desk_offline(grace: Duration) -> Desk {
     build(&json!({}), &["openid", "trades"], Some(grace))
 }
 
-fn build(session: &Value, scopes: &[&str], offline: Option<Duration>) -> Desk {
+/// A desk whose `auth` section also has the fields of `extra`.
+fn build(extra: &Value, scopes: &[&str], offline: Option<Duration>) -> Desk {
+    let auth = json!({ "issuer": ISSUER, "clientId": "desk", "scopes": scopes });
     let manifest = json!({
         "platform": { "id": "acme", "name": "Acme" },
         "apps": [{
             "appId": "blotter", "title": "Blotter", "type": "web",
             "details": { "url": "blotter.html" }, "auth": { "scopes": scopes },
         }],
-        "auth": { "issuer": ISSUER, "clientId": "desk", "scopes": scopes, "session": session },
+        "auth": changed(auth, extra),
     });
     let location = Url::parse("file:///desk/qordia.json").unwrap();
     let mut manifest = qordia_manifest::parse(manifest.to_string().as_bytes(), &location).unwrap();
@@ -174,9 +181,14 @@ impl Desk {
 
     /// Signs the user `sub` in, with the refresh token `refresh`.
     pub(crate) fn sign_in(&mut self, sub: &str, refresh: &str) {
+        self.sign_in_with(&json!({ "sub": sub }), refresh);
+    }
+
+    /// Signs the user in with an ID token changed by `change`, and the refresh token `refresh`.
+    pub(crate) fn sign_in_with(&mut self, change: &Value, refresh: &str) {
         let page = self.at_the_provider();
         let id = self.come_back(&page);
-        let claims = self.claims(&page, &json!({ "sub": sub }));
+        let claims = self.claims(&page, change);
         self.report(id, Ok(redeemed(claims, refresh)));
     }
 }

@@ -4,10 +4,11 @@ use core::time::Duration;
 
 use qordia_core::Timestamp;
 
-use super::{Broker, Input};
+use super::{Action, Broker, Input};
 use crate::error::AuthError;
 use crate::ports::IdpError;
 use crate::session::{Live, Session, Why};
+use crate::stored;
 
 /// How long the user has to finish a sign-in.
 const SIGN_IN_TIMEOUT: Duration = Duration::from_mins(10);
@@ -109,7 +110,15 @@ impl<W> Broker<W> {
         self.auth.idle.is_none()
             && self.overdue(live, Duration::ZERO, now).is_none()
             && !self.unconfirmed(live, now)
-            && live.scopes == self.scopes()
+            && live.fingerprint == self.fingerprint()
+    }
+
+    /// Keeps the session for the desk's next start, if it may go on then.
+    pub(super) fn save(&mut self, live: &Live) {
+        if self.may_go_on(live, live.heard) {
+            let kept = stored::write(live, self.auth.roles.as_ref());
+            self.actions.extend(kept.map(Action::Save));
+        }
     }
 
     /// How long the desk may go without asking the provider: until [`GRACE_MARGIN`] before the

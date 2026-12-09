@@ -7,7 +7,7 @@ use qordia_core::Limit;
 use qordia_types::manifest_v1 as record;
 use url::Url;
 
-use crate::check::{SPLIT, within};
+use crate::check::{SPLIT, key_path, within};
 use crate::error::{Issue, Issues};
 use crate::hotkey::Hotkey;
 use crate::integrity::Integrity;
@@ -107,8 +107,7 @@ fn hotkeys(
 ) -> BTreeMap<String, Hotkey> {
     let mut parsed = BTreeMap::new();
     for (command, key) in raw {
-        // The command id as a JSON string, quoted and escaped.
-        let at = format!("{path}[{}]", serde_json::Value::from(command.as_str()));
+        let at = key_path(path, command);
         if let Some(hotkey) = issues.keep(Hotkey::parse(key, &at)) {
             parsed.insert(command.clone(), hotkey);
         }

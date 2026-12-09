@@ -45,12 +45,15 @@
 //! }
 //! ```
 
+use std::collections::BTreeSet;
+
 use qordia_core::Timestamp;
 use qordia_types::User;
 use qordia_types::session_v1::SessionState;
 
 use crate::attempt::Attempt;
 use crate::ports::ExchangeId;
+use crate::roles::Missing;
 use crate::scopes::AppScopes;
 use crate::secret::RefreshToken;
 use crate::tokens::Tokens;
@@ -112,8 +115,12 @@ pub struct Live {
     pub(crate) user: User,
     pub(crate) since: Timestamp,
     pub(crate) refresh: RefreshToken,
-    /// A hash of the scopes asked for at sign-in, since the secret store has little room.
-    pub(crate) scopes: String,
+    /// A hash of how the desk signed the user in: the scopes it asked for, and how it grants
+    /// roles. The secret store has little room.
+    pub(crate) fingerprint: String,
+    pub(crate) roles: BTreeSet<String>,
+    /// Why the ID token granted no roles, at sign-in. A session of an earlier run never says.
+    pub(crate) missing: Option<Missing>,
     pub(crate) tokens: Tokens,
     /// When the provider must next hear from the desk.
     pub(crate) due: Timestamp,

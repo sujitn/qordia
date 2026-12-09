@@ -36,9 +36,10 @@ pub fn verify(token: &str, keys: &[u8]) -> Result<Claims, TokenError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use qordia_auth::Missing;
     use serde::Deserialize;
     use serde_json::{Value, json};
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
 
     /// Keys of a provider and tokens it signed, in their three parts, made with Node.js. Nobody
     /// has the private keys.
@@ -47,6 +48,15 @@ mod tests {
         keys: Value,
         tokens: BTreeMap<String, [String; 3]>,
         only: Only,
+        roles: Roles,
+    }
+
+    /// A key, and tokens it signed with groups, and with them elsewhere.
+    #[derive(Deserialize)]
+    struct Roles {
+        key: Value,
+        groups: [String; 3],
+        elsewhere: [String; 3],
     }
 
     /// A provider's only key, and a token that does not name it.
@@ -104,5 +114,27 @@ mod tests {
         ] {
             assert!(verify(&format!("{header}.{claims}."), &keys).is_err());
         }
+    }
+
+    /// The claims that grant roles survive the signature check, as the desk reads them.
+    #[test]
+    fn a_signed_token_keeps_the_claims_that_grant_roles() {
+        let Roles {
+            key,
+            groups,
+            elsewhere,
+        } = read().roles;
+        let keys = json!({ "keys": [key] }).to_string();
+        let trader = BTreeSet::from(["g1".to_owned()]);
+        let roles = qordia_manifest::Roles {
+            claim: "groups".to_owned(),
+            grants: BTreeMap::from([("trader".to_owned(), trader.clone())]),
+        };
+        let granted = |token: [String; 3]| {
+            let claims = verify(&token.join("."), keys.as_bytes()).unwrap();
+            claims.granted(&roles)
+        };
+        assert_eq!(granted(groups), Ok(BTreeSet::from(["trader".to_owned()])));
+        assert_eq!(granted(elsewhere), Err(Missing::Elsewhere));
     }
 }

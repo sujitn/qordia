@@ -18,9 +18,10 @@ use url::Url;
 use crate::attempt::Secrets;
 use crate::error::AuthError;
 use crate::ports::{ExchangeId, IdpAnswer, IdpError, IdpRequest, Report, desk_entry};
+use crate::roles::Missing;
 use crate::scopes::{AppScopes, joined, user_for};
 use crate::secret::{AccessToken, RefreshToken};
-use crate::session::{Active, Exchange, Live, Refreshing, Session, SignedOut, Why};
+use crate::session::{Active, Exchange, Refreshing, Session, SignedOut, Why};
 use crate::stored;
 
 /// Why an answer of the wrong kind is refused.
@@ -138,6 +139,19 @@ impl<W> Broker<W> {
         self.session.live().map(|live| live.user.id.as_str())
     }
 
+    /// The roles of the signed-in user.
+    #[must_use]
+    pub fn roles(&self) -> Option<&BTreeSet<String>> {
+        self.session.live().map(|live| &live.roles)
+    }
+
+    /// Why the user who just signed in has no roles, when the ID token did not have the claim
+    /// that grants them.
+    #[must_use]
+    pub fn missing_roles(&self) -> Option<Missing> {
+        self.session.live().and_then(|live| live.missing)
+    }
+
     /// What `app` may know of the user: their id with `openid`, their name with `profile`, and
     /// their email address with `email`.
     ///
@@ -191,7 +205,7 @@ impl<W> Broker<W> {
         let Some(kept) = kept else {
             return Session::SignedOut(signed_out);
         };
-        match stored::read(kept) {
+        match stored::read(kept, self.auth.roles.as_ref()) {
             Some(live) if self.may_go_on(&live, now) => {
                 return self.go_on(signed_out.restore(live), now);
             }
@@ -356,13 +370,6 @@ impl<W> Broker<W> {
     fn forget(&mut self, refresh: RefreshToken) {
         self.actions
             .extend([Action::Clear, Action::Revoke(refresh)]);
-    }
-
-    /// Keeps the session for the desk's next start, if it may go on then.
-    fn save(&mut self, live: &Live) {
-        if self.may_go_on(live, live.heard) {
-            self.actions.extend(stored::write(live).map(Action::Save));
-        }
     }
 
     /// Answers the calls that wait for `these` scopes.
