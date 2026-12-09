@@ -553,8 +553,8 @@ Tasks:
 - **From E2 (tracked TODO):** a pinned module whose `.tgz` is on a registry that needs sign-in, as most corporate ones do: send the registry's token, kept by the `SecretStore`, never written in the manifest. The policy keys `ProxyMode` and `CustomCAs` arrive here.
 
 Acceptance:
-- [ ] Sign-in and state sync work through an authenticated proxy doing TLS inspection with a private CA (mitmproxy in CI).
-- [ ] mTLS to the state server works with a certificate from the OS store.
+- [x] Sign-in and state sync work through an authenticated proxy doing TLS inspection with a private CA (mitmproxy in CI).
+- [x] mTLS to the state server works with a certificate from the OS store.
 - [ ] Sign-in passes an Entra policy that requires a compliant device (manual test, written up in docs).
 
 Prompt:
