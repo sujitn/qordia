@@ -172,12 +172,17 @@ function printEnd(log) {
 }
 
 /**
- * Runs the PowerShell `script`, and returns what it prints.
+ * Runs the PowerShell `script` in Windows PowerShell, and returns what it prints. It does not pass
+ * on `PSModulePath`: under PowerShell 7, as in CI, that names 7's modules, which Windows PowerShell
+ * would load in place of its own, and then it has no `Cert:` drive.
  * @param {string} script
  */
 export function powershell(script) {
   const args = ['-NoProfile', '-NonInteractive', '-Command', script];
-  return execFileSync('powershell', args, { encoding: 'utf8' });
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => name.toLowerCase() !== 'psmodulepath'),
+  );
+  return execFileSync('powershell', args, { encoding: 'utf8', env });
 }
 
 /**
