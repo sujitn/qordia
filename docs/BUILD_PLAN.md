@@ -557,6 +557,8 @@ Acceptance:
 - [x] mTLS to the state server works with a certificate from the OS store.
 - [ ] Sign-in passes an Entra policy that requires a compliant device (manual test, written up in docs).
 
+Left open when E3's code was done (9 Dec 2026): the Entra run above, which needs a tenant with Intune and a compliant VM (the steps are in `docs/security/auth.md`); macOS, which M9 runs; and what E4, E6, M8 and M9 track as "From E3" TODOs. Changed from the tasks: no `ProxyMode` key, as the runtime follows the computer's proxy settings, which IT already sets; past `OfflineGraceMinutes` the session ends rather than locks, and within it the desk works as usual; Kerberos to an on-premises provider happens in the browser the desk opens (`docs/network.md`); proxy sign-in with Kerberos or NTLM is Windows only. The proxy and mTLS checks passed on Windows with `pnpm test:network`; the CI job and the leg that trusts the proxy's CA from the computer's store without `CustomCAs` have not run yet.
+
 Prompt:
 ```
 Do enterprise milestone E3. Start with the Entra Conditional Access spike and report the result before anything else. Then show me the shared HTTP client builder design and wait for my OK. Every adapter that makes network calls must use it; do not add a second one.
@@ -889,7 +891,7 @@ Tasks:
 - Every error message names the problem, the file and line, and the fix, with a docs link.
 - Templates are generated from one source per framework, with no hand-copied variants.
 - **From E12 (tracked TODO):** `qordia storage serve --provider <package>` (local dev, over `@qordia/storage-server`), `qordia storage test <url>` (over `@qordia/storage-conformance`), and `qordia storage export` and `import`, which move documents between services as JSON lines.
-- **From E3 (tracked TODO):** the CLI's downloads (the runtime packages, the release URL and `QORDIA_RUNTIME_MIRROR`) work behind a proxy that wants a password and inspects TLS. Node.js uses the computer's CAs and the `HTTPS_PROXY` variables only when asked (`--use-system-ca`, `NODE_USE_ENV_PROXY`), so the CLI asks, and `qordia doctor` says which proxy and CAs it uses.
+- **From E3 (tracked TODO):** the CLI's downloads (the runtime packages, the release URL and `QORDIA_RUNTIME_MIRROR`) work behind a proxy that wants a password and inspects TLS. Node.js uses the computer's CAs and the `HTTPS_PROXY` variables only when asked, with `NODE_USE_SYSTEM_CA=1` (from 22.19) and `NODE_USE_ENV_PROXY=1` (from 22.21), and the repo asks only for Node.js 22. So the CLI either needs those versions or handles both itself, and `qordia doctor` says which proxy and CAs it uses.
 - **From E2 (tracked TODO):** `qordia validate --policy <file>` checks a policy file against `schemas/policy.v1.json` and says what each setting would refuse. `qordia manifest keygen` and `sign` (E2) move into the command structure.
 
 Acceptance:
@@ -919,7 +921,7 @@ Tasks:
 - Side-by-side runtimes: the launcher keeps several runtime versions and starts the one a manifest pins, with a fallback rule and a cleanup policy.
 - Updates: the runtime self-updates via the Tauri updater plugin (stable and beta channels, per-deployment pin, rollback). Desks update by changing the manifest and app bundles on the server, with no reinstall.
 - Logging to a rotating file, with a redacted "collect diagnostics" command.
-- **From E3 (tracked TODO):** the updater's requests go through `Network`, so updates follow the computer's proxies, `CustomCAs` and client certificates. The Tauri updater plugin makes its own HTTP client, so give it `Network`'s or fetch the update through `Network`.
+- **From E3 (tracked TODO):** the updater's requests go through `Network`, so updates follow the computer's proxies, `CustomCAs` and client certificates. Check whether the Tauri updater plugin can make its requests through `Network`'s client; if not, fetch the update through `Network` and hand the plugin the bytes.
 - **From E3 (tracked TODO):** macOS, which E3 wrote for but never built or ran: the proxies in System Settings, `CustomCAs` beside the system's trust, a proxy that wants a password, a registry token kept with `security add-generic-password` (and whether macOS asks the user before the desk reads it), and how WKWebView pages follow proxies and CAs. Signing in to a proxy as the user (Kerberos) and client certificates from the Keychain are Windows only for now.
 - A docs site (Docusaurus or VitePress):
   - quick start (Node.js only)
