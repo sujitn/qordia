@@ -15,6 +15,8 @@ struct Stored {
     since: u64,
     scopes: String,
     refresh: String,
+    /// When the provider last confirmed the session.
+    heard: u64,
 }
 
 /// What to keep of `live`, or `None` when it cannot be written as JSON.
@@ -24,6 +26,7 @@ pub(crate) fn write(live: &Live) -> Option<SecretString> {
         since: live.since.as_millis(),
         scopes: live.scopes.clone(),
         refresh: live.refresh.expose().to_owned(),
+        heard: live.heard.as_millis(),
     };
     serde_json::to_string(&stored).ok().map(SecretString::from)
 }
@@ -35,6 +38,7 @@ pub(crate) fn read(stored: &SecretString) -> Option<Live> {
     Some(Live {
         user: stored.user,
         since: Timestamp::from_millis(stored.since),
+        heard: Timestamp::from_millis(stored.heard),
         refresh: RefreshToken::new(stored.refresh),
         scopes: stored.scopes,
         tokens: Tokens::default(),

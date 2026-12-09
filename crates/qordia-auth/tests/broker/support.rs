@@ -33,6 +33,15 @@ pub(crate) fn desk(session: &Value) -> Desk {
 
 /// As [`desk`], whose app declares `scopes`.
 pub(crate) fn desk_with(session: &Value, scopes: &[&str]) -> Desk {
+    build(session, scopes, None)
+}
+
+/// A desk that may work for `grace` when it cannot reach its provider, as machine policy says.
+pub(crate) fn desk_offline(grace: Duration) -> Desk {
+    build(&json!({}), &["openid", "trades"], Some(grace))
+}
+
+fn build(session: &Value, scopes: &[&str], offline: Option<Duration>) -> Desk {
     let manifest = json!({
         "platform": { "id": "acme", "name": "Acme" },
         "apps": [{
@@ -42,7 +51,10 @@ pub(crate) fn desk_with(session: &Value, scopes: &[&str]) -> Desk {
         "auth": { "issuer": ISSUER, "clientId": "desk", "scopes": scopes, "session": session },
     });
     let location = Url::parse("file:///desk/qordia.json").unwrap();
-    let manifest = qordia_manifest::parse(manifest.to_string().as_bytes(), &location).unwrap();
+    let mut manifest = qordia_manifest::parse(manifest.to_string().as_bytes(), &location).unwrap();
+    if let Some(grace) = offline {
+        manifest.limit_offline(grace);
+    }
     Desk {
         app: manifest.apps()[0].clone(),
         broker: Broker::new(manifest.desk_id(), manifest.auth().unwrap()),
@@ -203,6 +215,15 @@ pub(crate) fn kept(actions: &[Action<u32>]) -> Vec<Option<SecretString>> {
         _ => None,
     });
     kept.collect()
+}
+
+/// The refreshes `actions` ask for, with their scopes.
+pub(crate) fn refreshes(actions: &[Action<u32>]) -> Vec<(ExchangeId, String)> {
+    let sent = actions.iter().filter_map(|action| match action {
+        Action::Send(id, IdpRequest::Refresh { scopes, .. }) => Some((*id, scopes.clone())),
+        _ => None,
+    });
+    sent.collect()
 }
 
 /// The refresh tokens `actions` revoke.

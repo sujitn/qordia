@@ -48,6 +48,7 @@ pub(crate) fn check(
         redirect: redirect?,
         idle,
         longest,
+        offline: None,
     })
 }
 

@@ -77,6 +77,9 @@ pub(crate) fn admit(manifest: &mut Manifest, policies: &Policies) -> Result<(), 
     if policies.local_mode(manifest.state().local) == LocalMode::Memory {
         manifest.keep_in_memory();
     }
+    if let Some(grace) = policies.offline_grace() {
+        manifest.limit_offline(grace);
+    }
     Ok(())
 }
 

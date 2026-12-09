@@ -169,7 +169,7 @@ With an `auth` section, users sign in through your OpenID Connect provider befor
 | `issuer`, `clientId` | Your provider, and the desk's registration there. |
 | `scopes` | Every scope the apps declare, so the user signs in once for all of them. |
 | `redirectUri` | Where the browser comes back to: `http://localhost/callback` by default. |
-| `session` | `idleMinutes` locks the desk when nobody uses the computer, and `maxMinutes` that long after sign-in. |
+| `session` | `idleMinutes` locks the desk when nobody uses the computer, and `maxMinutes` that long after sign-in. Machine policy may also end a session that the provider cannot confirm for a while (`OfflineGraceMinutes`, see [machine policy](policy.md)). |
 
 Register the desk as a public (native or desktop) client with no secret, the authorization code flow
 and refresh tokens:

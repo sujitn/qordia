@@ -55,7 +55,7 @@ impl ::std::convert::TryFrom<::std::string::String> for SessionEventType {
         value.parse()
     }
 }
-///Apps get tokens while it is `active`. `locked` is for a user who has been idle, and `expired` for a session at its longest or one the provider ended.
+///Apps get tokens while it is `active`. `locked` is for a user who has been idle, and `expired` for a session at its longest, one the provider ended, or one the provider could not confirm for longer than machine policy's `OfflineGraceMinutes`.
 #[derive(
     ::serde::Deserialize,
     ::serde::Serialize,

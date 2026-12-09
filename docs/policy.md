@@ -84,7 +84,7 @@ machine policy, AllowedManifestUrls: it does not allow the desk at https://desks
 | `AllowedStateServices` | list of URLs | The state services desks may keep layouts and state in. |
 | `CustomCAs` | list of certificates | Machine only. CAs that the runtime's own requests trust beside the computer's, each the base64 of its DER: the body of a PEM file on one line. Pages trust only the computer's store. See [the network](network.md). |
 | `ClientCertificateIssuers` | list of names | Machine only. The CAs whose client certificates the runtime may present, each a part of the issuer's name. Left out, it presents none. Windows only for now. See [the network](network.md). |
-| `OfflineGraceMinutes` | number, 0 to 43200 | How long a desk keeps working after it last heard from its identity provider. Then it locks until the provider answers and the user signs in again. Left out, there is no limit. |
+| `OfflineGraceMinutes` | number, 0 to 43200 | How long a desk keeps working when it cannot reach its identity provider, counted from when the provider last confirmed the session. Then the session expires, and the user signs in again once the provider answers. A desk that reaches its provider never locks for this. The session ends about a minute after the grace, or up to 6 minutes after the provider was last heard from for a value under 5, as a desk checks no more often than every 5 minutes. Left out, there is no limit. |
 
 A certificate's base64 is usually 1,000 to 2,000 characters. The Group Policy editor's list box may
 not take an entry that long. If it does not, set `CustomCAs` with a Group Policy Preferences

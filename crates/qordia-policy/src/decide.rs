@@ -248,7 +248,7 @@ impl Policies {
         issuers.map(String::as_str).collect()
     }
 
-    /// How long a desk keeps working after it last heard from its identity provider: the
+    /// How long a desk keeps working when it cannot reach its identity provider: the
     /// shortest any level sets, or `None` for no limit.
     #[must_use]
     pub fn offline_grace(&self) -> Option<Duration> {

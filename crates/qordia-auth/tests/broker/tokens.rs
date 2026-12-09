@@ -2,12 +2,12 @@
 
 use core::time::Duration;
 
-use qordia_auth::{AuthError, IdpError, IdpRequest, Input};
+use qordia_auth::{AuthError, IdpError, Input};
 use qordia_core::Limit;
 use qordia_types::session_v1::SessionState;
 use serde_json::json;
 
-use crate::support::{Desk, desk, kept, redeemed, refreshed, revoked};
+use crate::support::{Desk, desk, kept, redeemed, refreshed, refreshes, revoked};
 
 fn signed_in() -> Desk {
     let mut desk = desk(&json!({}));
@@ -67,10 +67,7 @@ fn a_refusal_fails_the_call_and_an_outage_every_call() {
     desk.ask("openid", 2);
     let refused = IdpError::Refused("unknown scope".to_owned());
     desk.report(first, Err(refused.clone()));
-    let next = desk.actions.iter().find_map(|action| match action {
-        qordia_auth::Action::Send(id, _) => Some(*id),
-        _ => None,
-    });
+    let next = refreshes(&desk.actions).first().map(|(id, _)| *id);
     assert_eq!(desk.replies(), [(1, Err(refused.into()))]);
     desk.ask("trades", 3);
     let down = IdpError::Unreachable("offline".to_owned());
@@ -89,11 +86,7 @@ fn one_api_that_wants_more_of_the_user_does_not_lock_the_desk() {
     let (id, _) = desk.sent();
     let more = IdpError::Ended("show a second factor".to_owned());
     desk.report(id, Err(more.clone()));
-    let asked = desk.actions.iter().find_map(|action| match action {
-        qordia_auth::Action::Send(id, IdpRequest::Refresh { scopes, .. }) => Some((*id, scopes)),
-        _ => None,
-    });
-    let (id, scopes) = asked.unwrap();
+    let (id, scopes) = refreshes(&desk.actions).remove(0);
     assert_eq!(scopes, "offline_access openid");
     assert_eq!(desk.replies(), [(1, Err(more.clone().into()))]);
     desk.report(id, Ok(refreshed("a1", None)));

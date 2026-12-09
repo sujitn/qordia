@@ -4,7 +4,7 @@ use core::time::Duration;
 
 use qordia_core::Timestamp;
 
-use super::{Broker, Input};
+use super::{Broker, FASTEST_KEEP_ALIVE, Input, KEEP_ALIVE, RETRY};
 use crate::error::AuthError;
 use crate::ports::IdpError;
 use crate::session::{Live, Session, Why};
@@ -45,6 +45,15 @@ impl<W> Broker<W> {
         }
     }
 
+    /// When nothing came for [`ASLEEP`], the computer has just woken, and its network may still
+    /// be coming up: an outage from before counts no more.
+    pub(super) fn notice_wake(&mut self, now: Timestamp) {
+        let seen = self.seen.replace(now);
+        if seen.is_some_and(|seen| now.saturating_since(seen) >= ASLEEP) {
+            self.failing_since = None;
+        }
+    }
+
     /// How long the user has been idle. No ticks come while the computer sleeps, and what wakes it
     /// looks like its user, so the time since the last tick counts too.
     pub(super) fn idle(&self, input: &Input<W>, now: Timestamp) -> Duration {
@@ -78,6 +87,24 @@ impl<W> Broker<W> {
         self.auth.idle.is_none()
             && self.overdue(live, Duration::ZERO, now).is_none()
             && live.scopes == self.scopes()
+    }
+
+    /// How long the desk may go without asking the provider: no longer than it may work offline,
+    /// within limits.
+    pub(super) fn keep_alive(&self) -> Duration {
+        let within = |grace: Duration| grace.clamp(FASTEST_KEEP_ALIVE, KEEP_ALIVE);
+        self.auth.offline.map_or(KEEP_ALIVE, within)
+    }
+
+    /// Whether the desk, whose requests to the provider have failed `since` then, has been cut
+    /// off from it for too long: for [`RETRY`] at least, and longer than the offline grace since
+    /// the provider last confirmed the session `live`. So one failure never ends it, as when the
+    /// computer has just woken or a proxy has a moment's trouble.
+    pub(super) fn cut_off(&self, live: &Live, since: Timestamp, now: Timestamp) -> bool {
+        let Some(grace) = self.auth.offline else {
+            return false;
+        };
+        now.saturating_since(since) >= RETRY && now.saturating_since(live.heard) >= grace
     }
 
     /// Why the desk's policy locks it, if it does.

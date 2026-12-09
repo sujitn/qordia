@@ -108,6 +108,8 @@ pub struct Live {
     pub(crate) tokens: Tokens,
     /// When the provider must next hear from the desk.
     pub(crate) due: Timestamp,
+    /// When the provider last confirmed the session: at sign-in, or by a refresh.
+    pub(crate) heard: Timestamp,
 }
 
 /// A request for an access token good for `scopes`.

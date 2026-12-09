@@ -26,7 +26,7 @@
       <string id="ManifestSigningKeys">Keys that sign desks</string>
       <string id="ManifestSigningKeys_Explain">The public keys whose signatures make a desk trusted, each a P-256 JSON Web Key with a kid, on one line, as qordia manifest keygen prints it. A signed desk opens from the place its signature names.</string>
       <string id="OfflineGraceMinutes">Minutes a desk works offline</string>
-      <string id="OfflineGraceMinutes_Explain">How long, in minutes, a desk keeps working after it last heard from its identity provider, as when the network or a proxy is down. Then it locks until the provider answers and the user signs in again. A desk whose sign-in was last confirmed longer ago starts locked. Not set: no limit.</string>
+      <string id="OfflineGraceMinutes_Explain">How long, in minutes, a desk keeps working when it cannot reach its identity provider, as when the network or a proxy is down, counted from when the provider last confirmed the session. Then the session expires, and the user signs in again once the provider answers. A desk that reaches its provider never locks for this. The session ends about a minute after the grace, or up to 6 minutes after the provider was last heard from for a value under 5, as a desk checks no more often than every 5 minutes. Not set: no limit.</string>
       <string id="RequireModuleIntegrity">Run only pinned modules</string>
       <string id="RequireModuleIntegrity_Explain">When enabled, every module is a .tgz pinned by an integrity hash in the desk's manifest, or one of the runtime's own. Modules from node_modules, folders and folder URLs are refused.</string>
       <string id="RequireSignedManifest">Open only signed desks</string>

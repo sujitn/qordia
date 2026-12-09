@@ -3,7 +3,7 @@
 use qordia_core::Timestamp;
 use url::Url;
 
-use super::{Action, Broker, KEEP_ALIVE};
+use super::{Action, Broker};
 use crate::attempt::{Attempt, Secrets};
 use crate::claims::Claims;
 use crate::error::AuthError;
@@ -148,7 +148,8 @@ impl<W> Broker<W> {
                 refresh,
                 scopes: self.scopes(),
                 tokens: Tokens::default(),
-                due: now.saturating_add(KEEP_ALIVE),
+                due: now.saturating_add(self.keep_alive()),
+                heard: now,
             }),
             Err(error) => {
                 self.actions.push(Action::Revoke(refresh));

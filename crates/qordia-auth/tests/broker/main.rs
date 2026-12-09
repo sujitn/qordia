@@ -3,6 +3,7 @@
 
 mod any_order;
 mod discovery;
+mod offline;
 mod scopes;
 mod sign_in;
 mod support;
