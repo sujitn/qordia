@@ -6,6 +6,7 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use flate2::bufread::GzDecoder;
+use qordia_auth::{ExposeSecret as _, SecretStore, SecretString, registry_entry};
 use qordia_core::Limit;
 use qordia_manifest::{Integrity, Manifest, ModuleSource};
 use qordia_permissions::is_plain_name;
@@ -15,7 +16,7 @@ use url::Url;
 
 use crate::files::read_file;
 use crate::folders::refused;
-use crate::load::{Fetch, LoadError, load_bytes};
+use crate::load::{Fetch, LoadError, load_with};
 
 /// Most files and folders [`forget_unpinned`] removes at once.
 const FORGOTTEN: usize = 64;
@@ -23,13 +24,15 @@ const FORGOTTEN: usize = 64;
 /// The folder in `cache` where the module pinned to `tarball` by `integrity` is unpacked for this
 /// process, so that starting a desk that runs already changes nothing it uses. `policies` must
 /// allow the `.tgz` where the desk lists it, and where it loads from after any redirect. The copy
-/// of it kept in `cache` is used while it matches; otherwise it is loaded again.
+/// of it kept in `cache` is used while it matches; otherwise it is loaded again, with the token
+/// `secrets` keep for its registry, if any.
 pub(crate) async fn unpack_pinned(
     tarball: &Url,
     integrity: &Integrity,
     cache: Option<&Path>,
     fetch: &impl Fetch,
     policies: &Policies,
+    secrets: &dyn SecretStore,
 ) -> Result<Url, LoadError> {
     let admits = |url: &Url| {
         let origin = ModuleOrigin::Pinned(url);
@@ -46,7 +49,7 @@ pub(crate) async fn unpack_pinned(
     let [copy, folder] = names(&integrity.key()).map(|name| cache.join(name));
     let bytes = match read_file(&copy, Limit::ModuleBytes.max()) {
         Ok(bytes) if integrity.matches(&bytes) => bytes,
-        _ => load_pinned(tarball, integrity, &copy, fetch, admits).await?,
+        _ => load_pinned(tarball, integrity, &copy, fetch, secrets, admits).await?,
     };
     unpack(&bytes, &folder).map_err(|reason| failed(&reason))?;
     Url::from_directory_path(&folder).map_err(|()| failed("its folder has no URL"))
@@ -95,16 +98,45 @@ pub fn forget_unpinned(manifest: &Manifest, cache: &Path) -> impl FnOnce() + Sen
     }
 }
 
-/// The `.tgz` at `tarball`, once `admits` allows where it loaded from and it matches
-/// `integrity`, keeping a copy at `copy`.
+/// The `Authorization` for the registry that serves `tarball` over https, from the token `secrets`
+/// keep in its [`registry_entry`]. A token alone goes as `Bearer`, and a whole `Basic …` or
+/// `Bearer …` value as it is. When the token cannot be read, the `.tgz` is fetched without it.
+fn registry_authorization(tarball: &Url, secrets: &dyn SecretStore) -> Option<SecretString> {
+    if tarball.scheme() != "https" {
+        return None;
+    }
+    let entry = registry_entry(&tarball.origin().ascii_serialization());
+    let kept = secrets.load(&entry).unwrap_or_else(|error| {
+        tracing::warn!(%error, entry, "cannot read a registry's token, so the module is fetched without it");
+        None
+    })?;
+    let token = kept.expose_secret().trim();
+    if token.is_empty() {
+        return None;
+    }
+    let whole = token.split_once(' ').is_some_and(|(scheme, _)| {
+        scheme.eq_ignore_ascii_case("basic") || scheme.eq_ignore_ascii_case("bearer")
+    });
+    Some(if whole {
+        token.into()
+    } else {
+        format!("Bearer {token}").into()
+    })
+}
+
+/// The `.tgz` at `tarball`, fetched with the token `secrets` keep for its registry, if any, once
+/// `admits` allows where it loaded from and it matches `integrity`, keeping a copy at `copy`.
 async fn load_pinned(
     tarball: &Url,
     integrity: &Integrity,
     copy: &Path,
     fetch: &impl Fetch,
+    secrets: &dyn SecretStore,
     admits: impl Fn(&Url) -> Result<(), LoadError>,
 ) -> Result<Vec<u8>, LoadError> {
-    let loaded = load_bytes(tarball, Limit::ModuleBytes.max(), fetch).await?;
+    let authorization = registry_authorization(tarball, secrets);
+    let most = Limit::ModuleBytes.max();
+    let loaded = load_with(tarball, most, fetch, authorization.as_ref()).await?;
     admits(&loaded.url)?;
     if !integrity.matches(&loaded.body) {
         return Err(LoadError::Tampered {

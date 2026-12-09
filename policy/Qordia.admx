@@ -73,6 +73,32 @@
         <list id="AllowedStateServices" key="Software\Policies\Qordia\AllowedStateServices" valuePrefix="" />
       </elements>
     </policy>
+    <policy name="ClientCertificateIssuers" class="Machine" displayName="$(string.ClientCertificateIssuers)" explainText="$(string.ClientCertificateIssuers_Explain)" key="Software\Policies\Qordia" valueName="ClientCertificateIssuers" presentation="$(presentation.ClientCertificateIssuers)">
+      <parentCategory ref="Qordia" />
+      <supportedOn ref="SUPPORTED_Qordia" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <delete />
+      </disabledValue>
+      <elements>
+        <list id="ClientCertificateIssuers" key="Software\Policies\Qordia\ClientCertificateIssuers" valuePrefix="" />
+      </elements>
+    </policy>
+    <policy name="CustomCAs" class="Machine" displayName="$(string.CustomCAs)" explainText="$(string.CustomCAs_Explain)" key="Software\Policies\Qordia" valueName="CustomCAs" presentation="$(presentation.CustomCAs)">
+      <parentCategory ref="Qordia" />
+      <supportedOn ref="SUPPORTED_Qordia" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <delete />
+      </disabledValue>
+      <elements>
+        <list id="CustomCAs" key="Software\Policies\Qordia\CustomCAs" valuePrefix="" />
+      </elements>
+    </policy>
     <policy name="DevToolsEnabled" class="Both" displayName="$(string.DevToolsEnabled)" explainText="$(string.DevToolsEnabled_Explain)" key="Software\Policies\Qordia" valueName="DevToolsEnabled">
       <parentCategory ref="Qordia" />
       <supportedOn ref="SUPPORTED_Qordia" />
@@ -94,6 +120,13 @@
       </disabledValue>
       <elements>
         <list id="ManifestSigningKeys" key="Software\Policies\Qordia\ManifestSigningKeys" valuePrefix="" />
+      </elements>
+    </policy>
+    <policy name="OfflineGraceMinutes" class="Both" displayName="$(string.OfflineGraceMinutes)" explainText="$(string.OfflineGraceMinutes_Explain)" key="Software\Policies\Qordia" presentation="$(presentation.OfflineGraceMinutes)">
+      <parentCategory ref="Qordia" />
+      <supportedOn ref="SUPPORTED_Qordia" />
+      <elements>
+        <decimal id="OfflineGraceMinutes" valueName="OfflineGraceMinutes" required="true" minValue="0" maxValue="43200" />
       </elements>
     </policy>
     <policy name="RequireModuleIntegrity" class="Both" displayName="$(string.RequireModuleIntegrity)" explainText="$(string.RequireModuleIntegrity_Explain)" key="Software\Policies\Qordia" valueName="RequireModuleIntegrity">

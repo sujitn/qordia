@@ -1,8 +1,8 @@
 //! Hard caps on sizes and counts (Power of 10, rule 3). Every limit lives here, once.
 
-use core::fmt::{self, Write as _};
-
 use crate::error::CoreError;
+
+mod name;
 
 /// A hard cap. Code that accepts external input checks the matching limit and returns
 /// [`CoreError::LimitExceeded`] instead of growing without bound.
@@ -92,6 +92,10 @@ pub enum Limit {
     Scopes,
     /// Largest answer from a sign-in provider, in bytes (256 KiB).
     ProviderBytes,
+    /// Most roles a desk grants.
+    Roles,
+    /// Most values of the provider's claim that grant one role.
+    ValuesPerRole,
     /// Most access tokens kept for reuse, each for its own set of scopes.
     CachedTokens,
     /// Most calls that wait at once for an access token.
@@ -144,11 +148,32 @@ pub enum Limit {
     ModuleBytes,
     /// Most files and folders in a module's `.tgz`.
     ModuleFiles,
+    /// Most certificates from the user's store weighed when a server asks for a client
+    /// certificate.
+    ClientCertificates,
+    /// Most connections through the desk's tunnel at once: well above what its clients keep open.
+    Tunnels,
+    /// Largest head of a request to the tunnel, or of a proxy's answer, in bytes.
+    ProxyHeadBytes,
+    /// Largest body of a proxy's refusal, which the tunnel reads past, in bytes.
+    ProxyRefusalBytes,
+    /// Most proxies tried in turn for one connection.
+    ProxiesPerAnswer,
+    /// Most requests sent to one proxy to open one tunnel: one, two to sign in with Negotiate,
+    /// and two with NTLM when the proxy refuses that.
+    ProxyRequests,
+    /// Most entries of Windows' proxy bypass list weighed.
+    ProxyBypassEntries,
+    /// Most servers whose proxies the desk keeps, as Windows named them.
+    CachedRoutes,
+    /// Most connections waiting at once for Windows to name a server's proxies. Past them, a
+    /// connection takes the fixed proxies.
+    ProxyLookups,
 }
 
 impl Limit {
     /// Every limit, so tests can hit each one.
-    pub const ALL: [Self; 64] = [
+    pub const ALL: [Self; 75] = [
         Self::ContextPayloadBytes,
         Self::ListenersPerChannel,
         Self::WindowsPerApp,
@@ -189,6 +214,8 @@ impl Limit {
         Self::PendingSaves,
         Self::Scopes,
         Self::ProviderBytes,
+        Self::Roles,
+        Self::ValuesPerRole,
         Self::CachedTokens,
         Self::PendingTokens,
         Self::DocumentKeyBytes,
@@ -213,31 +240,70 @@ impl Limit {
         Self::PolicyBytes,
         Self::ModuleBytes,
         Self::ModuleFiles,
+        Self::ClientCertificates,
+        Self::Tunnels,
+        Self::ProxyHeadBytes,
+        Self::ProxyRefusalBytes,
+        Self::ProxiesPerAnswer,
+        Self::ProxyRequests,
+        Self::ProxyBypassEntries,
+        Self::CachedRoutes,
+        Self::ProxyLookups,
     ];
 
     /// The largest allowed value.
     #[must_use]
     pub const fn max(self) -> usize {
+        match self.size() {
+            0 => self.count(),
+            size => size,
+        }
+    }
+
+    /// The cap of a limit on a size, in bytes or characters, or 0 for one on a count.
+    const fn size(self) -> usize {
         match self {
             Self::ContextPayloadBytes
             | Self::ChannelContextBytes
             | Self::InspectedContextBytes
             | Self::ManifestBytes
             | Self::IconBytes
-            | Self::PolicyBytes => 1024 * 1024,
+            | Self::PolicyBytes
+            | Self::ProxyRefusalBytes => 1024 * 1024,
             Self::BundleFileBytes | Self::ModuleBytes => 32 * 1024 * 1024,
             Self::DocumentBytes => 4 * 1024 * 1024,
             Self::StateBytes | Self::NotificationBytes | Self::DockIconBytes => 64 * 1024,
             Self::MessageBytes => 1024 * 1024 + 64 * 1024,
+            Self::ProviderBytes => 256 * 1024,
+            Self::SignatureBytes | Self::ProxyHeadBytes => 16 * 1024,
+            Self::PolicyEntryBytes => 4096,
+            Self::BundlePathBytes | Self::ErrorMessageChars => 1024,
+            Self::IdLength | Self::DocumentKeyBytes => 256,
+            Self::DeskIdLength => 100,
+            Self::SettingNameLength => 64,
+            Self::AppKeyLength => 59,
+            Self::ModuleIdLength => 56,
+            _ => 0,
+        }
+    }
+
+    /// The cap of a limit on a count, or 0 for one on a size. Each limit is in one table, and a
+    /// test checks that each has a cap.
+    const fn count(self) -> usize {
+        match self {
+            Self::QueueDepth | Self::DocumentsPerPlace | Self::ProxyBypassEntries => 1024,
+            Self::PolicyEntries | Self::ModuleFiles => 1000,
             Self::ListenersPerChannel
             | Self::ListenersPerInstance
-            | Self::IdLength
             | Self::Apps
             | Self::Windows
             | Self::PendingResults
-            | Self::DocumentKeyBytes
             | Self::DocumentsPerPage
-            | Self::UnsyncedDocuments => 256,
+            | Self::UnsyncedDocuments
+            | Self::Tunnels
+            | Self::CachedRoutes => 256,
+            Self::DocumentDepth => 120,
+            Self::StateDepth | Self::ClientCertificates => 100,
             Self::Workspaces
             | Self::AppChannels
             | Self::PrivateChannels
@@ -246,37 +312,28 @@ impl Limit {
             | Self::IntentsPerApp
             | Self::PendingDeliveries
             | Self::Scopes
+            | Self::ValuesPerRole
             | Self::KeysPerApp
             | Self::CachedTokens
-            | Self::PendingTokens
-            | Self::SettingNameLength => 64,
-            Self::ProviderBytes => 256 * 1024,
+            | Self::PendingTokens => 64,
             Self::WindowsPerApp
             | Self::ContextTypesPerIntent
             | Self::ContextTypesPerListener
-            | Self::ContributionsPerModule => 32,
-            Self::InterceptorsPerChain => 8,
-            Self::ModuleIdLength => 56,
+            | Self::ContributionsPerModule
+            | Self::Roles => 32,
+            Self::ManifestIssues => 20,
             Self::ImagesPerApp
             | Self::Modules
             | Self::CallsPerOpeningWindow
             | Self::MessagesBehindBroadcast
             | Self::PendingSaves
             | Self::LiveStreamsPerUser
-            | Self::PendingNotifications => 16,
-            Self::QueueDepth
-            | Self::BundlePathBytes
-            | Self::ErrorMessageChars
-            | Self::DocumentsPerPlace => 1024,
-            Self::AppKeyLength => 59,
-            Self::ManifestIssues => 20,
-            Self::Redirects | Self::SystemNotifications => 5,
+            | Self::PendingNotifications
+            | Self::ProxyLookups => 16,
+            Self::InterceptorsPerChain | Self::ProxiesPerAnswer => 8,
+            Self::Redirects | Self::SystemNotifications | Self::ProxyRequests => 5,
             Self::NotificationButtons => 4,
-            Self::DeskIdLength | Self::StateDepth => 100,
-            Self::DocumentDepth => 120,
-            Self::PolicyEntries | Self::ModuleFiles => 1000,
-            Self::PolicyEntryBytes => 4096,
-            Self::SignatureBytes => 16 * 1024,
+            _ => 0,
         }
     }
 
@@ -304,32 +361,14 @@ impl Limit {
     }
 }
 
-/// A limit's name in messages and logs: its own in snake case, such as `queue_depth`.
-impl fmt::Display for Limit {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut snake = Snake {
-            out: f,
-            first: true,
-        };
-        write!(snake, "{self:?}")
-    }
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-/// Writes `CamelCase` as `camel_case`.
-struct Snake<'a, 'b> {
-    out: &'a mut fmt::Formatter<'b>,
-    first: bool,
-}
-
-impl fmt::Write for Snake<'_, '_> {
-    fn write_str(&mut self, text: &str) -> fmt::Result {
-        for c in text.chars() {
-            if c.is_ascii_uppercase() && !self.first {
-                self.out.write_char('_')?;
-            }
-            self.first = false;
-            self.out.write_char(c.to_ascii_lowercase())?;
+    #[test]
+    fn each_limit_is_in_one_table() {
+        for limit in Limit::ALL {
+            assert!((limit.size() == 0) != (limit.count() == 0), "{limit}");
         }
-        Ok(())
     }
 }

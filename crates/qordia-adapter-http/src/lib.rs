@@ -7,21 +7,25 @@
 
 mod browser;
 mod idp;
+mod network;
 mod state;
 mod token;
 
 use std::sync::mpsc::SyncSender;
 use std::time::Duration;
 
-use qordia_auth::Report;
+use network::Connections;
+use qordia_auth::{ExposeSecret as _, Report, SecretString};
 use qordia_core::{Limit, causes, describe};
 use qordia_manifest::{NetworkRefusal, check_network};
 use qordia_runtime::{Fetch, FetchError, Fetched};
+use reqwest::header::{AUTHORIZATION, HeaderValue};
 use reqwest::redirect::{Action, Attempt, Policy};
 use url::Url;
 
 pub use browser::SystemBrowser;
 pub use idp::HttpIdp;
+pub use network::{Network, NetworkError};
 pub use state::HttpStateService;
 pub use token::verify;
 
@@ -32,7 +36,7 @@ pub const FETCH_TIMEOUT: Duration = Duration::from_secs(15);
 /// The slowest link a desk is expected to work over, in bytes a second (2 Mbit/s).
 const SLOWEST_LINK: u64 = 256 * 1024;
 
-/// `Fetch` over reqwest, with the OS's TLS stack and proxy settings.
+/// `Fetch` over HTTPS, on the desk's [`Network`].
 #[derive(Debug, Clone)]
 pub struct HttpFetch {
     client: reqwest::Client,
@@ -47,13 +51,16 @@ impl HttpFetch {
     ///
     /// # Errors
     ///
-    /// [`FetchError::Failed`] when the TLS stack cannot be set up.
-    pub fn new(timeout: Duration) -> Result<Self, FetchError> {
+    /// [`FetchError::Failed`] when the client cannot be made.
+    pub fn new(network: &Network, timeout: Duration) -> Result<Self, FetchError> {
         // One fetch may be given longer than `timeout`: these still end a server that stalls.
-        let client = client(Policy::custom(redirect), timeout, Connections::Kept)
-            .connect_timeout(timeout)
-            .read_timeout(timeout)
-            .build()
+        let client = network
+            .client(
+                Policy::custom(redirect),
+                timeout,
+                Connections::Kept,
+                Some(timeout),
+            )
             .map_err(|error| FetchError::Failed(error.to_string()))?;
         Ok(Self { client, timeout })
     }
@@ -78,34 +85,6 @@ fn classify(error: &reqwest::Error, allowed: Duration) -> FetchError {
     } else {
         FetchError::Failed(describe(error))
     }
-}
-
-/// How long a client keeps a connection open for its next request to the same server.
-#[derive(Clone, Copy)]
-enum Connections {
-    Kept,
-    /// For [`BRIEFLY`]: requests sent back to back share one, but none goes out on one that has
-    /// idled long enough for the server to be closing it.
-    Briefly,
-    EachRequest,
-}
-
-/// Well short of the 5 s a Node server keeps an idle connection open.
-const BRIEFLY: Duration = Duration::from_secs(1);
-
-/// Every client of the desk is made from here, so they all use the same TLS and proxy settings.
-fn client(
-    redirects: Policy,
-    timeout: Duration,
-    connections: Connections,
-) -> reqwest::ClientBuilder {
-    let client = reqwest::Client::builder().redirect(redirects);
-    let client = match connections {
-        Connections::Kept => client,
-        Connections::Briefly => client.pool_idle_timeout(BRIEFLY),
-        Connections::EachRequest => client.pool_max_idle_per_host(0),
-    };
-    client.timeout(timeout)
 }
 
 /// The body of `response`, or `None` if it is longer than `max_bytes`. The client's timeout ends a
@@ -150,16 +129,25 @@ fn redirect(attempt: Attempt<'_>) -> Action {
 }
 
 impl Fetch for HttpFetch {
-    async fn fetch(&self, url: &Url, max_bytes: usize) -> Result<Fetched, FetchError> {
+    async fn fetch(
+        &self,
+        url: &Url,
+        max_bytes: usize,
+        authorization: Option<&SecretString>,
+    ) -> Result<Fetched, FetchError> {
         check_network(url)?;
         let allowed = self.allowed(max_bytes);
-        let response = self
-            .client
-            .get(url.clone())
-            .timeout(allowed)
-            .send()
-            .await
-            .map_err(|e| classify(&e, allowed))?;
+        let mut request = self.client.get(url.clone()).timeout(allowed);
+        if let Some(authorization) = authorization {
+            // reqwest drops it on a redirect to another origin, and never shows it.
+            let value = HeaderValue::from_str(authorization.expose_secret());
+            let mut value = value.map_err(|_| {
+                FetchError::Failed("the credentials hold what no header may".to_owned())
+            })?;
+            value.set_sensitive(true);
+            request = request.header(AUTHORIZATION, value);
+        }
+        let response = request.send().await.map_err(|e| classify(&e, allowed))?;
         if !response.status().is_success() {
             return Err(FetchError::Status(response.status().as_u16()));
         }
@@ -178,9 +166,31 @@ impl Fetch for HttpFetch {
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_server_behind_a_proxy_out_of_reach_cannot_be_reached() {
+        let fetch = HttpFetch::new(&Network::cut_off(), FETCH_TIMEOUT).unwrap();
+        let url = Url::parse("https://modules.qordia.test/a.json").unwrap();
+        let error = fetch.fetch(&url, 1024, None).await.unwrap_err();
+        assert!(matches!(error, FetchError::Failed(_)), "{error:?}");
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn loopback_is_reached_directly() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let fetch = HttpFetch::new(&Network::cut_off(), FETCH_TIMEOUT).unwrap();
+        let url = Url::parse(&format!("https://127.0.0.1:{port}/a.json")).unwrap();
+        let fetching = tokio::spawn(async move { fetch.fetch(&url, 1024, None).await });
+        let reached = tokio::time::timeout(Duration::from_secs(10), listener.accept()).await;
+        assert!(reached.is_ok_and(|accepted| accepted.is_ok()));
+        fetching.abort();
+    }
+
     #[test]
     fn a_large_body_is_given_the_time_the_slowest_link_needs() {
-        let fetch = HttpFetch::new(FETCH_TIMEOUT).unwrap();
+        let fetch = HttpFetch::new(&Network::new(&[], &[]).unwrap(), FETCH_TIMEOUT).unwrap();
         assert_eq!(fetch.allowed(Limit::ManifestBytes.max()), FETCH_TIMEOUT);
         assert_eq!(
             fetch.allowed(Limit::ModuleBytes.max()),

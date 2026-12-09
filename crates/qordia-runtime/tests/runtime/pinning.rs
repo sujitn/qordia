@@ -1,12 +1,16 @@
 //! Modules pinned to a `.tgz` by its integrity.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use flate2::Compression;
 use flate2::write::GzEncoder;
+use qordia_auth::fakes::MemorySecrets;
+use qordia_auth::{ExposeSecret, SecretStore, SecretString, StoreError};
 use qordia_manifest::Integrity;
-use qordia_runtime::{Fetched, forget_unpinned};
+use qordia_runtime::{Fetch, FetchError, Fetched, forget_unpinned};
 use serde_json::{Value, json};
 use url::Url;
 
@@ -176,7 +180,16 @@ fn the_desk_that_runs_forgets_what_it_no_longer_pins_and_what_other_starts_unpac
     let at = root.path().join("desk/qordia.json");
     let load = |bytes: &[u8]| {
         let desk = listing(&pinned(TARBALL, bytes));
-        load_listed(&at, &desk, &served(bytes), None, false, &unmanaged())
+        let secrets = MemorySecrets::default();
+        load_listed(
+            &at,
+            &desk,
+            &served(bytes),
+            None,
+            false,
+            &unmanaged(),
+            &secrets,
+        )
     };
     load(&old);
     let (old_folder, old_copy) = kept(root.path(), &old);
@@ -191,4 +204,124 @@ fn the_desk_that_runs_forgets_what_it_no_longer_pins_and_what_other_starts_unpac
     forget_unpinned(&manifest, &cache(root.path()))();
     assert!(!old_folder.exists() && !old_copy.exists() && !other_start.exists());
     assert!(new_folder.is_dir() && new_copy.is_file());
+}
+
+/// Serves a body for each URL, keeping the `Authorization` each request came with.
+struct Signed {
+    bodies: BTreeMap<String, Vec<u8>>,
+    asked: Mutex<Vec<(String, Option<String>)>>,
+}
+
+impl Fetch for Signed {
+    fn fetch(
+        &self,
+        url: &Url,
+        _max: usize,
+        authorization: Option<&SecretString>,
+    ) -> impl Future<Output = Result<Fetched, FetchError>> + Send {
+        let authorization = authorization.map(|value| value.expose_secret().to_owned());
+        let asked = (url.to_string(), authorization);
+        self.asked.lock().unwrap().push(asked);
+        let body = self.bodies[url.as_str()].clone();
+        std::future::ready(Ok(Fetched {
+            url: url.clone(),
+            body,
+        }))
+    }
+}
+
+/// Registry tokens by entry, which keeps the entries read, and fails every read when `broken`.
+#[derive(Default)]
+struct Tokens {
+    kept: BTreeMap<String, String>,
+    read: Mutex<Vec<String>>,
+    broken: bool,
+}
+
+impl SecretStore for Tokens {
+    fn load(&self, entry: &str) -> Result<Option<SecretString>, StoreError> {
+        self.read.lock().unwrap().push(entry.to_owned());
+        if self.broken {
+            return Err(StoreError("locked".to_owned()));
+        }
+        Ok(self.kept.get(entry).map(|token| token.as_str().into()))
+    }
+
+    fn save(&self, _: &str, _: &SecretString) -> Result<(), StoreError> {
+        unreachable!("loading modules keeps nothing")
+    }
+
+    fn clear(&self, _: &str) -> Result<(), StoreError> {
+        unreachable!("loading modules keeps nothing")
+    }
+}
+
+/// Loads a desk in `root` that pins a module at each of `sources`, with `tokens`, and returns
+/// what was fetched, with what `Authorization`.
+fn signed_in(root: &Path, sources: &[&str], tokens: &Tokens) -> Vec<(String, Option<String>)> {
+    let bodies: BTreeMap<String, Vec<u8>> = sources
+        .iter()
+        .map(|source| ((*source).to_owned(), tgz("acme.audit", source)))
+        .collect();
+    let listed: Vec<Value> = bodies
+        .iter()
+        .map(|(source, body)| pinned(source, body)[0].clone())
+        .collect();
+    let asked = Mutex::new(Vec::new());
+    let fetch = Signed { bodies, asked };
+    let at = root.join("desk/qordia.json");
+    load_listed(
+        &at,
+        &listing(&json!(listed)),
+        &fetch,
+        None,
+        false,
+        &unmanaged(),
+        tokens,
+    );
+    fetch.asked.into_inner().unwrap()
+}
+
+#[test]
+fn a_tgz_is_fetched_with_the_token_kept_for_its_registry_and_only_it() {
+    let other = "https://other.acme.example/audit-1.0.0.tgz";
+    let local = "http://127.0.0.1:4873/audit-1.0.0.tgz";
+    let kept = |token: &str| Tokens {
+        kept: BTreeMap::from([
+            (
+                "registry:https://modules.acme.example".to_owned(),
+                token.to_owned(),
+            ),
+            (
+                "registry:http://127.0.0.1:4873".to_owned(),
+                "t0ken".to_owned(),
+            ),
+        ]),
+        ..Tokens::default()
+    };
+    for (token, sent) in [("t0ken", "Bearer t0ken"), (" Basic dTpw\n", "Basic dTpw")] {
+        let root = tempfile::tempdir().unwrap();
+        let fetched = signed_in(root.path(), &[TARBALL, other, local], &kept(token));
+        let by_url: BTreeMap<_, _> = fetched.into_iter().collect();
+        assert_eq!(by_url[TARBALL].as_deref(), Some(sent));
+        assert_eq!(by_url[other], None, "another origin");
+        assert_eq!(by_url[local], None, "not over https");
+    }
+    // Once kept, the .tgz is neither fetched nor its token read.
+    let root = tempfile::tempdir().unwrap();
+    signed_in(root.path(), &[TARBALL], &kept("t0ken"));
+    let again = kept("t0ken");
+    assert_eq!(signed_in(root.path(), &[TARBALL], &again), []);
+    assert_eq!(again.read.lock().unwrap().len(), 0);
+}
+
+#[test]
+fn a_keyring_that_cannot_be_read_leaves_the_token_out() {
+    let root = tempfile::tempdir().unwrap();
+    let broken = Tokens {
+        broken: true,
+        ..Tokens::default()
+    };
+    let fetched = signed_in(root.path(), &[TARBALL], &broken);
+    assert_eq!(fetched, [(TARBALL.to_owned(), None)]);
 }

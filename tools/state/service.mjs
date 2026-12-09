@@ -7,6 +7,7 @@ import { text } from 'node:stream/consumers';
 import { fromSegment } from '@qordia/protocol/storage';
 import { createStorageServer } from '@qordia/storage-server';
 
+import { poll } from '../runtime/devtools.mjs';
 import { listen } from '../runtime/launch.mjs';
 import { AUDIENCE } from '../sign-in/provider.mjs';
 
@@ -86,6 +87,16 @@ class StateService {
     return false;
   }
 
+  /**
+   * Waits until a document of the service has `value` in it.
+   * @param {string} value
+   * @param {number} [timeout] in ms
+   */
+  async arrives(value, timeout = 30_000) {
+    const check = async () => (await this.has(value)) || undefined;
+    await poll(check, timeout, `${value} did not reach the service`);
+  }
+
   /** Removes every document of the service, and forgets the requests, as when it started. */
   async clear() {
     for await (const { namespace, key, etag } of this.#documents()) {
@@ -159,12 +170,19 @@ class StateService {
 
 /**
  * Serves the documents of `provider` to the desks of the sign-in provider `issuer`, behind a proxy
- * at `url`.
+ * at `url`. The issuer's keys are at `keys`, if not where its discovery document says.
  * @param {import('@qordia/storage-provider-kit').StorageProvider} provider
  * @param {string} issuer
+ * @param {string} [keys]
  */
-export async function serveState(provider, issuer) {
-  const options = { provider, issuer, audience: AUDIENCE, log: () => undefined };
+export async function serveState(provider, issuer, keys) {
+  const options = {
+    provider,
+    issuer,
+    audience: AUDIENCE,
+    log: () => undefined,
+    ...(keys === undefined ? {} : { keys }),
+  };
   const server = createStorageServer(options);
   const service = new StateService(
     provider,

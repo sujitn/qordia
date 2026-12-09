@@ -62,7 +62,7 @@ impl SecretStore for OsKeyring {
     fn load(&self, entry: &str) -> Result<Option<SecretString>, StoreError> {
         match self.entry(entry)?.get_secret() {
             // One that is not text is not ours. The broker replaces what it cannot read.
-            Ok(secret) => Ok(Some(String::from_utf8(secret).unwrap_or_default().into())),
+            Ok(secret) => Ok(Some(text(secret).into())),
             Err(Error::NoEntry) => Ok(None),
             Err(error) => Err(failed(&error)),
         }
@@ -81,6 +81,19 @@ impl SecretStore for OsKeyring {
             Err(error) => Err(failed(&error)),
         }
     }
+}
+
+/// The text of `secret`: UTF-8, as the desk keeps it, or UTF-16, as Windows' own tools keep a
+/// password, such as `cmdkey` and Credential Manager. Text in UTF-8 holds no NUL, unlike text in
+/// UTF-16, so the two cannot be taken for each other.
+fn text(secret: Vec<u8>) -> String {
+    if !secret.contains(&0) || !secret.len().is_multiple_of(2) {
+        return String::from_utf8(secret).unwrap_or_default();
+    }
+    let (pairs, _) = secret.as_chunks::<2>();
+    let units: Vec<u16> = pairs.iter().copied().map(u16::from_le_bytes).collect();
+    let text = String::from_utf16(&units).unwrap_or_default();
+    text.trim_end_matches('\0').to_owned()
 }
 
 fn failed(error: &Error) -> StoreError {
@@ -108,5 +121,22 @@ mod tests {
         keyring.clear(&entry).unwrap();
         keyring.clear(&entry).unwrap();
         assert_eq!(load(), None);
+    }
+
+    /// As docs/manifest.md tells IT to keep a registry's token.
+    #[cfg(windows)]
+    #[test]
+    fn a_token_kept_with_cmdkey_reads_as_typed() {
+        let entry = format!("registry:https://test-{}.invalid", std::process::id());
+        let target = format!("{entry}.{SERVICE}");
+        let cmdkey = |args: &[&str]| {
+            let run = std::process::Command::new("cmdkey").args(args).output();
+            assert!(run.unwrap().status.success());
+        };
+        cmdkey(&[&format!("/generic:{target}"), "/user:token", "/pass:t0ken"]);
+        let read = OsKeyring::new().unwrap().load(&entry);
+        cmdkey(&[&format!("/delete:{target}")]);
+        let read = read.unwrap().map(|token| token.expose_secret().to_owned());
+        assert_eq!(read.as_deref(), Some("t0ken"));
     }
 }

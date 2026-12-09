@@ -185,6 +185,8 @@ pub struct Auth {
         skip_serializing_if = "::std::option::Option::is_none"
     )]
     pub redirect_uri: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub roles: ::std::option::Option<Roles>,
     ///The scopes apps may use. `openid` and `offline_access` are always requested.
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
     pub scopes: ::std::vec::Vec<::std::string::String>,
@@ -561,6 +563,17 @@ pub struct RemoteState {
     pub scopes: ::std::vec::Vec<::std::string::String>,
     ///The service's URL.
     pub url: ::std::string::String,
+}
+///The roles the desk grants its user, from a claim of the provider's ID token, such as the user's groups. They are worked out at sign-in.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Roles {
+    ///The ID token's claim that lists the user's groups or roles, exactly as the provider names it. `groups` by default; `roles` for app roles in Entra ID.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub claim: ::std::option::Option<::std::string::String>,
+    ///Each role, by name, and the values of the claim that grant it, such as group ids. A role's name is lowercase letters, digits and hyphens.
+    pub grants:
+        ::std::collections::BTreeMap<::std::string::String, ::std::vec::Vec<::std::string::String>>,
 }
 ///A screenshot of the app.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]

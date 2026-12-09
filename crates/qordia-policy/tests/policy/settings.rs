@@ -1,13 +1,15 @@
 //! Reading policy: each setting by name, and what cannot be read.
 
+use std::time::Duration;
+
 use qordia_core::Limit;
 use qordia_manifest::LocalMode;
 use qordia_policy::{Level, ModuleOrigin, Policies, PolicyError, Read};
-use qordia_types::policy_settings::SETTINGS;
+use qordia_types::policy_settings::{MACHINE_ONLY, SETTINGS};
 use semver::Version;
 use serde_json::{Map, Value, json};
 
-use crate::support::{levels, machine, module, url};
+use crate::support::{ca, ca_der, levels, machine, module, url};
 
 #[test]
 fn a_setting_that_cannot_be_read_counts_as_its_strictest() {
@@ -46,6 +48,18 @@ fn a_setting_that_cannot_be_read_counts_as_its_strictest() {
 }
 
 #[test]
+fn settings_that_cannot_be_read_grant_nothing_and_no_time_offline() {
+    let policies = machine(json!({
+        "CustomCAs": { "not": "a list" },
+        "ClientCertificateIssuers": 7,
+        "OfflineGraceMinutes": "soon",
+    }));
+    assert_eq!(policies.custom_cas(), Vec::<&[u8]>::new());
+    assert_eq!(policies.client_certificate_issuers(), Vec::<&str>::new());
+    assert_eq!(policies.offline_grace(), Some(Duration::ZERO));
+}
+
+#[test]
 fn nothing_set_allows_everything() {
     for read in [
         Read::default(),
@@ -64,6 +78,92 @@ fn nothing_set_allows_everything() {
         assert!(policies.check_module(&module("acme.audit")).is_ok());
         assert!(policies.check_module_origin(ModuleOrigin::Folder).is_ok());
         assert_eq!(policies.local_mode(LocalMode::Cache), LocalMode::Cache);
+        assert_eq!(policies.custom_cas(), Vec::<&[u8]>::new());
+        assert_eq!(policies.client_certificate_issuers(), Vec::<&str>::new());
+        assert_eq!(policies.offline_grace(), None);
+    }
+}
+
+#[test]
+fn settings_that_grant_come_from_the_computer_only() {
+    let user = json!({ "CustomCAs": [ca()], "ClientCertificateIssuers": ["Other CA"] });
+    let both = levels(
+        Some(json!({ "CustomCAs": [ca()], "ClientCertificateIssuers": ["Acme CA"] })),
+        Some(user.clone()),
+    );
+    assert_eq!(both.custom_cas(), [ca_der().as_slice()]);
+    assert_eq!(both.client_certificate_issuers(), ["Acme CA"]);
+    let mut paths: Vec<&str> = both.issues().iter().map(|i| i.path.as_str()).collect();
+    paths.sort_unstable();
+    let expected: Vec<String> = MACHINE_ONLY
+        .iter()
+        .map(|name| format!("user policy: {name}"))
+        .collect();
+    assert_eq!(paths, expected);
+    assert!(
+        both.issues()[0]
+            .problem
+            .contains("only the computer's policy")
+    );
+    let alone = levels(None, Some(user));
+    assert_eq!(alone.custom_cas(), Vec::<&[u8]>::new());
+    assert_eq!(alone.client_certificate_issuers(), Vec::<&str>::new());
+}
+
+#[test]
+fn entries_that_grant_and_cannot_be_read_are_left_out() {
+    let policies = machine(json!({
+        "CustomCAs": ["not base64!", "", "AQID", format!("  {}  ", ca())],
+        "ClientCertificateIssuers": [" ", "Acme CA"],
+    }));
+    assert_eq!(policies.custom_cas(), [ca_der().as_slice()]);
+    assert_eq!(policies.client_certificate_issuers(), ["Acme CA"]);
+    let issues: Vec<(&str, &str)> = policies
+        .issues()
+        .iter()
+        .map(|i| (i.path.as_str(), i.problem.as_str()))
+        .collect();
+    let expected = [
+        (
+            "machine policy: CustomCAs[0]",
+            "it is not base64, so it is left out",
+        ),
+        (
+            "machine policy: CustomCAs[1]",
+            "it is not a certificate, so it is left out",
+        ),
+        (
+            "machine policy: CustomCAs[2]",
+            "it is not a certificate, so it is left out",
+        ),
+        (
+            "machine policy: ClientCertificateIssuers[0]",
+            "it is empty, which every issuer's name contains, so it is left out",
+        ),
+    ];
+    assert_eq!(issues, expected);
+}
+
+#[test]
+fn the_shortest_offline_grace_wins_and_an_unreadable_one_is_zero() {
+    let minutes = |m: u64| Some(Duration::from_mins(m));
+    let both = levels(
+        Some(json!({ "OfflineGraceMinutes": 480 })),
+        Some(json!({ "OfflineGraceMinutes": 60 })),
+    );
+    assert_eq!(both.offline_grace(), minutes(60));
+    let one = levels(None, Some(json!({ "OfflineGraceMinutes": 480 })));
+    assert_eq!(one.offline_grace(), minutes(480));
+    for unreadable in [
+        json!(-1),
+        json!(1.5),
+        json!("480"),
+        json!(43_201),
+        json!(u64::from(u32::MAX) + 1),
+    ] {
+        let policies = machine(json!({ "OfflineGraceMinutes": unreadable }));
+        assert_eq!(policies.offline_grace(), Some(Duration::ZERO));
+        assert!(policies.issues()[0].problem.contains("counts as 0"));
     }
 }
 

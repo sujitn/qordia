@@ -3,6 +3,7 @@
 use std::future::Future;
 use std::path::Path;
 use std::sync::Mutex;
+use std::time::Duration;
 
 use qordia_core::lock;
 use qordia_manifest::{LocalMode, Manifest};
@@ -59,6 +60,7 @@ impl Fetch for Served {
         &self,
         url: &Url,
         _max: usize,
+        _authorization: Option<&qordia_auth::SecretString>,
     ) -> impl Future<Output = Result<Fetched, FetchError>> + Send {
         lock(&self.asked).push(url.to_string());
         let answer = self.answers.iter().find(|(at, _)| at == url);
@@ -273,6 +275,20 @@ fn a_link_to_a_desk_opens_it_where_it_really_is() {
     let source = ManifestSource::File(real.join("mine/qordia.json"));
     let desk = open(&source, &policies, &Served::default()).unwrap();
     assert_eq!(desk.location(), &allowed.join("qordia.json").unwrap());
+}
+
+#[test]
+fn policy_limits_how_long_a_desk_works_offline() {
+    let mut desk: Value = serde_json::from_slice(&desk_bytes()).unwrap();
+    desk["auth"] = sign_in_settings();
+    let served = Served::default().page(DESK, desk.to_string().as_bytes());
+    let offline = |policies: &Policies| {
+        let manifest = open(&link(DESK), policies, &served).unwrap();
+        manifest.auth().unwrap().offline
+    };
+    assert_eq!(offline(&machine_policy(json!({}))), None);
+    let policies = machine_policy(json!({"OfflineGraceMinutes": 480}));
+    assert_eq!(offline(&policies), Some(Duration::from_mins(480)));
 }
 
 #[test]

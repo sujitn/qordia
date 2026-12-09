@@ -36,7 +36,9 @@ pub use events::{Event, EventSink, Hotkeys, SystemNotifier};
 #[cfg(not(target_arch = "wasm32"))]
 pub use files::{ReadError, inside, read_file};
 #[cfg(not(target_arch = "wasm32"))]
-pub use load::{Fetch, FetchError, Fetched, LoadError, load_bytes, load_manifest, load_modules};
+pub use load::{
+    Fetch, FetchError, Fetched, LoadError, ModuleFolders, load_bytes, load_manifest, load_modules,
+};
 #[cfg(not(target_arch = "wasm32"))]
 pub use pinned::forget_unpinned;
 #[cfg(not(target_arch = "wasm32"))]

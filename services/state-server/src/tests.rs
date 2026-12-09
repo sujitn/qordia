@@ -5,7 +5,7 @@ use std::sync::mpsc::sync_channel;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use qordia_adapter_http::{FETCH_TIMEOUT, HttpFetch, HttpStateService};
+use qordia_adapter_http::{FETCH_TIMEOUT, HttpFetch, HttpStateService, Network};
 use qordia_auth::AccessToken;
 use qordia_core::fakes::FakeClock;
 use qordia_core::{Clock, Limit, Timestamp};
@@ -48,7 +48,7 @@ impl Service {
         let access = Access {
             issuer: "https://login.acme.example".to_owned(),
             audience: "state".to_owned(),
-            fetch: HttpFetch::new(FETCH_TIMEOUT).unwrap(),
+            fetch: HttpFetch::new(&Network::new(&[], &[]).unwrap(), FETCH_TIMEOUT).unwrap(),
             clock: Arc::clone(&clock) as Arc<dyn Clock>,
             keys: Mutex::new(Keys {
                 // No test asks the provider.
@@ -74,7 +74,8 @@ impl Service {
     }
 
     fn client(&self) -> HttpStateService {
-        HttpStateService::new(self.url.clone(), self.tasks.handle().clone()).unwrap()
+        let network = Network::new(&[], &[]).unwrap();
+        HttpStateService::new(&network, self.url.clone(), self.tasks.handle().clone()).unwrap()
     }
 
     fn open(&self, token: AccessToken) -> Result<Box<dyn StateStore>, StoreError> {
@@ -102,6 +103,10 @@ impl Service {
     fn request(&self, method: &str, path: &str) -> reqwest::RequestBuilder {
         let path = format!("v1/{}/{path}", to_segment(desk().as_str()));
         let url = self.url.join(&path).unwrap();
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "a caller of the service, not the desk"
+        )]
         let request = reqwest::Client::new().request(method.parse().unwrap(), url);
         request.bearer_auth(self.token("alice").expose())
     }

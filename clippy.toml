@@ -4,6 +4,9 @@ cognitive-complexity-threshold = 15
 excessive-nesting-threshold = 4
 too-many-arguments-threshold = 7
 
+# Names written as Microsoft writes them, not code. ".." keeps Clippy's own list.
+doc-valid-idents = ["WinHTTP", ".."]
+
 # "No unwrap, expect, panic or unchecked indexing outside tests" (rule 7).
 # These keys express the "outside tests" part. See docs/adr/0001-architecture.md.
 allow-unwrap-in-tests = true
@@ -19,4 +22,10 @@ disallowed-methods = [
   { path = "futures::channel::mpsc::unbounded", reason = "unbounded: use futures::channel::mpsc::channel(capacity)", allow-invalid = true },
   { path = "crossbeam_channel::unbounded", reason = "unbounded: use crossbeam_channel::bounded(capacity)", allow-invalid = true },
   { path = "flume::unbounded", reason = "unbounded: use flume::bounded(capacity)", allow-invalid = true },
+  # One HTTP client builder (ADR 0012): clients come from `Network` in qordia-adapter-http.
+  # `Client::default()` cannot be listed, as Clippy does not resolve a type's trait methods.
+  { path = "reqwest::Client::new", reason = "make HTTP clients with `Network`" },
+  { path = "reqwest::Client::builder", reason = "make HTTP clients with `Network`" },
+  { path = "reqwest::ClientBuilder::new", reason = "make HTTP clients with `Network`" },
+  { path = "reqwest::get", reason = "make HTTP clients with `Network`" },
 ]

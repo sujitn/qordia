@@ -46,6 +46,34 @@ The runtime's own sign-in page, which has "Sign in" when the desk is signed out,
 minutes without an answer, goes back to where it was. Clicking the tray icon or starting the desk
 again brings the page to the front as it is. The tray gets "Sign out".
 
+### Entra Conditional Access
+
+A policy that requires a compliant or joined device checks the browser the desk opens. Microsoft
+supports the system browser for it, but only one that can show the device: on Windows, Edge signed
+in to the browser, Chrome with the policy `CloudAPAuthEnabled` or the Microsoft Single Sign On
+extension, or Firefox with "Allow Windows single sign-on"; on macOS, Edge, Chrome with that
+extension, Firefox or Safari, with the Enterprise SSO plug-in set up. A private window, blocked
+cookies or any other default browser, such as Brave, is refused (`AADSTS53000`).
+
+Whether the desk's own requests pass too, the code redemption and each refresh, which run without
+the browser, Microsoft does not say. One manual run decides it, and it has not been done yet:
+
+1. A tenant with Entra ID P1 and Intune, such as Intune's trial, and a Windows 11 VM joined to
+   Entra ID and enrolled in Intune as a test user, with a compliance policy that shows it compliant.
+2. The desk registered as in [sign-in](../manifest.md#sign-in), with one API scope, and a
+   Conditional Access policy that is on, for that user and all resources, granting access only to a
+   compliant device. The desk's manifest goes in a `*.local.json` file, which git ignores.
+3. On the VM, with Edge signed in as the default browser: sign in, have an app get a token, wait
+   more than an hour, and have it get one again. Repeat with `auth.session` set, so the sign-in asks
+   for credentials.
+4. Two controls, each refused: the same VM with Chrome as the default browser, without the setting
+   above, and a device that is not compliant.
+
+It passes when Entra ID's sign-in logs show Conditional Access "Success", with the device and
+"Compliant: Yes", for the interactive sign-in and for the redemption and every refresh. If the
+desk's own requests fail, the desk needs to sign in through the Windows account broker (WAM) and the
+macOS Enterprise SSO plug-in instead.
+
 ## The session
 
 | State | What it holds | What can happen next |

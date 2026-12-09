@@ -553,9 +553,11 @@ Tasks:
 - **From E2 (tracked TODO):** a pinned module whose `.tgz` is on a registry that needs sign-in, as most corporate ones do: send the registry's token, kept by the `SecretStore`, never written in the manifest. The policy keys `ProxyMode` and `CustomCAs` arrive here.
 
 Acceptance:
-- [ ] Sign-in and state sync work through an authenticated proxy doing TLS inspection with a private CA (mitmproxy in CI).
-- [ ] mTLS to the state server works with a certificate from the OS store.
+- [x] Sign-in and state sync work through an authenticated proxy doing TLS inspection with a private CA (mitmproxy in CI).
+- [x] mTLS to the state server works with a certificate from the OS store.
 - [ ] Sign-in passes an Entra policy that requires a compliant device (manual test, written up in docs).
+
+Left open when E3's code was done (9 Dec 2026): the Entra run above, which needs a tenant with Intune and a compliant VM (the steps are in `docs/security/auth.md`), deferred until a customer needs Conditional Access, so E3 counts as done without it; macOS, which M9 runs; and what E4, E6, M8 and M9 track as "From E3" TODOs. Changed from the tasks: no `ProxyMode` key, as the runtime follows the computer's proxy settings, which IT already sets; past `OfflineGraceMinutes` the session ends rather than locks, and within it the desk works as usual; Kerberos to an on-premises provider happens in the browser the desk opens (`docs/network.md`); proxy sign-in with Kerberos or NTLM is Windows only. The proxy and mTLS checks passed on Windows with `pnpm test:network`. In CI the proxy checks pass too, and so does the one that trusts the proxy's CA from the computer's store without `CustomCAs`, but the Windows runner's logon cannot hold a key in the user's store, so the checks with a client certificate, and the proxy that signs the Windows user in, run only on a computer where it can, such as a developer's.
 
 Prompt:
 ```
@@ -576,6 +578,7 @@ Design:
 - Optional fleet heartbeat (policy): runtime version, WebView2 version, OS and update ring.
 - **From E12 (tracked TODO):** `@qordia/storage-server` and the Rust state service emit audit events for document writes, deletes and refusals, with the user and the place but never the document.
 - **From E2 (tracked TODO):** the policy keys `TelemetryMode`, `TelemetryEndpoint` and `AuditSinks` go in `schemas/policy.v1.json`, so the ADMX and the profile carry them.
+- **From E3 (tracked TODO):** the HTTP audit sink, the OTLP exporter, the crash upload and the heartbeat make their requests through `Network` in `qordia-adapter-http` (ADR 0012), so they follow the computer's proxies, `CustomCAs` and client certificates. No second HTTP client.
 
 Acceptance:
 - [ ] Each audit event type is emitted by a test and appears in the file, syslog and OTLP sinks.
@@ -809,6 +812,7 @@ Tasks:
 - **From E12 (tracked TODO):** role checks for writes to `team` scope in `@qordia/storage-server`, the Rust state service and the conformance suite. Until then, team documents are read-only to desks.
 - **From E12 (tracked TODO):** routing by kind (E12, design point 7): `state.remote.kinds` sends a kind to another service with its own scopes, such as layouts to the company's own API and state to `@qordia/storage-server`. E2's lock on the `state.remote` URLs covers the URL of each kind too, so that routing cannot redirect a user's data.
 - **From E2 (tracked TODO):** `DataProtection.*` policy keys for the capture, clipboard, print and download controls, and `StateLocalMode` `off`, with no local store at all.
+- **From E3 (tracked TODO):** roles come from `auth.roles` at sign-in, and a restarted desk takes them from the session in the user's keyring, which any program running as the user can change. So the desk's roles only decide what it shows; role checks on the state server read the verified token, never the desk's word. Work roles out again from the ID token a refresh returns, so a user moved between groups need not sign in again and a restored session's roles are replaced once the provider answers. Decide whether apps see the user's roles.
 - **From E2 (tracked TODO):** planted packages. A package is looked for in every `node_modules` folder above a local desk, and one found there wins over the runtime's own copy unless `RequireModuleIntegrity` is set. On a shared computer, another user can plant one in a folder any user may create, such as `C:\ProgramData\node_modules\@qordia\dock`, and every desk below it runs that code. Stop the search at folders the user owns, or let the runtime's own copy of an `@qordia/*` package win.
 
 Acceptance:
@@ -887,6 +891,7 @@ Tasks:
 - Every error message names the problem, the file and line, and the fix, with a docs link.
 - Templates are generated from one source per framework, with no hand-copied variants.
 - **From E12 (tracked TODO):** `qordia storage serve --provider <package>` (local dev, over `@qordia/storage-server`), `qordia storage test <url>` (over `@qordia/storage-conformance`), and `qordia storage export` and `import`, which move documents between services as JSON lines.
+- **From E3 (tracked TODO):** the CLI's downloads (the runtime packages, the release URL and `QORDIA_RUNTIME_MIRROR`) work behind a proxy that wants a password and inspects TLS. Node.js uses the computer's CAs and the `HTTPS_PROXY` variables only when asked, with `NODE_USE_SYSTEM_CA=1` (from 22.19) and `NODE_USE_ENV_PROXY=1` (from 22.21), and the repo asks only for Node.js 22. So the CLI either needs those versions or handles both itself, and `qordia doctor` says which proxy and CAs it uses.
 - **From E2 (tracked TODO):** `qordia validate --policy <file>` checks a policy file against `schemas/policy.v1.json` and says what each setting would refuse. `qordia manifest keygen` and `sign` (E2) move into the command structure.
 
 Acceptance:
@@ -916,6 +921,8 @@ Tasks:
 - Side-by-side runtimes: the launcher keeps several runtime versions and starts the one a manifest pins, with a fallback rule and a cleanup policy.
 - Updates: the runtime self-updates via the Tauri updater plugin (stable and beta channels, per-deployment pin, rollback). Desks update by changing the manifest and app bundles on the server, with no reinstall.
 - Logging to a rotating file, with a redacted "collect diagnostics" command.
+- **From E3 (tracked TODO):** the updater's requests go through `Network`, so updates follow the computer's proxies, `CustomCAs` and client certificates. Check whether the Tauri updater plugin can make its requests through `Network`'s client; if not, fetch the update through `Network` and hand the plugin the bytes.
+- **From E3 (tracked TODO):** macOS, which E3 wrote for but never built or ran: the proxies in System Settings, `CustomCAs` beside the system's trust, a proxy that wants a password, a registry token kept with `security add-generic-password` (and whether macOS asks the user before the desk reads it), and how WKWebView pages follow proxies and CAs. Signing in to a proxy as the user (Kerberos) and client certificates from the Keychain are Windows only for now.
 - A docs site (Docusaurus or VitePress):
   - quick start (Node.js only)
   - FDC3 recipes

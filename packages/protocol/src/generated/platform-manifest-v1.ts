@@ -460,6 +460,7 @@ export interface Auth {
    */
   redirectUri?: string;
   session?: SessionPolicy;
+  roles?: Roles;
 }
 /**
  * When the desk locks. With any limit, the user shows credentials at every sign-in.
@@ -476,6 +477,24 @@ export interface SessionPolicy {
    * Lock this long after the user signed in.
    */
   maxMinutes?: number;
+}
+/**
+ * The roles the desk grants its user, from a claim of the provider's ID token, such as the user's groups. They are worked out at sign-in.
+ *
+ * This interface was referenced by `PlatformManifest`'s JSON-Schema
+ * via the `definition` "Roles".
+ */
+export interface Roles {
+  /**
+   * The ID token's claim that lists the user's groups or roles, exactly as the provider names it. `groups` by default; `roles` for app roles in Entra ID.
+   */
+  claim?: string;
+  /**
+   * Each role, by name, and the values of the claim that grant it, such as group ids. A role's name is lowercase letters, digits and hyphens.
+   */
+  grants: {
+    [k: string]: string[];
+  };
 }
 /**
  * How layouts and app state are kept.

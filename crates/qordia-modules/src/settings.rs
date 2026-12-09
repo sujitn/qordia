@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use qordia_core::Limit;
-use qordia_manifest::{Issue, Issues, within};
+use qordia_manifest::{Issue, Issues, key_path, within};
 use qordia_types::module_manifest_v1::{Setting, SettingType};
 use serde_json::Value;
 
@@ -22,7 +22,7 @@ pub(crate) fn declared(
         return BTreeMap::new();
     }
     for (name, setting) in settings {
-        let at = format!("{path}[{}]", Value::from(name.as_str()));
+        let at = key_path(path, name);
         if !is_name(name) {
             let problem = format!("`{name}` is not a setting name");
             issues.push(Issue::new(at.clone(), problem, NAME_FIX));

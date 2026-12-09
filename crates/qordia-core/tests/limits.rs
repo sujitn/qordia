@@ -21,6 +21,13 @@ fn every_limit_allows_its_max_and_rejects_one_more() {
 }
 
 #[test]
+fn every_limit_has_a_cap() {
+    for limit in Limit::ALL {
+        assert!(limit.max() > 0, "{limit}");
+    }
+}
+
+#[test]
 fn context_payload_is_one_mebibyte() {
     assert_eq!(Limit::ContextPayloadBytes.max(), 1_048_576);
 }

@@ -2,9 +2,17 @@
 // tests drive the webviews over WebView2's DevTools protocol.
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:net';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { poll } from './devtools.mjs';
 
@@ -100,15 +108,7 @@ async function webViewQuit(desk) {
   // Each of its processes has the folder of the desk's profile in its command line.
   const profile = `\\${IDENTIFIER}.${id}\\EBWebView`;
   const running = `@(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -like '*${profile}*' }).Count`;
-  const quit = () => {
-    const count = execFileSync('powershell', [
-      '-NoProfile',
-      '-NonInteractive',
-      '-Command',
-      running,
-    ]);
-    return Promise.resolve(String(count).trim() === '0' || undefined);
-  };
+  const quit = () => Promise.resolve(powershell(running).trim() === '0' || undefined);
   await poll(quit, 20_000, 'WebView2 did not quit');
 }
 
@@ -172,6 +172,34 @@ function printEnd(log) {
 }
 
 /**
+ * Runs the PowerShell `script` in Windows PowerShell, and returns what it prints. It does not pass
+ * on `PSModulePath`: under PowerShell 7, as in CI, that names 7's modules, which Windows PowerShell
+ * would load in place of its own, and then it has no `Cert:` drive.
+ * @param {string} script
+ */
+export function powershell(script) {
+  const args = ['-NoProfile', '-NonInteractive', '-Command', script];
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => name.toLowerCase() !== 'psmodulepath'),
+  );
+  return execFileSync('powershell', args, { encoding: 'utf8', env });
+}
+
+/**
+ * Runs each of `stops` in turn as a test ends, even after one fails, and logs those that fail.
+ * @param {(() => unknown)[]} stops
+ */
+export async function stopAll(stops) {
+  for (const stop of stops) {
+    try {
+      await stop();
+    } catch (error) {
+      console.error('cannot stop what the test started:', error);
+    }
+  }
+}
+
+/**
  * @param {string} command
  * @param {string[]} args
  * @param {string} cwd
@@ -199,6 +227,29 @@ export function listen(server) {
       }
     });
   });
+}
+
+/**
+ * The Python of the virtual environment in `dir`, which it makes if need be, with the packages
+ * that the file `requirements` names, installed again when that file changes.
+ * @param {string} dir
+ * @param {string} requirements
+ */
+export function venv(dir, requirements) {
+  const windows = process.platform === 'win32';
+  const python = resolve(dir, windows ? 'Scripts/python.exe' : 'bin/python');
+  const wanted = readFileSync(requirements, 'utf8');
+  const installed = join(dir, 'requirements.txt');
+  if (existsSync(installed) && readFileSync(installed, 'utf8') === wanted) {
+    return python;
+  }
+  if (!existsSync(python)) {
+    execFileSync(windows ? 'python' : 'python3', ['-m', 'venv', dir], { stdio: 'inherit' });
+  }
+  const pip = ['-m', 'pip', 'install', '--quiet', '--disable-pip-version-check'];
+  execFileSync(python, [...pip, '-r', requirements], { stdio: 'inherit' });
+  writeFileSync(installed, wanted);
+  return python;
 }
 
 /** A port that was free a moment ago. */

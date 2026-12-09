@@ -3,7 +3,7 @@
 use qordia_core::Timestamp;
 use url::Url;
 
-use super::{Action, Broker, KEEP_ALIVE};
+use super::{Action, Broker};
 use crate::attempt::{Attempt, Secrets};
 use crate::claims::Claims;
 use crate::error::AuthError;
@@ -141,14 +141,22 @@ impl<W> Broker<W> {
     ) -> Result<Live, IdpError> {
         let none = || IdpError::Invalid("it has no refresh token for the desk".to_owned());
         let refresh = refresh.ok_or_else(none)?;
+        let granted = claims.as_ref().ok().zip(self.auth.roles.as_ref());
+        let granted = granted.map(|(claims, roles)| claims.granted(roles));
+        let missing = granted
+            .as_ref()
+            .and_then(|granted| granted.as_ref().err().copied());
         match claims.and_then(|claims| claims.user(&self.auth, attempt, now)) {
             Ok(user) => Ok(Live {
                 user,
+                roles: granted.and_then(Result::ok).unwrap_or_default(),
+                missing,
                 since: now,
                 refresh,
-                scopes: self.scopes(),
+                fingerprint: self.fingerprint(),
                 tokens: Tokens::default(),
-                due: now.saturating_add(KEEP_ALIVE),
+                due: now.saturating_add(self.keep_alive()),
+                heard: now,
             }),
             Err(error) => {
                 self.actions.push(Action::Revoke(refresh));
@@ -157,8 +165,15 @@ impl<W> Broker<W> {
         }
     }
 
-    /// A hash of the scopes the desk asks for at sign-in.
-    pub(super) fn scopes(&self) -> String {
-        hash(&joined(&self.auth.scopes))
+    /// A hash of how the desk signs the user in: the scopes it asks for, and how it grants roles.
+    /// A session kept under another does not go on, so that its roles are never stale.
+    pub(super) fn fingerprint(&self) -> String {
+        let scopes = joined(&self.auth.scopes);
+        let Some(roles) = &self.auth.roles else {
+            return hash(&scopes);
+        };
+        // In order, as the maps and sets are, so the same roles always hash the same.
+        let grants = serde_json::to_string(&(&roles.claim, &roles.grants)).unwrap_or_default();
+        hash(&format!("{scopes}\n{grants}"))
     }
 }

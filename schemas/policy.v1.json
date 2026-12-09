@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://qordia.dev/schemas/policy.v1.json",
   "title": "Policy",
-  "description": "What IT allows Qordia to do on this computer, set by Group Policy, an MDM profile or /etc/qordia/policy.json. Each setting only narrows: one that is not set allows everything it covers, and a user's policy can only narrow the computer's.",
+  "description": "What IT allows Qordia to do on this computer, set by Group Policy, an MDM profile or /etc/qordia/policy.json. A setting narrows what Qordia may do: one that is not set allows everything it covers, and a user's policy can only narrow the computer's. The settings marked x-machine-only grant trust instead: they are read from the computer's policy only, and grant nothing when not set.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -69,6 +69,28 @@
       "x-display-name": "State services desks may use",
       "$ref": "#/definitions/Strings",
       "examples": [["https://state.acme.example/"]]
+    },
+    "CustomCAs": {
+      "description": "Certificate authorities that Qordia's own requests trust, beside those this computer trusts: each a certificate as the base64 of its DER, the body of a PEM file on one line. Pages in desks trust only the computer's certificate store, so put a CA that inspects TLS there as well. Computer policy only: a user's value is ignored.",
+      "x-display-name": "More certificate authorities Qordia trusts",
+      "x-machine-only": true,
+      "$ref": "#/definitions/Strings",
+      "examples": [["MIIBgTCCASegAwIBAgIU (the rest of the certificate)"]]
+    },
+    "ClientCertificateIssuers": {
+      "description": "The certificate authorities whose client certificates Qordia may present when a server asks for one, each a part of the issuer's name, such as Acme Issuing CA. Qordia takes a certificate from the user's personal store that is valid, has its private key, and may authenticate a client, and of those the one that expires last. Not set: Qordia presents none. Windows only for now. Computer policy only: a user's value is ignored.",
+      "x-display-name": "Client certificates Qordia may present",
+      "x-machine-only": true,
+      "$ref": "#/definitions/Strings",
+      "examples": [["Acme Issuing CA"]]
+    },
+    "OfflineGraceMinutes": {
+      "description": "How long, in minutes, a desk keeps working when it cannot reach its identity provider, as when the network or a proxy is down, counted from when the provider last confirmed the session. Once this time is over and the provider has then been out of reach for a minute, the session expires, and the user signs in again once the provider answers. A desk that starts after this time asks the user to sign in too. A running desk that reaches its provider never locks for this. The desk checks 5 minutes before this time is over, and no more often than every 5 minutes: at 0, every restart asks the user to sign in, and under 10 a restart may; under 5, a session may last up to 6 minutes without the provider. Not set: no limit.",
+      "x-display-name": "Minutes a desk works offline",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 43200,
+      "examples": [480]
     }
   },
   "definitions": {

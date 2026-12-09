@@ -2,14 +2,17 @@
 
 use core::slice;
 use core::time::Duration;
+use std::collections::BTreeSet;
 
 use qordia_core::Timestamp;
-use qordia_manifest::Auth;
+use qordia_manifest::{Auth, Roles};
 use qordia_types::User;
 use serde::Deserialize;
+use serde_json::{Map, Value};
 
 use crate::attempt::{Attempt, wants_credentials};
 use crate::ports::{IdpError, TokenError};
+use crate::roles::{Missing, grant};
 
 /// How far the provider's clock may be from this one.
 const SKEW: Duration = Duration::from_secs(60);
@@ -27,6 +30,9 @@ pub struct Claims {
     auth_time: Option<u64>,
     name: Option<String>,
     email: Option<String>,
+    /// The other claims, among them any that grants roles.
+    #[serde(flatten)]
+    rest: Map<String, Value>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -77,6 +83,28 @@ impl Claims {
             self.name = info.name;
             self.email = self.email.take().or(info.email);
         }
+    }
+
+    /// The roles `roles` grants the user, from the claim it names: a list of values, or one.
+    ///
+    /// # Errors
+    ///
+    /// [`Missing`] when the token does not have the claim.
+    pub fn granted(&self, roles: &Roles) -> Result<BTreeSet<String>, Missing> {
+        let values = match self.rest.get(&roles.claim) {
+            Some(Value::Array(values)) => values.iter().filter_map(Value::as_str).collect(),
+            Some(Value::String(value)) => vec![value.as_str()],
+            _ if self.points_elsewhere(&roles.claim) => return Err(Missing::Elsewhere),
+            _ => return Err(Missing::Absent),
+        };
+        Ok(grant(&roles.grants, &values))
+    }
+
+    /// Whether the token says where to find `claim` instead of holding it: a distributed claim,
+    /// which Entra ID sends in place of the groups of a user in more than 200.
+    fn points_elsewhere(&self, claim: &str) -> bool {
+        let names = self.rest.get("_claim_names").and_then(Value::as_object);
+        names.is_some_and(|names| names.contains_key(claim))
     }
 
     /// The user, if every claim is right for `attempt` at `now`. The adapter has checked the

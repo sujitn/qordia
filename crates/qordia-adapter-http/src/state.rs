@@ -21,7 +21,8 @@ use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
 use url::Url;
 
-use crate::{Connections, client, read};
+use crate::network::{Connections, Network};
+use crate::read;
 
 /// How long one request may take. A document can be large, and the connection slow.
 const TIMEOUT: Duration = Duration::from_secs(60);
@@ -57,21 +58,21 @@ struct HttpStore {
 }
 
 impl HttpStateService {
-    /// The service at `url`. Its requests run on `tasks`.
+    /// The service at `url`, reached on `network`. Its requests run on `tasks`.
     ///
     /// # Errors
     ///
     /// [`StoreError::Denied`] for a URL that the access token may not go to, and
-    /// [`StoreError::Unavailable`] when the TLS stack cannot be set up.
-    pub fn new(url: Url, tasks: Handle) -> Result<Self, StoreError> {
+    /// [`StoreError::Unavailable`] when the client cannot be made.
+    pub fn new(network: &Network, url: Url, tasks: Handle) -> Result<Self, StoreError> {
         check_network(&url).map_err(|refusal| StoreError::Denied(refusal.to_string()))?;
         // A redirect could take the access token elsewhere. A sync sends its requests back to
         // back, up to a request a document, and syncs come at least two seconds apart, so they
         // share a connection only within a sync. One kept longer may be closing at the service,
         // which fails the request. A failed write is not simply sent again, as it may have
         // landed: it is conditional, so the repeat would come back stale.
-        let client = client(Policy::none(), TIMEOUT, Connections::Briefly)
-            .build()
+        let client = network
+            .client(Policy::none(), TIMEOUT, Connections::Briefly, None)
             .map_err(|error| StoreError::unavailable(&error))?;
         Ok(Self {
             client,
@@ -278,5 +279,32 @@ impl StateStore for HttpStore {
             entries: entries.collect::<Result<_, StoreError>>()?,
             next: page.next.as_deref().map(Key::stored).transpose()?,
         })
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use qordia_workspace::SyncedKind;
+    use qordia_workspace::fakes::place;
+    use tokio::runtime::Runtime;
+
+    use super::*;
+
+    #[test]
+    fn a_service_behind_a_proxy_out_of_reach_is_unavailable() {
+        let tasks = Runtime::new().unwrap();
+        let url = Url::parse("https://state.qordia.test/").unwrap();
+        let service = HttpStateService::new(&Network::cut_off(), url, tasks.handle().clone());
+        let opened = service.unwrap().open(AccessToken::new("a.b.c".to_owned()));
+        let place = place(&PlatformId::parse("acme").unwrap(), SyncedKind::State);
+        let key = Key::parse("app/a/b").unwrap();
+        let failed = match opened {
+            Ok((store, _)) => store.read(&place, &key).err(),
+            Err(error) => Some(error),
+        };
+        assert!(
+            matches!(failed, Some(StoreError::Unavailable(_))),
+            "{failed:?}"
+        );
     }
 }

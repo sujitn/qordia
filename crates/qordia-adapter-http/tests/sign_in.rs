@@ -11,7 +11,7 @@ use axum::Router;
 use axum::extract::{ConnectInfo, State};
 use axum::http::{StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
-use qordia_adapter_http::{HttpIdp, SystemBrowser};
+use qordia_adapter_http::{HttpIdp, Network, SystemBrowser};
 use qordia_auth::{
     Browser, ExchangeId, IdpAnswer, IdpClient, IdpError, IdpRequest, RefreshToken, Report,
 };
@@ -105,7 +105,8 @@ fn desk(answers: Vec<(u16, Value)>) -> Desk {
 
 impl Desk {
     fn idp(&self) -> HttpIdp {
-        HttpIdp::new(self.tasks.handle().clone(), self.sender.clone()).unwrap()
+        let network = Network::new(&[], &[]).unwrap();
+        HttpIdp::new(&network, self.tasks.handle().clone(), self.sender.clone()).unwrap()
     }
 
     fn ask(&self, request: IdpRequest) -> Result<IdpAnswer, IdpError> {
@@ -248,6 +249,10 @@ fn the_browser_comes_back_to_a_loopback_address() {
     assert_eq!(address, first);
     let visit = |path: &str| {
         let url = address.join(path).unwrap();
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "a stand-in for the user's browser"
+        )]
         let visit = async { reqwest::get(url).await.unwrap() };
         desk.tasks.block_on(visit)
     };

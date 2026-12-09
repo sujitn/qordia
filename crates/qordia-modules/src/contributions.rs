@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use qordia_core::Limit;
 use qordia_manifest::{
-    Base, Hotkey, Issue, Issues, check_contexts, check_intents, fdc3_name, not_blank, within,
+    Base, Hotkey, Issue, Issues, check_contexts, check_intents, not_blank, short_name, within,
 };
 use qordia_types::manifest_v1::IntentHandler;
 use qordia_types::module_manifest_v1::{self as record, Interceptor, NotificationAction, Setting};
@@ -238,7 +238,7 @@ fn actions(
             "give the button its text",
             issues,
         );
-        fdc3_name(
+        short_name(
             &record.intent,
             &at("intent"),
             "name an intent, such as `ViewChart`",

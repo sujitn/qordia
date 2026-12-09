@@ -6,6 +6,7 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use qordia_auth::{SecretStore, SecretString};
 use qordia_core::{AppId, Limit};
 use qordia_manifest::{
     INSPECTOR, Manifest, ManifestError, ModuleEntry, ModuleSource, NetworkRefusal, Permission,
@@ -55,15 +56,26 @@ pub enum FetchError {
 
 /// The `Fetch` port: an HTTP GET. `qordia-adapter-http` implements it.
 pub trait Fetch: Send + Sync {
-    /// GETs `url`. The implementation has a timeout, which may grow with `max_bytes`, follows at
-    /// most `qordia_core::Limit::Redirects` redirects, each to a URL that
-    /// `qordia_manifest::check_network` accepts, and stops reading once the body passes
+    /// GETs `url`, sending `authorization`, if any, as its `Authorization`, but never to another
+    /// origin after a redirect, and never into a log. The implementation has a timeout, which may
+    /// grow with `max_bytes`, follows at most `qordia_core::Limit::Redirects` redirects, each to a
+    /// URL that `qordia_manifest::check_network` accepts, and stops reading once the body passes
     /// `max_bytes`.
     fn fetch(
         &self,
         url: &Url,
         max_bytes: usize,
+        authorization: Option<&SecretString>,
     ) -> impl Future<Output = Result<Fetched, FetchError>> + Send;
+}
+
+/// Where the desk finds modules on this computer.
+#[derive(Clone, Copy, Debug)]
+pub struct ModuleFolders<'a> {
+    /// The runtime's own modules, each in the folder of its name, such as `<own>/@qordia/dock`.
+    pub own: Option<&'a Path>,
+    /// The desk's own folder for pinned modules, which [`crate::forget_unpinned`] tidies.
+    pub pinned: Option<&'a Path>,
 }
 
 /// Why the manifest could not be loaded.
@@ -184,28 +196,32 @@ fn parsed<T>(
 /// Loads the modules `manifest` lists, for a runtime at `version`, and with `dev`, for a desk
 /// started with `--dev`, Qordia's inspector after them: each one's `qordia-module.json`, from
 /// its package, folder, URL or pinned `.tgz`, then the desk's registry of them. A package
-/// installed beside the manifest comes first, then one of the runtime's own, in the folder of its
-/// name in `own`, such as `<own>/@qordia/dock`: the first that `policies` let it come from. A
-/// pinned module is kept and unpacked in `pinned`, the desk's own folder for them, if it has one,
-/// which [`crate::forget_unpinned`] tidies. A module that
-/// cannot be loaded, that `policies` do not allow, or that the registry refuses, is left out, and
-/// the reasons are returned. A contribution the registry refuses is only logged.
+/// installed beside the manifest comes first, then one of the runtime's own, in `folders`: the
+/// first that `policies` let it come from. A pinned module is kept and unpacked in the desk's own
+/// folder for them, if it has one, and its `.tgz` is fetched with the token `secrets` keep for its
+/// registry, if any. A module that cannot be loaded, that `policies` do not allow, or that the
+/// registry refuses, is left out, and the reasons are returned. A contribution the registry
+/// refuses is only logged.
 pub async fn load_modules(
     manifest: &Manifest,
     version: &Version,
     fetch: &impl Fetch,
-    own: Option<&Path>,
-    pinned: Option<&Path>,
+    folders: ModuleFolders<'_>,
     dev: bool,
     policies: &Policies,
+    secrets: &dyn SecretStore,
 ) -> (Registry, Vec<String>) {
-    let inspector = if dev { inspector(manifest, own) } else { None };
+    let inspector = if dev {
+        inspector(manifest, folders.own)
+    } else {
+        None
+    };
     let entries: Vec<&ModuleEntry> = manifest.modules().iter().chain(&inspector).collect();
     // All at once, then all their icons at once, so a slow server holds the desk up for two
     // fetch timeouts at most, more only while a large pinned module loads for the first time.
     let loads = entries
         .iter()
-        .map(|entry| load_module(manifest, entry, fetch, own, pinned, policies));
+        .map(|entry| load_module(manifest, entry, fetch, folders, policies, secrets));
     let loaded = futures_util::future::join_all(loads).await;
     let mut listed: Vec<Listed> = Vec::new();
     let mut left_out = Vec::new();
@@ -257,19 +273,21 @@ fn inspector(manifest: &Manifest, own: Option<&Path>) -> Option<ModuleEntry> {
 }
 
 /// Loads the module `entry` names, and checks its id with `policies`: a pinned one from the folder
-/// its `.tgz` is unpacked in, in `pinned`, named by its `.tgz`; any other from the first of its
-/// folders that `policies` let it come from, the runtime's own modules being in `own`.
+/// its `.tgz` is unpacked in, named by its `.tgz`, fetched with the token `secrets` keep for its
+/// registry; any other from the first of its folders that `policies` let it come from.
 async fn load_module(
     manifest: &Manifest,
     entry: &ModuleEntry,
     fetch: &impl Fetch,
-    own: Option<&Path>,
-    pinned: Option<&Path>,
+    folders: ModuleFolders<'_>,
     policies: &Policies,
+    secrets: &dyn SecretStore,
 ) -> Result<Module, LoadError> {
+    let own = folders.own;
     let (loaded, named) = match &entry.source {
         ModuleSource::Pinned { tarball, integrity } => {
-            let folder = unpack_pinned(tarball, integrity, pinned, fetch, policies).await?;
+            let cache = folders.pinned;
+            let folder = unpack_pinned(tarball, integrity, cache, fetch, policies, secrets).await?;
             let location = manifest_in(&folder);
             let loaded = load_bytes(&location, Limit::ManifestBytes.max(), fetch).await?;
             (loaded, tarball.clone())
@@ -301,9 +319,19 @@ pub async fn load_bytes(
     max_bytes: usize,
     fetch: &impl Fetch,
 ) -> Result<Fetched, LoadError> {
+    load_with(url, max_bytes, fetch, None).await
+}
+
+/// As [`load_bytes`], sending `authorization` with a network fetch.
+pub(crate) async fn load_with(
+    url: &Url,
+    max_bytes: usize,
+    fetch: &impl Fetch,
+    authorization: Option<&SecretString>,
+) -> Result<Fetched, LoadError> {
     if url.scheme() != "file" {
         return fetch
-            .fetch(url, max_bytes)
+            .fetch(url, max_bytes, authorization)
             .await
             .map_err(|source| LoadError::Fetch {
                 url: url.clone(),

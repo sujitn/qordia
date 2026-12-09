@@ -11,7 +11,7 @@ use semver::Version;
 use serde_json::{Value, json};
 use url::Url;
 
-use crate::support::{MANIFEST, levels, module, url};
+use crate::support::{MANIFEST, ca, levels, module, url};
 
 const DESKS: [&str; 3] = [
     "https://desks.acme.example/trading/qordia.json",
@@ -30,6 +30,11 @@ const SOURCES: [&str; 2] = [
     "https://modules.acme.example/audit.tgz",
 ];
 const VERSIONS: [&str; 3] = [">=0.4, <0.6", "<0.4", "*"];
+
+/// An entry of a setting that grants: a certificate, or text that is none.
+fn grant() -> impl Strategy<Value = String> {
+    prop_oneof![Just(ca()), "[A-Za-z0-9+/]{4}"]
+}
 
 fn signers() -> [Signer; 2] {
     [
@@ -149,6 +154,32 @@ proptest! {
         }
         let unsigned = policies.check_manifest(&desk, MANIFEST, None).is_ok();
         prop_assert_eq!(unsigned, !policies.wants_signature(&desk));
+    }
+
+    /// The grace of two levels is the shorter, and a level that sets none leaves the other's.
+    #[test]
+    fn the_offline_grace_is_the_shortest_any_level_sets(
+        machine in option::of(0..=43_200_u32),
+        user in option::of(0..=43_200_u32),
+    ) {
+        let level = |minutes: Option<u32>| Some(minutes.map_or(json!({}), |m| json!({ "OfflineGraceMinutes": m })));
+        let grace = levels(level(machine), level(user)).offline_grace();
+        let shortest = machine.into_iter().chain(user).min();
+        prop_assert_eq!(grace, shortest.map(|m| std::time::Duration::from_mins(u64::from(m))));
+    }
+
+    /// Whatever a user's policy sets, the trust granted is the computer's alone.
+    #[test]
+    fn a_users_policy_grants_no_trust(
+        machine in option::of(proptest::collection::vec(grant(), 0..3)),
+        user in proptest::collection::vec(grant(), 0..3),
+    ) {
+        let grants = |list: &[String]| json!({ "CustomCAs": list, "ClientCertificateIssuers": list });
+        let machine = machine.map(|list| grants(&list));
+        let both = levels(machine.clone(), Some(grants(&user)));
+        let alone = levels(machine, None);
+        prop_assert_eq!(both.custom_cas(), alone.custom_cas());
+        prop_assert_eq!(both.client_certificate_issuers(), alone.client_certificate_issuers());
     }
 
     /// A signature opens the bytes it signed and no others.

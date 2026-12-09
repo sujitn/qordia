@@ -35,12 +35,22 @@
 								<array>
 									<string>https://state.acme.example/</string>
 								</array>
+								<key>ClientCertificateIssuers</key>
+								<array>
+									<string>Acme Issuing CA</string>
+								</array>
+								<key>CustomCAs</key>
+								<array>
+									<string>MIIBgTCCASegAwIBAgIU (the rest of the certificate)</string>
+								</array>
 								<key>DevToolsEnabled</key>
 								<false/>
 								<key>ManifestSigningKeys</key>
 								<array>
 									<string>{&quot;kty&quot;:&quot;EC&quot;,&quot;crv&quot;:&quot;P-256&quot;,&quot;kid&quot;:&quot;91khzW07t7NAXCGmR9gt3BgE2zeKfckPlTf9E3W_EWE&quot;,&quot;x&quot;:&quot;mAJDCm8VdBfkktSnfOespWE1aL_QUWBV-emLLJZ9tjY&quot;,&quot;y&quot;:&quot;8iwrm1D8RLxEJ_DeRHWTVp88aV4mFw6IQmbCyJ-lqsE&quot;}</string>
 								</array>
+								<key>OfflineGraceMinutes</key>
+								<integer>480</integer>
 								<key>RequireModuleIntegrity</key>
 								<true/>
 								<key>RequireSignedManifest</key>

@@ -14,10 +14,17 @@
   "AllowedStateServices": [
     "https://state.acme.example/"
   ],
+  "ClientCertificateIssuers": [
+    "Acme Issuing CA"
+  ],
+  "CustomCAs": [
+    "MIIBgTCCASegAwIBAgIU (the rest of the certificate)"
+  ],
   "DevToolsEnabled": false,
   "ManifestSigningKeys": [
     "{\"kty\":\"EC\",\"crv\":\"P-256\",\"kid\":\"91khzW07t7NAXCGmR9gt3BgE2zeKfckPlTf9E3W_EWE\",\"x\":\"mAJDCm8VdBfkktSnfOespWE1aL_QUWBV-emLLJZ9tjY\",\"y\":\"8iwrm1D8RLxEJ_DeRHWTVp88aV4mFw6IQmbCyJ-lqsE\"}"
   ],
+  "OfflineGraceMinutes": 480,
   "RequireModuleIntegrity": true,
   "RequireSignedManifest": true,
   "StateLocalMode": "memory"

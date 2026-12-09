@@ -108,31 +108,57 @@ fn max(maxima: &BTreeMap<String, usize>, limit: &str) -> Result<usize> {
     max.ok_or_else(|| Failure::new(format!("{LIMITS} has no `Limit::{limit}`")))
 }
 
-/// The value of each limit in `source`, from the arms of `Limit::max`.
+/// The value of each limit in `source`, from the arms of the two tables `Limit::max` reads:
+/// `Limit::size` and `Limit::count`. Each table is one `match`, whose catch-all arm, `_`, names
+/// no limit; a limit in both is an error.
 fn maxima(source: &str) -> Result<BTreeMap<String, usize>> {
     let file = syn::parse_file(source).context(format!("cannot parse {LIMITS}"))?;
-    let no_max = || Failure::new(format!("{LIMITS} has no `match` in `Limit::max`"));
-    let max = file.items.iter().find_map(|item| match item {
-        Item::Impl(block) if block.trait_.is_none() && is_limit(&block.self_ty) => {
-            block.items.iter().find_map(|item| match item {
-                ImplItem::Fn(function) if function.sig.ident == "max" => Some(function),
-                _ => None,
-            })
+    let functions: Vec<_> = file
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Impl(block) if block.trait_.is_none() && is_limit(&block.self_ty) => Some(block),
+            _ => None,
+        })
+        .flat_map(|block| &block.items)
+        .filter_map(|item| match item {
+            ImplItem::Fn(function) => Some(function),
+            _ => None,
+        })
+        .collect();
+    let mut read = Vec::new();
+    for name in TABLES {
+        let table = functions.iter().find(|function| function.sig.ident == name);
+        let arms = table.and_then(|table| match table.block.stmts.last() {
+            Some(Stmt::Expr(Expr::Match(arms), None)) => Some(arms),
+            _ => None,
+        });
+        let arms =
+            arms.ok_or_else(|| Failure::new(format!("{LIMITS}: `Limit::{name}` is no `match`")))?;
+        for arm in arms
+            .arms
+            .iter()
+            .filter(|arm| !matches!(arm.pat, Pat::Wild(_)))
+        {
+            let value = evaluate(&arm.body);
+            let value = value
+                .ok_or_else(|| Failure::new(format!("{LIMITS}: a limit is no sum of products")))?;
+            read.extend(variants(&arm.pat).into_iter().map(|limit| (limit, value)));
         }
-        _ => None,
-    });
-    let Some(Stmt::Expr(Expr::Match(arms), _)) = max.ok_or_else(no_max)?.block.stmts.last() else {
-        return Err(no_max());
-    };
+    }
     let mut maxima = BTreeMap::new();
-    for arm in &arms.arms {
-        let value = evaluate(&arm.body);
-        let value = value
-            .ok_or_else(|| Failure::new(format!("{LIMITS}: a limit is no sum of products")))?;
-        maxima.extend(variants(&arm.pat).into_iter().map(|name| (name, value)));
+    for (limit, value) in read {
+        if maxima.insert(limit.clone(), value).is_some() {
+            return Err(Failure::new(format!(
+                "{LIMITS}: `Limit::{limit}` is in two tables"
+            )));
+        }
     }
     Ok(maxima)
 }
+
+/// The functions of `Limit` that hold its caps.
+const TABLES: [&str; 2] = ["size", "count"];
 
 fn is_limit(ty: &Type) -> bool {
     matches!(ty, Type::Path(path) if path.path.is_ident("Limit"))
@@ -196,7 +222,20 @@ mod tests {
         assert_eq!(maxima["DocumentBytes"], 4 * 1024 * 1024);
         assert_eq!(maxima["MessageBytes"], 1024 * 1024 + 64 * 1024);
         assert_eq!(maxima["IdLength"], 256);
+        assert_eq!(maxima["ProxyRequests"], 5);
         assert!(maxima.contains_key("LiveStreamsPerUser"));
+    }
+
+    #[test]
+    fn a_limit_in_both_tables_is_refused() {
+        let source = "impl Limit {
+            const fn size(self) -> usize { match self { Self::A => 1, _ => 0 } }
+            const fn count(self) -> usize { match self { Self::A | Self::B => 2, _ => 0 } }
+        }";
+        let refused = maxima(source).unwrap_err().to_string();
+        assert!(refused.contains("`Limit::A` is in two tables"), "{refused}");
+        let source = source.replace("Self::A | ", "");
+        assert_eq!(maxima(&source).unwrap().len(), 2);
     }
 
     #[test]

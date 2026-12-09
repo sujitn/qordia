@@ -18,8 +18,9 @@ use tokio::runtime::Handle;
 use url::Url;
 use url::form_urlencoded::Serializer;
 
+use crate::network::{Connections, Network};
 use crate::token::verify;
-use crate::{Connections, FETCH_TIMEOUT, client, read, tell};
+use crate::{FETCH_TIMEOUT, read, tell};
 
 /// How long all the requests for one answer may take.
 const DEADLINE: Duration = Duration::from_secs(50);
@@ -48,18 +49,27 @@ struct Tokens {
 }
 
 impl HttpIdp {
-    /// A client whose requests run on `tasks`.
+    /// A client on `network` whose requests run on `tasks`.
     ///
     /// # Errors
     ///
-    /// When the TLS stack cannot be set up.
-    pub fn new(tasks: Handle, reports: SyncSender<Report>) -> Result<Self, IdpError> {
+    /// When the client cannot be made.
+    pub fn new(
+        network: &Network,
+        tasks: Handle,
+        reports: SyncSender<Report>,
+    ) -> Result<Self, IdpError> {
         // A redirect could take the code or the refresh token elsewhere. Requests come seconds or
         // hours apart, so a connection kept between them may be closing at the provider, and a
         // token request is not safe to send again.
-        let client = client(Policy::none(), FETCH_TIMEOUT, Connections::EachRequest)
-            .build()
-            .map_err(|error| unreachable(&error))?;
+        let client = network
+            .client(
+                Policy::none(),
+                FETCH_TIMEOUT,
+                Connections::EachRequest,
+                None,
+            )
+            .map_err(|error| IdpError::Unreachable(describe(&error)))?;
         Ok(Self {
             client,
             tasks,
@@ -225,4 +235,35 @@ impl IdpClient for HttpIdp {
 
 fn unreachable(error: &reqwest::Error) -> IdpError {
     IdpError::Unreachable(describe(error))
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use std::sync::mpsc::sync_channel;
+
+    use serde_json::json;
+    use tokio::runtime::Runtime;
+
+    use super::*;
+
+    #[test]
+    fn a_provider_behind_a_proxy_out_of_reach_cannot_be_reached() {
+        let tasks = Runtime::new().unwrap();
+        let (sender, reports) = sync_channel(1);
+        let idp = HttpIdp::new(&Network::cut_off(), tasks.handle().clone(), sender).unwrap();
+        let manifest = json!({
+            "platform": { "id": "acme", "name": "Acme" }, "apps": [],
+            "auth": { "issuer": "https://idp.qordia.test", "clientId": "desk" },
+        });
+        let location = Url::parse("file:///desk/qordia.json").unwrap();
+        let manifest = qordia_manifest::parse(manifest.to_string().as_bytes(), &location).unwrap();
+        let refresh = IdpRequest::Refresh {
+            token: RefreshToken::new("r1".to_owned()),
+            scopes: "openid".to_owned(),
+        };
+        idp.send(ExchangeId(1), manifest.auth().unwrap(), refresh);
+        let report = reports.recv_timeout(Duration::from_secs(30)).unwrap();
+        let unreachable = matches!(report, Report::Answered(_, Err(IdpError::Unreachable(_))));
+        assert!(unreachable, "{report:?}");
+    }
 }

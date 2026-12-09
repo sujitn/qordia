@@ -17,10 +17,16 @@
       <string id="AllowedRuntimeVersions_Explain">The versions of Qordia that may run, as a semver range such as &gt;=0.4, &lt;0.6. Any other version refuses to start. A pre-release counts as its release.</string>
       <string id="AllowedStateServices">State services desks may use</string>
       <string id="AllowedStateServices_Explain">The URLs of the state services desks may keep layouts and state in. One ending in / allows its whole folder.</string>
+      <string id="ClientCertificateIssuers">Client certificates Qordia may present</string>
+      <string id="ClientCertificateIssuers_Explain">The certificate authorities whose client certificates Qordia may present when a server asks for one, each a part of the issuer's name, such as Acme Issuing CA. Qordia takes a certificate from the user's personal store that is valid, has its private key, and may authenticate a client, and of those the one that expires last. Not set: Qordia presents none. Windows only for now. Computer policy only: a user's value is ignored.</string>
+      <string id="CustomCAs">More certificate authorities Qordia trusts</string>
+      <string id="CustomCAs_Explain">Certificate authorities that Qordia's own requests trust, beside those this computer trusts: each a certificate as the base64 of its DER, the body of a PEM file on one line. Pages in desks trust only the computer's certificate store, so put a CA that inspects TLS there as well. Computer policy only: a user's value is ignored.</string>
       <string id="DevToolsEnabled">Allow developer mode</string>
       <string id="DevToolsEnabled_Explain">When disabled, starting a desk with --dev gives it no inspector and does not reload modules when they change.</string>
       <string id="ManifestSigningKeys">Keys that sign desks</string>
       <string id="ManifestSigningKeys_Explain">The public keys whose signatures make a desk trusted, each a P-256 JSON Web Key with a kid, on one line, as qordia manifest keygen prints it. A signed desk opens from the place its signature names.</string>
+      <string id="OfflineGraceMinutes">Minutes a desk works offline</string>
+      <string id="OfflineGraceMinutes_Explain">How long, in minutes, a desk keeps working when it cannot reach its identity provider, as when the network or a proxy is down, counted from when the provider last confirmed the session. Once this time is over and the provider has then been out of reach for a minute, the session expires, and the user signs in again once the provider answers. A desk that starts after this time asks the user to sign in too. A running desk that reaches its provider never locks for this. The desk checks 5 minutes before this time is over, and no more often than every 5 minutes: at 0, every restart asks the user to sign in, and under 10 a restart may; under 5, a session may last up to 6 minutes without the provider. Not set: no limit.</string>
       <string id="RequireModuleIntegrity">Run only pinned modules</string>
       <string id="RequireModuleIntegrity_Explain">When enabled, every module is a .tgz pinned by an integrity hash in the desk's manifest, or one of the runtime's own. Modules from node_modules, folders and folder URLs are refused.</string>
       <string id="RequireSignedManifest">Open only signed desks</string>
@@ -36,7 +42,10 @@
       <presentation id="AllowedModules"><listBox refId="AllowedModules">Modules desks may run</listBox></presentation>
       <presentation id="AllowedRuntimeVersions"><textBox refId="AllowedRuntimeVersions"><label>Qordia versions allowed</label></textBox></presentation>
       <presentation id="AllowedStateServices"><listBox refId="AllowedStateServices">State services desks may use</listBox></presentation>
+      <presentation id="ClientCertificateIssuers"><listBox refId="ClientCertificateIssuers">Client certificates Qordia may present</listBox></presentation>
+      <presentation id="CustomCAs"><listBox refId="CustomCAs">More certificate authorities Qordia trusts</listBox></presentation>
       <presentation id="ManifestSigningKeys"><listBox refId="ManifestSigningKeys">Keys that sign desks</listBox></presentation>
+      <presentation id="OfflineGraceMinutes"><decimalTextBox refId="OfflineGraceMinutes">Minutes a desk works offline</decimalTextBox></presentation>
       <presentation id="StateLocalMode"><dropdownList refId="StateLocalMode" noSort="true">What state desks may keep on disk</dropdownList></presentation>
     </presentationTable>
   </resources>

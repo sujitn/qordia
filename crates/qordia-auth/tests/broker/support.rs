@@ -33,16 +33,35 @@ pub(crate) fn desk(session: &Value) -> Desk {
 
 /// As [`desk`], whose app declares `scopes`.
 pub(crate) fn desk_with(session: &Value, scopes: &[&str]) -> Desk {
+    build(&json!({ "session": session }), scopes, None)
+}
+
+/// A desk that grants `roles`, as its manifest's `auth.roles` says.
+pub(crate) fn desk_granting(roles: &Value) -> Desk {
+    build(&json!({ "roles": roles }), &["openid", "trades"], None)
+}
+
+/// A desk that may work for `grace` when it cannot reach its provider, as machine policy says.
+pub(crate) fn desk_offline(grace: Duration) -> Desk {
+    build(&json!({}), &["openid", "trades"], Some(grace))
+}
+
+/// A desk whose `auth` section also has the fields of `extra`.
+fn build(extra: &Value, scopes: &[&str], offline: Option<Duration>) -> Desk {
+    let auth = json!({ "issuer": ISSUER, "clientId": "desk", "scopes": scopes });
     let manifest = json!({
         "platform": { "id": "acme", "name": "Acme" },
         "apps": [{
             "appId": "blotter", "title": "Blotter", "type": "web",
             "details": { "url": "blotter.html" }, "auth": { "scopes": scopes },
         }],
-        "auth": { "issuer": ISSUER, "clientId": "desk", "scopes": scopes, "session": session },
+        "auth": changed(auth, extra),
     });
     let location = Url::parse("file:///desk/qordia.json").unwrap();
-    let manifest = qordia_manifest::parse(manifest.to_string().as_bytes(), &location).unwrap();
+    let mut manifest = qordia_manifest::parse(manifest.to_string().as_bytes(), &location).unwrap();
+    if let Some(grace) = offline {
+        manifest.limit_offline(grace);
+    }
     Desk {
         app: manifest.apps()[0].clone(),
         broker: Broker::new(manifest.desk_id(), manifest.auth().unwrap()),
@@ -61,9 +80,22 @@ impl Desk {
         core::mem::take(&mut self.actions)
     }
 
+    /// The computer ticks once after `time`: after a minute or more, as when it wakes.
     pub(crate) fn pass(&mut self, time: Duration) {
         self.now = self.now.saturating_add(time);
         self.give(Input::Tick(Duration::ZERO));
+    }
+
+    /// The computer stays awake for `time`, and ticks every 30 seconds.
+    pub(crate) fn wait(&mut self, time: Duration) {
+        let until = self.now.saturating_add(time);
+        while self.now < until {
+            self.pass(
+                until
+                    .saturating_since(self.now)
+                    .min(Duration::from_secs(30)),
+            );
+        }
     }
 
     /// Nobody touches the computer for `time`.
@@ -149,9 +181,14 @@ impl Desk {
 
     /// Signs the user `sub` in, with the refresh token `refresh`.
     pub(crate) fn sign_in(&mut self, sub: &str, refresh: &str) {
+        self.sign_in_with(&json!({ "sub": sub }), refresh);
+    }
+
+    /// Signs the user in with an ID token changed by `change`, and the refresh token `refresh`.
+    pub(crate) fn sign_in_with(&mut self, change: &Value, refresh: &str) {
         let page = self.at_the_provider();
         let id = self.come_back(&page);
-        let claims = self.claims(&page, &json!({ "sub": sub }));
+        let claims = self.claims(&page, change);
         self.report(id, Ok(redeemed(claims, refresh)));
     }
 }
@@ -203,6 +240,15 @@ pub(crate) fn kept(actions: &[Action<u32>]) -> Vec<Option<SecretString>> {
         _ => None,
     });
     kept.collect()
+}
+
+/// The refreshes `actions` ask for, with their scopes.
+pub(crate) fn refreshes(actions: &[Action<u32>]) -> Vec<(ExchangeId, String)> {
+    let sent = actions.iter().filter_map(|action| match action {
+        Action::Send(id, IdpRequest::Refresh { scopes, .. }) => Some((*id, scopes.clone())),
+        _ => None,
+    });
+    sent.collect()
 }
 
 /// The refresh tokens `actions` revoke.

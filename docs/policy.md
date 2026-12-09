@@ -1,9 +1,10 @@
 # Machine policy
 
-Machine policy lets IT decide which desks open on its computers, which modules they run and what
-they keep on disk. Neither a desk's manifest nor a user can widen it. Set it with the tools you
-already use: Group Policy or Intune on Windows, and a configuration profile on macOS. The runtime
-reads it each time it starts, so a change applies at the next start. ADR 0011 records the design.
+Machine policy lets IT decide which desks open on its computers, which modules they run, what
+they keep on disk, and which certificates they trust and present. Neither a desk's manifest nor a
+user can widen it. Set it with the tools you already use: Group Policy or Intune on Windows, and a
+configuration profile on macOS. The runtime reads it each time it starts, so a change applies at
+the next start. ADR 0011 records the design.
 
 `schemas/policy.v1.json` defines every setting. `policy/` holds the templates made from it: an
 ADMX file with its en-US ADML, a macOS configuration profile, and a sample `policy.json`.
@@ -18,9 +19,11 @@ ADMX file with its en-US ADML, a macOS configuration profile, and a sample `poli
 
 **Windows.** Copy `Qordia.admx` to `C:\Windows\PolicyDefinitions` and `en-US\Qordia.adml` to
 `C:\Windows\PolicyDefinitions\en-US`, or to the domain's central store. The settings then appear
-under Administrative Templates, Qordia, for both the computer and the user. To write the registry
-yourself, use the same keys the templates write:
+under Administrative Templates, Qordia, for the computer and the user. The settings that grant
+trust are under the computer only (see below). To write the registry yourself, use the same keys
+the templates write:
 - a boolean is a DWORD, 1 or 0;
+- a number is a DWORD;
 - a text setting is a string;
 - a list is a subkey of that name, with string values named 1, 2, 3 and so on, beside a DWORD of
   the same name set to 1. Group Policy empties the subkey both when a list is set empty and when
@@ -51,6 +54,12 @@ leaves out.
 - A computer where no level sets a setting Qordia knows is unmanaged. Its tray tooltip ends with
   "(unmanaged)".
 
+Two settings grant trust instead of narrowing it: `CustomCAs` and `ClientCertificateIssuers`. Under
+the rule above, a user could add a CA of their own, so they are read from machine policy only. A
+user's value is logged and ignored, and the ADMX offers them under Computer Configuration only.
+Left out, they grant nothing. `OfflineGraceMinutes` narrows, as the others do: the shortest any
+level sets wins, and one that cannot be read, or is out of range, counts as 0.
+
 When policy refuses something, the error names the level and the setting, says what was refused,
 and says what would allow it:
 
@@ -73,6 +82,14 @@ machine policy, AllowedManifestUrls: it does not allow the desk at https://desks
 | `RequireModuleIntegrity` | boolean | Every module is a `.tgz` pinned by its integrity in the desk's manifest, or one of the runtime's own. |
 | `StateLocalMode` | `cache` or `memory` | With `memory`, a desk keeps its layouts and state off the disk, whatever its manifest says. They come back only from the state service. What a desk kept on disk before is not removed. |
 | `AllowedStateServices` | list of URLs | The state services desks may keep layouts and state in. |
+| `CustomCAs` | list of certificates | Machine only. CAs that the runtime's own requests trust beside the computer's, each the base64 of its DER: the body of a PEM file on one line. Pages trust only the computer's store. See [the network](network.md). |
+| `ClientCertificateIssuers` | list of names | Machine only. The CAs whose client certificates the runtime may present, each a part of the issuer's name. Left out, it presents none. Windows only for now. See [the network](network.md). |
+| `OfflineGraceMinutes` | number, 0 to 43200 | How long a desk keeps working when it cannot reach its identity provider, counted from when the provider last confirmed the session. Once this time is over and the provider has then been out of reach for a minute, the session expires, and the user signs in again once the provider answers. A desk that starts after this time asks the user to sign in too. A running desk that reaches its provider never locks for this. The desk checks 5 minutes before this time is over, and no more often than every 5 minutes: at 0, every restart asks the user to sign in, and under 10 a restart may; under 5, a session may last up to 6 minutes without the provider. Left out, there is no limit. |
+
+A certificate's base64 is usually 1,000 to 2,000 characters. The Group Policy editor's list box may
+not take an entry that long. If it does not, set `CustomCAs` with a Group Policy Preferences
+registry item, with Intune, or with a script, as `HKLM\Software\Policies\Qordia\CustomCAs\1` and
+so on, beside the DWORD `CustomCAs` set to 1.
 
 ### URLs in lists
 

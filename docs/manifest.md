@@ -141,6 +141,26 @@ menu and a second start do.
 - `hotkeys`: keys for the module's commands, by command id, in place of the module's own. They
   work while a window of the desk has the keyboard; see [hotkeys](modules.md#commands-and-dock-items).
 
+A pinned module's `.tgz` on a registry that wants sign-in, as most companies' do, is fetched with
+the registry's token. The token is never written in the manifest: it is kept in the user's
+keyring, in the entry `registry:` followed by the registry's origin, such as
+`registry:https://npm.acme.example`. A token alone is sent as `Bearer`, as npm sends an
+`_authToken`; a whole `Basic …` value, as for a feed that wants a user and password, is sent as it
+is. The runtime sends it over https only, only for that origin's `.tgz` files, and never after a
+redirect to another origin. When there is no token, or the keyring cannot be read, the `.tgz` is
+fetched without one. Once the desk keeps a matching copy, it fetches nothing.
+
+On Windows, IT or the user keeps it with `cmdkey`, which needs no administrator and asks for the
+token, so that it stays out of the command history:
+
+```
+cmdkey /generic:registry:https://npm.acme.example.Qordia /user:token /pass
+```
+
+On macOS, `security add-generic-password -s Qordia -a registry:https://npm.acme.example -w`
+asks for it. That line is not yet tested on a Mac, nor whether the Mac asks the user to let the
+desk read it; macOS is tested with M9.
+
 Five permissions are for modules only, and a manifest that gives one to an app is rejected:
 - `intents.resolve`: answer the user's intent choices. Only the first module granted it does.
 - `notifications.manage`: receive the desk's notifications, and have the operating system show them. Only the first module granted it does.
@@ -169,7 +189,8 @@ With an `auth` section, users sign in through your OpenID Connect provider befor
 | `issuer`, `clientId` | Your provider, and the desk's registration there. |
 | `scopes` | Every scope the apps declare, so the user signs in once for all of them. |
 | `redirectUri` | Where the browser comes back to: `http://localhost/callback` by default. |
-| `session` | `idleMinutes` locks the desk when nobody uses the computer, and `maxMinutes` that long after sign-in. |
+| `session` | `idleMinutes` locks the desk when nobody uses the computer, and `maxMinutes` that long after sign-in. Machine policy may also end a session that the provider cannot confirm for a while (`OfflineGraceMinutes`, see [machine policy](policy.md)). |
+| `roles` | The roles the desk grants the user, from the groups or roles the provider lists for them. See [roles](#roles). |
 
 Register the desk as a public (native or desktop) client with no secret, the authorization code flow
 and refresh tokens:
@@ -183,6 +204,45 @@ and refresh tokens:
 
 With a `session`, the provider's ID tokens must have the claim `auth_time`. In Entra ID, add it to the
 desk's registration, as an optional claim of the ID token.
+
+#### Roles
+
+A desk can grant its users roles, from a claim of the provider's ID token that lists their groups or
+roles:
+
+```json
+"roles": {
+  "claim": "groups",
+  "grants": {
+    "trader": ["<trading group id>"],
+    "risk-manager": ["<risk group id>", "<audit group id>"]
+  }
+}
+```
+
+- `claim`: the claim, exactly as the provider names it. `groups` by default.
+- `grants`: each role and the values of the claim that grant it. A user has a role when the claim
+  holds any of its values, matched exactly. A role's name is lowercase letters, digits and
+  hyphens. A desk grants at most 32 roles, each from at most 64 values.
+
+The desk works out the roles at sign-in and keeps them with the session, so they change only when
+the user signs in again. With `maxMinutes`, that is at least that often; without it, a user moved
+between groups keeps their old roles until the session ends. When the `roles` section changes,
+every user signs in again at the next start. The desk uses roles from milestone E6; until then it
+logs each user's roles at sign-in, so IT can check the grants. Apps do not see them.
+
+The desk's roles decide what the desk shows, not what a service allows: a program running as the
+user can change the session the desk keeps. A service checks the user's token itself.
+
+The provider must put the claim in the ID token:
+
+| Provider | Setup |
+|---|---|
+| Entra ID | In the registration's token configuration, add the groups claim for security groups, in the ID token: it lists group object ids. A user in more than 200 groups gets none, and the desk logs a warning. Then use app roles instead, with `"claim": "roles"`, or send only the groups assigned to the application. |
+| Okta | On the org authorization server, set the app's groups claim filter, and add `groups` to `auth.scopes`. On a custom authorization server, add a `groups` claim included in the ID token always. Both list group names. |
+| Keycloak | Add a mapper to the client that puts the user's groups, or their realm roles, in the ID token as a list. Not yet tested. |
+
+When the ID token has no such claim, the desk also logs a warning, and the user has no roles.
 
 `pnpm --filter @qordia/shell dev:sign-in` runs a desk against a test provider. To try your own,
 copy `examples/sign-in-desk.json` to `examples/tenant.local.json`, which git ignores, put your issuer

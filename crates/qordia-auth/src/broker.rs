@@ -17,18 +17,12 @@ use url::Url;
 
 use crate::attempt::Secrets;
 use crate::error::AuthError;
-use crate::ports::{ExchangeId, IdpAnswer, IdpError, IdpRequest, Report};
+use crate::ports::{ExchangeId, IdpAnswer, IdpError, IdpRequest, Report, desk_entry};
+use crate::roles::Missing;
 use crate::scopes::{AppScopes, joined, user_for};
 use crate::secret::{AccessToken, RefreshToken};
-use crate::session::{Active, Exchange, Live, Refreshing, Session, SignedOut, Why};
+use crate::session::{Active, Exchange, Refreshing, Session, SignedOut, Why};
 use crate::stored;
-
-/// The provider hears from the desk at least this often, which keeps a session there from ending
-/// for idleness, and notices one that was ended.
-const KEEP_ALIVE: Duration = Duration::from_mins(25);
-
-/// How soon the desk tries again when the provider could not be reached.
-const RETRY: Duration = Duration::from_mins(1);
 
 /// Why an answer of the wrong kind is refused.
 const UNASKED: &str = "it answers another request";
@@ -94,6 +88,10 @@ pub struct Broker<W> {
     waiting: Vec<(AppScopes, W)>,
     /// The last tick, and how long the user had been idle then.
     ticked: Option<(Timestamp, Duration)>,
+    /// When the last input of any kind came.
+    seen: Option<Timestamp>,
+    /// When requests to the provider began to fail, in the outage under way.
+    failing_since: Option<Timestamp>,
     actions: Vec<Action<W>>,
 }
 
@@ -103,13 +101,15 @@ impl<W> Broker<W> {
     #[must_use]
     pub fn new(desk: &str, auth: &Auth) -> Self {
         Self {
-            entry: format!("{desk} {} {}", auth.issuer, auth.client_id),
+            entry: desk_entry(desk, auth),
             auth: auth.clone(),
             session: Session::SignedOut(SignedOut::default()),
             exchanges: 0,
             signing_in: None,
             waiting: Vec::new(),
             ticked: None,
+            seen: None,
+            failing_since: None,
             actions: Vec::new(),
         }
     }
@@ -139,6 +139,19 @@ impl<W> Broker<W> {
         self.session.live().map(|live| live.user.id.as_str())
     }
 
+    /// The roles of the signed-in user.
+    #[must_use]
+    pub fn roles(&self) -> Option<&BTreeSet<String>> {
+        self.session.live().map(|live| &live.roles)
+    }
+
+    /// Why the user who just signed in has no roles, when the ID token did not have the claim
+    /// that grants them.
+    #[must_use]
+    pub fn missing_roles(&self) -> Option<Missing> {
+        self.session.live().and_then(|live| live.missing)
+    }
+
     /// What `app` may know of the user: their id with `openid`, their name with `profile`, and
     /// their email address with `email`.
     ///
@@ -153,6 +166,7 @@ impl<W> Broker<W> {
 
     /// Takes one input at `now`, and returns what to do.
     pub fn handle(&mut self, now: Timestamp, input: Input<W>) -> Vec<Action<W>> {
+        self.notice_wake(now);
         let session = mem::replace(&mut self.session, Session::SignedOut(SignedOut::default()));
         let session = self.keep_to_policy(session, self.idle(&input, now), now);
         self.session = match input {
@@ -191,7 +205,7 @@ impl<W> Broker<W> {
         let Some(kept) = kept else {
             return Session::SignedOut(signed_out);
         };
-        match stored::read(kept) {
+        match stored::read(kept, self.auth.roles.as_ref()) {
             Some(live) if self.may_go_on(&live, now) => {
                 return self.go_on(signed_out.restore(live), now);
             }
@@ -222,13 +236,16 @@ impl<W> Broker<W> {
     /// Asks the provider for a sign of life when it is time, or else for the token someone waits
     /// for.
     fn go_on(&mut self, mut active: Active, now: Timestamp) -> Session {
-        let due = now >= active.live.due;
-        let due = due.then(|| AppScopes(BTreeSet::new()));
-        let wanted = || self.waiting.first().map(|(scopes, _)| scopes.clone());
-        let Some(scopes) = due.or_else(wanted) else {
+        let scopes = if now >= active.live.due {
+            // Whatever the answer, so that an app's calls cannot put off the next.
+            active.live.due = now.saturating_add(self.keep_alive());
+            Some(AppScopes(BTreeSet::new()))
+        } else {
+            self.waiting.first().map(|(scopes, _)| scopes.clone())
+        };
+        let Some(scopes) = scopes else {
             return Session::Active(active);
         };
-        active.live.due = now.saturating_add(KEEP_ALIVE);
         let token = active.live.refresh.clone();
         let id = self.send(IdpRequest::Refresh {
             token,
@@ -281,9 +298,15 @@ impl<W> Broker<W> {
                 lasts,
                 refresh,
             }) => {
-                // Kept before anyone gets a token, as the old one may be good no more.
+                // Kept before anyone gets a token, as the old one may be good no more. Under an
+                // offline grace, kept each time, so that a desk started offline counts from now.
+                let rotated = refresh.is_some();
                 if let Some(refresh) = refresh {
                     active.live.refresh = refresh;
+                }
+                active.live.heard = now;
+                self.failing_since = None;
+                if rotated || self.auth.offline.is_some() {
                     self.save(&active.live);
                 }
                 self.settle(|waits| *waits == scopes, &Ok(Some(access.clone())));
@@ -301,10 +324,23 @@ impl<W> Broker<W> {
             }
             Err(error) => error,
         };
-        let down = matches!(error, IdpError::Unreachable(_));
-        if down {
-            active.live.due = now.saturating_add(RETRY);
+        // A provider that refuses or ends a token has answered. One out of reach, or an answer it
+        // cannot have sent, as a captive portal's page, has not: then the session itself is asked
+        // about again, however often apps call, and only its answer may end it.
+        let offline = matches!(error, IdpError::Unreachable(_) | IdpError::Invalid(_));
+        if offline {
+            let since = *self.failing_since.get_or_insert(now);
+            active.live.due = active
+                .live
+                .due
+                .min(self.ask_again(&active.live, since, now));
+            if scopes.0.is_empty() && self.cut_off(&active.live, since, now) {
+                return Session::Locked(self.end(active.lock(Why::Expired)));
+            }
+        } else {
+            self.failing_since = None;
         }
+        let down = matches!(error, IdpError::Unreachable(_));
         self.settle(|waits| down || *waits == scopes, &Err(error.into()));
         self.go_on(active, now)
     }
@@ -325,6 +361,7 @@ impl<W> Broker<W> {
 
     /// The session is over, with everything that waits for it, and `next` comes after.
     fn end<S>(&mut self, (next, refresh): (S, RefreshToken)) -> S {
+        self.failing_since = None;
         self.forget(refresh);
         self.settle(|_| true, &Err(AuthError::NotSignedIn));
         next
@@ -333,13 +370,6 @@ impl<W> Broker<W> {
     fn forget(&mut self, refresh: RefreshToken) {
         self.actions
             .extend([Action::Clear, Action::Revoke(refresh)]);
-    }
-
-    /// Keeps the session for the desk's next start, if it may go on then.
-    fn save(&mut self, live: &Live) {
-        if self.auth.idle.is_none() {
-            self.actions.extend(stored::write(live).map(Action::Save));
-        }
     }
 
     /// Answers the calls that wait for `these` scopes.

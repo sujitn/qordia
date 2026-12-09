@@ -29,15 +29,7 @@ const DOMAIN: [&str; 8] = [
 // Crate families some layers must not reach. A trailing `*` matches a prefix.
 const TAURI: &[&str] = &["tauri", "tauri-*", "tao", "wry"];
 const ASYNC_RUNTIMES: &[&str] = &["tokio", "async-std", "smol", "mio"];
-const IO_LIBS: &[&str] = &[
-    "reqwest",
-    "hyper",
-    "axum",
-    "rusqlite",
-    "r2d2*",
-    "keyring*",
-    "webbrowser",
-];
+const IO_LIBS: &[&str] = &["axum", "rusqlite", "r2d2*", "keyring*", "webbrowser"];
 /// Clients of databases and cloud stores. The desk never connects to one: it calls a storage
 /// service, which holds the credentials (ADR 0008). `rusqlite`, for its own SQLite file, is not
 /// among them.
@@ -58,6 +50,20 @@ const DATABASE_CLIENTS: &[&str] = &[
     "azure_*",
     "google-cloud-*",
 ];
+
+/// HTTP client libraries. Only [`HTTP_CLIENT_HOME`] depends on one, and makes every client with its
+/// `Network`, so each follows the computer's proxies and certificates (ADR 0012).
+pub(crate) const HTTP_CLIENTS: &[&str] = &[
+    "reqwest",
+    "ureq",
+    "isahc",
+    "curl",
+    "attohttpc",
+    "surf",
+    "hyper",
+    "hyper-util",
+];
+pub(crate) const HTTP_CLIENT_HOME: &str = "qordia-adapter-http";
 
 /// npm packages allowed to depend on `@tauri-apps/*`.
 pub(crate) const TAURI_JS_ALLOWED: [&str; 2] = ["@qordia/protocol", "@qordia/shell"];
@@ -124,10 +130,14 @@ pub(crate) type Bans = &'static [&'static [&'static str]];
 /// every other composition root is a desk, with no database client.
 pub(crate) fn banned_for(name: &str, layer: Layer) -> Bans {
     match layer {
-        _ if layer.is_pure() || layer == Layer::Sys => {
-            &[TAURI, ASYNC_RUNTIMES, IO_LIBS, DATABASE_CLIENTS]
-        }
-        Layer::Runtime => &[TAURI, IO_LIBS, DATABASE_CLIENTS],
+        _ if layer.is_pure() || layer == Layer::Sys => &[
+            TAURI,
+            ASYNC_RUNTIMES,
+            IO_LIBS,
+            HTTP_CLIENTS,
+            DATABASE_CLIENTS,
+        ],
+        Layer::Runtime => &[TAURI, IO_LIBS, HTTP_CLIENTS, DATABASE_CLIENTS],
         Layer::Root if name == "qordia-state-server" => &[TAURI],
         Layer::Root => &[DATABASE_CLIENTS],
         _ => &[],

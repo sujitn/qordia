@@ -13,7 +13,15 @@ import { isDeepStrictEqual } from 'node:util';
 import { MemoryProvider } from '@qordia/storage-provider-kit';
 
 import { call, closed, evaluate, info, invoke, openApp, page, poll } from '../runtime/devtools.mjs';
-import { build, deskFolders, drive, forget, testApp, writeDesk } from '../runtime/launch.mjs';
+import {
+  build,
+  deskFolders,
+  drive,
+  forget,
+  stopAll,
+  testApp,
+  writeDesk,
+} from '../runtime/launch.mjs';
 import { recordDesk } from '../runtime/record.mjs';
 import { AUDIENCE } from '../sign-in/provider.mjs';
 import { SIGN_IN_PAGE, clickSignIn, serveSignIn } from '../sign-in/serve.mjs';
@@ -84,13 +92,7 @@ try {
   }
   console.log(`Sync on ${named ?? 'memory'}: all checks passed.`);
 } finally {
-  for (const stop of stops) {
-    try {
-      await stop();
-    } catch (error) {
-      console.error('cannot stop what the test started:', error);
-    }
-  }
+  await stopAll(stops);
 }
 
 /**
@@ -137,7 +139,7 @@ async function atHome(port, service, recorder) {
   await call(chart, 'set_default_workspace', { name: 'Morning' });
   await call(chart, 'set_state', { key: SECRET, value: SECRET, sensitive: true });
   await call(chart, 'set_state', { key: 'theme', value: 'dark' });
-  await arrives(service, '"dark"');
+  await service.arrives('"dark"');
 
   service.down = true;
   const before = service.requests.length;
@@ -152,7 +154,7 @@ async function atHome(port, service, recorder) {
   await poll(tried, 10_000, 'the desk did not try to save while the service was down');
   ok(!(await service.has('"offline"')), 'the service was down');
   service.down = false;
-  await arrives(service, '"offline"');
+  await service.arrives('"offline"');
 
   const restored = await race(port, service, chart, instanceId);
   await call(restored, 'sign_out');
@@ -367,16 +369,6 @@ async function newerElsewhere(direct, { url, authorization }) {
   const body = JSON.stringify(document);
   const put = await fetch(`${direct}${url}`, { method: 'PUT', headers, body });
   equal(put.status, 204);
-}
-
-/**
- * Waits until `service` has a document with `value` in it.
- * @param {Service} service
- * @param {string} value
- */
-async function arrives(service, value) {
-  const check = async () => (await service.has(value)) || undefined;
-  await poll(check, SYNCED, `${value} did not reach the service`);
 }
 
 /**

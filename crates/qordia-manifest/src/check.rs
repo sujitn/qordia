@@ -66,9 +66,17 @@ pub fn not_blank(text: &str, path: String, fix: &str, issues: &mut Issues) -> bo
     !blank
 }
 
-/// Reports an issue at `path` when `name`, an FDC3 intent name or context type, is not one an
-/// app could send: blank, padded with spaces, or longer than `Limit::IdLength` bytes.
-pub fn fdc3_name(name: &str, path: &str, fix: &str, issues: &mut Issues) {
+/// The JSON path of the entry `key` of the map at `path`, with the key quoted and escaped as a
+/// JSON string, such as `apps[0].hotkeys["save"]`.
+#[must_use]
+pub fn key_path(path: &str, key: &str) -> String {
+    format!("{path}[{}]", serde_json::Value::from(key))
+}
+
+/// Reports an issue at `path` when `name`, such as an FDC3 intent name or context type, or a value
+/// a provider sends, is not one that could be sent: blank, padded with spaces, or longer than
+/// `Limit::IdLength` bytes.
+pub fn short_name(name: &str, path: &str, fix: &str, issues: &mut Issues) {
     if !not_blank(name, path.to_owned(), fix, issues) {
         return;
     }

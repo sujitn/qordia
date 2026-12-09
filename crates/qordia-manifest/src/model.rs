@@ -99,6 +99,14 @@ impl Manifest {
         self.state.local = LocalMode::Memory;
     }
 
+    /// Lets the desk work for at most `grace` when it cannot reach its sign-in provider, as machine
+    /// policy may require.
+    pub fn limit_offline(&mut self, grace: Duration) {
+        if let Some(auth) = &mut self.auth {
+            auth.offline = Some(grace);
+        }
+    }
+
     /// The modules the desk lists, in order, or Qordia's own ([`FIRST_PARTY`]) when it has no
     /// `modules` list. No two have the same source.
     ///
@@ -170,6 +178,20 @@ pub struct Auth {
     pub idle: Option<Duration>,
     /// How long after sign-in the desk locks.
     pub longest: Option<Duration>,
+    /// How long the desk works when it cannot reach the provider, counted from when the provider
+    /// last confirmed the session. Machine policy sets it, not the manifest.
+    pub offline: Option<Duration>,
+    /// The roles the desk grants its user, if any.
+    pub roles: Option<Roles>,
+}
+
+/// The roles a desk grants its user, from a claim of the provider's ID token.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Roles {
+    /// The claim, as the provider names it, such as `groups`.
+    pub claim: String,
+    /// Each role, by name, and the values of the claim that grant it.
+    pub grants: BTreeMap<String, BTreeSet<String>>,
 }
 
 /// How layouts and app state are kept.
