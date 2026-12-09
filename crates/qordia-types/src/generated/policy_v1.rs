@@ -58,7 +58,7 @@ pub struct Policy {
         skip_serializing_if = "::std::option::Option::is_none"
     )]
     pub require_signed_manifest: ::std::option::Option<bool>,
-    ///How much of its layouts and state a desk may keep on this computer. With memory, they stay off the disk whatever the desk's manifest says, and come back only from the state service.
+    ///How much of its layouts and state a desk may keep on this computer. With memory, they stay off the disk whatever the desk's manifest says, and come back only from the state service. What a desk kept on disk before is not removed.
     #[serde(
         rename = "StateLocalMode",
         skip_serializing_if = "::std::option::Option::is_none"

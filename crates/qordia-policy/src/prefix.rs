@@ -1,7 +1,7 @@
 //! URLs that policy allows. One ending in `/` allows its folder and everything inside it; any
 //! other allows only itself.
 
-use qordia_manifest::{inside, is_loadable};
+use qordia_manifest::{hides_separator, inside, is_loadable};
 use url::Url;
 
 /// A URL that policy allows: https, http on a loopback host, or file.
@@ -15,8 +15,7 @@ impl Prefix {
         if !is_loadable(&url) {
             return Err(format!("`{raw}` is not https, http on localhost, or file"));
         }
-        // An entry that does not allow itself has an encoded or back slash in its path.
-        if url.query().is_some() || url.fragment().is_some() || !inside(&url, &url) {
+        if url.query().is_some() || url.fragment().is_some() || hides_separator(url.path()) {
             return Err(format!(
                 "`{raw}` has a query, a fragment, or an encoded / or \\ in its path"
             ));

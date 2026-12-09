@@ -26,7 +26,7 @@
       <string id="RequireSignedManifest">Open only signed desks</string>
       <string id="RequireSignedManifest_Explain">When enabled, a desk opens only with a valid signature from a key in Keys that sign desks, wherever it comes from.</string>
       <string id="StateLocalMode">What state desks may keep on disk</string>
-      <string id="StateLocalMode_Explain">How much of its layouts and state a desk may keep on this computer. With memory, they stay off the disk whatever the desk's manifest says, and come back only from the state service.</string>
+      <string id="StateLocalMode_Explain">How much of its layouts and state a desk may keep on this computer. With memory, they stay off the disk whatever the desk's manifest says, and come back only from the state service. What a desk kept on disk before is not removed.</string>
       <string id="StateLocalMode_cache">cache</string>
       <string id="StateLocalMode_memory">memory</string>
     </stringTable>

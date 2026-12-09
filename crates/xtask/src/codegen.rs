@@ -44,7 +44,7 @@ pub(crate) fn write(root: &Path) -> Result {
     let outputs = render(root, &files)?;
     let expected: BTreeSet<&str> = outputs.iter().map(|o| o.path.as_str()).collect();
     for dir in output_dirs(&files) {
-        for orphan in existing(&files, &dir).filter(|f| !expected.contains(f)) {
+        for orphan in existing(root, &files, &dir).filter(|f| !expected.contains(f)) {
             fs::remove_file(root.join(orphan)).context(format!("cannot remove {orphan}"))?;
             eprintln!("removed {orphan}");
         }
@@ -74,7 +74,7 @@ pub(crate) fn check(root: &Path) -> Result {
     }
     let expected: BTreeSet<&str> = outputs.iter().map(|o| o.path.as_str()).collect();
     for dir in output_dirs(&files) {
-        for file in existing(&files, &dir).filter(|f| !expected.contains(f)) {
+        for file in existing(root, &files, &dir).filter(|f| !expected.contains(f)) {
             violations.push(format!("{file} is not generated from any source"));
         }
     }
@@ -106,13 +106,14 @@ fn postgres_sql(root: &Path) -> Result<String> {
     ))
 }
 
-/// The files of `files` anywhere under the output directory `dir`.
-fn existing<'a>(files: &'a [String], dir: &str) -> impl Iterator<Item = &'a str> {
+/// The files of `files` anywhere under the output directory `dir` that are on disk: git lists one
+/// deleted but not yet removed from its index too.
+fn existing<'a>(root: &'a Path, files: &'a [String], dir: &str) -> impl Iterator<Item = &'a str> {
     let prefix = format!("{dir}/");
     files
         .iter()
         .map(String::as_str)
-        .filter(move |f| f.starts_with(&prefix))
+        .filter(move |f| f.starts_with(&prefix) && root.join(f).is_file())
 }
 
 fn render(root: &Path, files: &[String]) -> Result<Vec<Output>> {

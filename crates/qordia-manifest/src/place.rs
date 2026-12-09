@@ -6,12 +6,13 @@ use url::{Position, Url};
 /// Whether `url` is `place` or inside it: the same scheme, user, host and port, and either the
 /// same path with no query, or, when `place` ends in `/`, a path in its folder or below it.
 ///
-/// Case matters, as some file systems tell it apart, except in a Windows drive letter. A path with
-/// an encoded or back slash is never inside, as a file system or a server may read it as a step up
-/// a folder.
+/// Case matters, as some file systems tell it apart, except in a Windows drive letter. A path
+/// with an encoded or back slash below the folder is never inside it, as a file system or a server
+/// may read it as a step up. The folder's own path may have one, as some servers name folders so,
+/// such as GitLab's `acme%2Fdesks`: whoever chose the place chose that.
 #[must_use]
 pub fn inside(place: &Url, url: &Url) -> bool {
-    if place[..Position::BeforePath] != url[..Position::BeforePath] || hides_separator(url.path()) {
+    if place[..Position::BeforePath] != url[..Position::BeforePath] {
         return false;
     }
     let file = url.scheme() == "file";
@@ -21,13 +22,17 @@ pub fn inside(place: &Url, url: &Url) -> bool {
         return false;
     }
     if want.ends_with('/') {
-        have.starts_with(want)
+        have.strip_prefix(want)
+            .is_some_and(|below| !hides_separator(below))
     } else {
         have == want && url.query().is_none()
     }
 }
 
-fn hides_separator(path: &str) -> bool {
+/// Whether `path` has an encoded or back slash, which a file system or a server may read as a step
+/// up a folder.
+#[must_use]
+pub fn hides_separator(path: &str) -> bool {
     let encoded = |w: &[u8]| matches!(w, [b'%', b'2', b'f' | b'F'] | [b'%', b'5', b'c' | b'C']);
     path.contains('\\') || path.as_bytes().windows(3).any(encoded)
 }
@@ -100,6 +105,9 @@ mod tests {
             folder,
             "file:///C:/Program%20Files/Acme/Desks/fx/qordia.json"
         ));
+        let named = "https://git.example/api/v4/projects/acme%2Fdesks/raw/";
+        assert!(allows(named, &format!("{named}blotter/index.html")));
+        assert!(!allows(named, &format!("{named}..%2F..%2Fevil/index.html")));
     }
 
     #[test]

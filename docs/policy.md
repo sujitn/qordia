@@ -24,7 +24,9 @@ yourself, use the same keys the templates write:
 - a text setting is a string;
 - a list is a subkey of that name, with string values named 1, 2, 3 and so on, beside a DWORD of
   the same name set to 1. Group Policy empties the subkey both when a list is set empty and when
-  it is disabled, so only the DWORD tells the two apart. Without the DWORD, the list is not set.
+  it is disabled, so only the DWORD tells the two apart. A subkey with values and no DWORD is
+  set too, so to unset a list by hand, delete both. A DWORD other than 1 cannot be read, so the
+  list allows nothing.
 
 **macOS.** Start from `policy/dev.qordia.desktop.mobileconfig`. Keep the settings you set, with
 your values, and give the profile your own identifiers and UUIDs. Deploy it with your MDM.
@@ -67,9 +69,9 @@ machine policy, AllowedManifestUrls: it does not allow the desk at https://desks
 | `AllowedRuntimeVersions` | semver range | The versions of Qordia that may run, such as `>=0.4, <0.6`. Any other refuses to start. A pre-release counts as its release. |
 | `DevToolsEnabled` | boolean | When 0, `--dev` gives a desk no inspector and does not reload modules when they change. |
 | `AllowedModules` | list of ids | The module ids desks may run, such as `qordia.dock`, or a prefix such as `acme.*`. |
-| `AllowedModuleRegistries` | list of URLs | Where modules may download from: a module's `.tgz`, or a module served from a folder URL. |
+| `AllowedModuleRegistries` | list of URLs | Where modules may download from: a module's `.tgz`, or a module served from a folder URL. It does not cover modules on this computer. |
 | `RequireModuleIntegrity` | boolean | Every module is a `.tgz` pinned by its integrity in the desk's manifest, or one of the runtime's own. |
-| `StateLocalMode` | `cache` or `memory` | With `memory`, a desk keeps its layouts and state off the disk, whatever its manifest says. They come back only from the state service. |
+| `StateLocalMode` | `cache` or `memory` | With `memory`, a desk keeps its layouts and state off the disk, whatever its manifest says. They come back only from the state service. What a desk kept on disk before is not removed. |
 | `AllowedStateServices` | list of URLs | The state services desks may keep layouts and state in. |
 
 ### URLs in lists
@@ -116,8 +118,9 @@ folder only you can read, such as one in your profile.
 from: the manifest's folder, ending in `/`, or the manifest's own URL, written as
 [URLs in lists](#urls-in-lists) are. Sign the manifest after its last change and serve it byte for
 byte, because any change, even to its line endings, breaks the signature. The runtime fetches
-`qordia.json.jws` only when some level wants a signature. An answer of 403, 404 or 410 counts as no
-signature.
+`qordia.json.jws` only when some level wants a signature, from the manifest's URL with `.jws` added
+to its path and any query kept. An answer of 403, 404 or 410 counts as no signature. So a presigned
+URL, which covers one file, cannot serve a signed desk.
 
 To replace a key, add the new public key, sign with the new key, then remove the old one. A
 signature does not expire: an older signed manifest from the same place still opens while its key
@@ -125,11 +128,12 @@ is trusted.
 
 ## Modules
 
-Every module is checked against `AllowedModuleRegistries` where it comes from, before it is
-fetched, and again where it lands after a redirect. Then its id is checked against
-`AllowedModules`. A pinned `.tgz` on this computer is not from a registry, just as a folder of the
-desk is not. When policy refuses a package installed beside the desk, the runtime's own copy of
-it runs, if it has one.
+A module that downloads, a pinned `.tgz` or a module served from a folder URL, is checked against
+`AllowedModuleRegistries` where it comes from, before it is fetched, and again where it lands after
+a redirect. A module on this computer is not from a registry: a package in `node_modules`, a folder
+of the desk, or a pinned `.tgz` there. Every module's id is then checked against `AllowedModules`.
+When `RequireModuleIntegrity` refuses a package installed beside the desk, the runtime's own copy
+of it runs, if it has one.
 
 `RequireModuleIntegrity` runs only the runtime's own modules and those the desk's manifest pins to
 a `.tgz` by its `integrity`. The hash is checked every time the desk starts, so a changed file never
