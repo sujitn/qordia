@@ -1,12 +1,18 @@
 //! `Network`: every HTTP client of the desk is made here, so they all follow the computer's own
 //! network settings. ADR 0012.
 
+#[cfg(windows)]
+mod store;
+
 use std::sync::Arc;
 use std::time::Duration;
 
 use reqwest::redirect::Policy;
 use rustls::ClientConfig;
-use rustls_platform_verifier::BuilderVerifierExt;
+use rustls::client::ResolvesClientCert;
+use rustls::crypto::CryptoProvider;
+use rustls::pki_types::CertificateDer;
+use rustls_platform_verifier::Verifier;
 
 /// How the desk reaches servers: TLS that trusts what the operating system trusts.
 #[derive(Debug)]
@@ -21,18 +27,26 @@ pub struct NetworkError(String);
 
 impl Network {
     /// The network as the operating system sees it: its certificate checks, which trust the roots
-    /// IT installs on the computer.
+    /// IT installs on the computer, and also `roots`, each a certificate as DER. A root the system
+    /// refuses is logged and left out. When a server asks, it presents the user's certificate from
+    /// one of `client_issuers`, parts of issuers' names, if any qualifies.
     ///
     /// # Errors
     ///
     /// [`NetworkError`] when the operating system's certificate checks cannot be used.
-    pub fn new() -> Result<Self, NetworkError> {
+    pub fn new(roots: &[&[u8]], client_issuers: &[&str]) -> Result<Self, NetworkError> {
         let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let failed = |error: rustls::Error| NetworkError(error.to_string());
+        let verifier = verifier(roots, &provider).map_err(failed)?;
         let tls = ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
-            .and_then(BuilderVerifierExt::with_platform_verifier)
-            .map_err(|error| NetworkError(error.to_string()))?
-            .with_no_client_auth();
+            .map_err(failed)?
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(verifier));
+        let tls = match client(client_issuers) {
+            Some(resolver) => tls.with_client_cert_resolver(resolver),
+            None => tls.with_no_client_auth(),
+        };
         Ok(Self { tls })
     }
 
@@ -73,6 +87,53 @@ impl Network {
     }
 }
 
+/// The operating system's certificate checks, trusting `roots` too. If the system refuses them,
+/// each it refuses is logged and left out, so that one bad entry cannot keep the desk offline.
+fn verifier(roots: &[&[u8]], provider: &Arc<CryptoProvider>) -> Result<Verifier, rustls::Error> {
+    let with = |roots: Vec<CertificateDer<'static>>| {
+        if roots.is_empty() {
+            return Verifier::new(Arc::clone(provider));
+        }
+        Verifier::new_with_extra_roots(roots, Arc::clone(provider))
+    };
+    let roots: Vec<_> = roots
+        .iter()
+        .map(|root| CertificateDer::from(root.to_vec()))
+        .collect();
+    if let Ok(verifier) = with(roots.clone()) {
+        return Ok(verifier);
+    }
+    let accepted = roots
+        .into_iter()
+        .filter(|root| match with(vec![root.clone()]) {
+            Ok(_) => true,
+            Err(error) => {
+                tracing::warn!(%error, "CustomCAs: the system refuses a CA, so it is left out");
+                false
+            }
+        });
+    with(accepted.collect())
+}
+
+/// What presents the user's client certificates from `issuers`, or `None` when it presents none.
+fn client(issuers: &[&str]) -> Option<Arc<dyn ResolvesClientCert>> {
+    if issuers.is_empty() {
+        return None;
+    }
+    #[cfg(windows)]
+    {
+        let issuers = issuers.iter().map(|issuer| (*issuer).to_owned()).collect();
+        Some(Arc::new(store::Store { issuers }))
+    }
+    #[cfg(not(windows))]
+    {
+        tracing::warn!(
+            "ClientCertificateIssuers is set, but this system has no client certificates yet"
+        );
+        None
+    }
+}
+
 /// How long a client keeps a connection open for its next request to the same server.
 #[derive(Clone, Copy)]
 pub(crate) enum Connections {
@@ -85,3 +146,22 @@ pub(crate) enum Connections {
 
 /// Well short of the 5 s a Node server keeps an idle connection open.
 const BRIEFLY: Duration = Duration::from_secs(1);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_root_the_system_refuses_is_left_out() {
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let root = b"not a certificate";
+        let refused = vec![CertificateDer::from(root.to_vec())];
+        assert!(Verifier::new_with_extra_roots(refused, Arc::clone(&provider)).is_err());
+        assert!(verifier(&[root], &provider).is_ok());
+    }
+
+    #[test]
+    fn no_issuers_present_no_certificate() {
+        assert!(client(&[]).is_none());
+    }
+}

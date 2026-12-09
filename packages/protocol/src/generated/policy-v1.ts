@@ -10,7 +10,7 @@ import type {LocalMode} from './platform-manifest-v1';
 export type Strings = string[];
 
 /**
- * What IT allows Qordia to do on this computer, set by Group Policy, an MDM profile or /etc/qordia/policy.json. Each setting only narrows: one that is not set allows everything it covers, and a user's policy can only narrow the computer's.
+ * What IT allows Qordia to do on this computer, set by Group Policy, an MDM profile or /etc/qordia/policy.json. A setting narrows what Qordia may do: one that is not set allows everything it covers, and a user's policy can only narrow the computer's. The settings marked x-machine-only grant trust instead: they are read from the computer's policy only, and grant nothing when not set.
  */
 export interface Policy {
   /**
@@ -53,4 +53,16 @@ export interface Policy {
    * The URLs of the state services desks may keep layouts and state in. One ending in / allows its whole folder.
    */
   AllowedStateServices?: Strings;
+  /**
+   * Certificate authorities that Qordia's own requests trust, beside those this computer trusts: each a certificate as the base64 of its DER, the body of a PEM file on one line. Pages in desks trust only the computer's certificate store, so put a CA that inspects TLS there as well. Computer policy only: a user's value is ignored.
+   */
+  CustomCAs?: Strings;
+  /**
+   * The certificate authorities whose client certificates Qordia may present when a server asks for one, each a part of the issuer's name, such as Acme Issuing CA. Qordia takes a certificate from the user's personal store that is valid, has its private key, and may authenticate a client, and of those the one that expires last. Not set: Qordia presents none. Windows only for now. Computer policy only: a user's value is ignored.
+   */
+  ClientCertificateIssuers?: Strings;
+  /**
+   * How long, in minutes, a desk keeps working after it last heard from its identity provider, as when the network or a proxy is down. Then it locks until the provider answers and the user signs in again. A desk whose sign-in was last confirmed longer ago starts locked. Not set: no limit.
+   */
+  OfflineGraceMinutes?: number;
 }

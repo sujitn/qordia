@@ -13,21 +13,29 @@ pub enum Kind {
     /// Strings: in the registry, a subkey of the setting's name with values named 1, 2, 3, and
     /// beside it a DWORD of that name, 1 while the list is set.
     List,
+    /// A whole number from `min` to `max`: in the registry, a DWORD.
+    Number { min: u32, max: u32 },
 }
 
 /// Every setting, by name.
-pub const SETTINGS: [(&str, Kind); 10] = [
+pub const SETTINGS: [(&str, Kind); 13] = [
     ("AllowedManifestUrls", Kind::List),
     ("AllowedModuleRegistries", Kind::List),
     ("AllowedModules", Kind::List),
     ("AllowedRuntimeVersions", Kind::Text),
     ("AllowedStateServices", Kind::List),
+    ("ClientCertificateIssuers", Kind::List),
+    ("CustomCAs", Kind::List),
     ("DevToolsEnabled", Kind::Flag),
     ("ManifestSigningKeys", Kind::List),
+    ("OfflineGraceMinutes", Kind::Number { min: 0, max: 43200 }),
     ("RequireModuleIntegrity", Kind::Flag),
     ("RequireSignedManifest", Kind::Flag),
     ("StateLocalMode", Kind::Text),
 ];
+
+/// The settings that grant trust, read from the computer's policy only.
+pub const MACHINE_ONLY: [&str; 2] = ["ClientCertificateIssuers", "CustomCAs"];
 
 /// Where Group Policy writes policy: under `HKLM` for the machine and `HKCU` for the user.
 pub const REGISTRY_KEY: &str = "Software\\Policies\\Qordia";

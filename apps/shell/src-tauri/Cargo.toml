@@ -23,6 +23,7 @@ qordia-auth = { workspace = true }
 qordia-core = { workspace = true }
 qordia-manifest = { workspace = true }
 qordia-modules = { workspace = true }
+qordia-policy = { workspace = true }
 qordia-runtime = { workspace = true }
 semver = { workspace = true }
 serde_json = { workspace = true }

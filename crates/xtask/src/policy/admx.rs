@@ -48,13 +48,16 @@ pub(super) fn admx(settings: &[Setting]) -> String {
     )
 }
 
-/// One `<policy>`: for both the computer and the user, under [`KEY`].
+/// One `<policy>` under [`KEY`]: for the computer only when it grants, else for both the computer
+/// and the user.
 fn policy(setting: &Setting) -> String {
     let name = &setting.name;
     let extra = match setting.kind {
         Kind::Flag => format!(r#"valueName="{name}""#),
         Kind::List => format!(r#"valueName="{name}" presentation="$(presentation.{name})""#),
-        Kind::Text | Kind::Choice(_) => format!(r#"presentation="$(presentation.{name})""#),
+        Kind::Text | Kind::Choice(_) | Kind::Number(..) => {
+            format!(r#"presentation="$(presentation.{name})""#)
+        }
     };
     let body = match &setting.kind {
         Kind::Flag => FLAG.to_owned(),
@@ -66,9 +69,17 @@ fn policy(setting: &Setting) -> String {
             format!("{LISTED}{}", elements(&list))
         }
         Kind::Choice(values) => choice(name, values),
+        Kind::Number(min, max) => elements(&format!(
+            r#"<decimal id="{name}" valueName="{name}" required="true" minValue="{min}" maxValue="{max}" />"#
+        )),
+    };
+    let class = if setting.machine_only {
+        "Machine"
+    } else {
+        "Both"
     };
     format!(
-        "    <policy name=\"{name}\" class=\"Both\" displayName=\"$(string.{name})\" explainText=\"$(string.{name}_Explain)\" key=\"{KEY}\" {extra}>\n      <parentCategory ref=\"Qordia\" />\n      <supportedOn ref=\"SUPPORTED_Qordia\" />\n{body}    </policy>\n"
+        "    <policy name=\"{name}\" class=\"{class}\" displayName=\"$(string.{name})\" explainText=\"$(string.{name}_Explain)\" key=\"{KEY}\" {extra}>\n      <parentCategory ref=\"Qordia\" />\n      <supportedOn ref=\"SUPPORTED_Qordia\" />\n{body}    </policy>\n"
     )
 }
 
@@ -138,6 +149,7 @@ fn presentation(setting: &Setting) -> Option<String> {
         Kind::Choice(_) => {
             format!(r#"<dropdownList refId="{name}" noSort="true">{title}</dropdownList>"#)
         }
+        Kind::Number(..) => format!(r#"<decimalTextBox refId="{name}">{title}</decimalTextBox>"#),
     };
     Some(format!(
         "      <presentation id=\"{name}\">{control}</presentation>\n"

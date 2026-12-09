@@ -144,11 +144,14 @@ pub enum Limit {
     ModuleBytes,
     /// Most files and folders in a module's `.tgz`.
     ModuleFiles,
+    /// Most certificates from the user's store weighed when a server asks for a client
+    /// certificate.
+    ClientCertificates,
 }
 
 impl Limit {
     /// Every limit, so tests can hit each one.
-    pub const ALL: [Self; 64] = [
+    pub const ALL: [Self; 65] = [
         Self::ContextPayloadBytes,
         Self::ListenersPerChannel,
         Self::WindowsPerApp,
@@ -213,6 +216,7 @@ impl Limit {
         Self::PolicyBytes,
         Self::ModuleBytes,
         Self::ModuleFiles,
+        Self::ClientCertificates,
     ];
 
     /// The largest allowed value.
@@ -272,7 +276,7 @@ impl Limit {
             Self::ManifestIssues => 20,
             Self::Redirects | Self::SystemNotifications => 5,
             Self::NotificationButtons => 4,
-            Self::DeskIdLength | Self::StateDepth => 100,
+            Self::DeskIdLength | Self::StateDepth | Self::ClientCertificates => 100,
             Self::DocumentDepth => 120,
             Self::PolicyEntries | Self::ModuleFiles => 1000,
             Self::PolicyEntryBytes => 4096,

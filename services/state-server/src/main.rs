@@ -50,7 +50,7 @@ fn serve() -> Result<(), Box<dyn Error>> {
     let access = Access {
         issuer: setting("QORDIA_ISSUER")?,
         audience: setting("QORDIA_AUDIENCE")?,
-        fetch: HttpFetch::new(&Network::new()?, FETCH_TIMEOUT)?,
+        fetch: HttpFetch::new(&Network::new(&[], &[])?, FETCH_TIMEOUT)?,
         clock: Arc::new(SystemClock),
         keys: Mutex::new(Keys {
             asked: Timestamp::EPOCH,

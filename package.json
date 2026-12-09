@@ -18,6 +18,7 @@
     "reference": "typedoc",
     "conformance": "node tools/conformance/run.mjs",
     "test:sign-in": "node tools/sign-in/run.mjs && node tools/sign-in/link.mjs",
+    "test:network": "pnpm --filter @qordia/storage-server... build && node tools/network/run.mjs",
     "test:state": "pnpm --filter @qordia/storage-server... build && node tools/state/run.mjs && node tools/state/sync.mjs",
     "test:state:sqlserver": "pnpm --filter @qordia/storage-server... --filter @qordia/storage-sqlserver... build && node tools/state/sync.mjs @qordia/storage-sqlserver",
     "test:storage": "pnpm --filter @qordia/storage-*... build && node tools/storage/run.mjs",

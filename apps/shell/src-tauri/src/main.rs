@@ -18,7 +18,7 @@ use qordia_adapter_http::{
     FETCH_TIMEOUT, HttpFetch, HttpIdp, HttpStateService, Network, SystemBrowser,
 };
 use qordia_adapter_keyring::OsKeyring;
-use qordia_adapter_policy::StoredPolicy;
+use qordia_adapter_policy::{Place, StoredPolicy};
 use qordia_adapter_sqlite::SqliteStore;
 use qordia_adapter_tauri::{
     OsNotifier, OsPresence, OsRandom, SystemClock, TauriWindowHost, confirm_link, grant, hotkeys,
@@ -29,6 +29,8 @@ use qordia_auth::desk_of;
 use qordia_core::Limit;
 use qordia_manifest::{LocalMode, Manifest};
 use qordia_modules::Registry;
+#[cfg(debug_assertions)]
+use qordia_policy::{PolicySource, Read};
 use qordia_runtime::{
     ManifestSource, Ports, Runtime, StateSync, dev_flag, forget_unpinned, load_bytes,
     load_manifest, load_modules, load_policy, manifest_source, sign_in_link,
@@ -57,11 +59,11 @@ fn main() -> ExitCode {
 fn start(args: &[String]) -> Result<(), String> {
     let context = context();
     let version = context.package_info().version.clone();
-    let policies = load_policy(&StoredPolicy::of_this_system(), &version);
-    let policies = policies.map_err(|e| e.to_string())?;
+    let policies = load_policy(&stored_policy(), &version).map_err(|e| e.to_string())?;
     let source = find_manifest(args)?;
     let dev = dev_flag(args, &policies);
-    let network = Network::new().map_err(|e| e.to_string())?;
+    let issuers = policies.client_certificate_issuers();
+    let network = Network::new(&policies.custom_cas(), &issuers).map_err(|e| e.to_string())?;
     let fetch = HttpFetch::new(&network, FETCH_TIMEOUT).map_err(|e| e.to_string())?;
     let loaded = tauri::async_runtime::block_on(load_manifest(&source, &policies, &fetch));
     let manifest = loaded.map_err(|e| e.to_string())?;
@@ -136,6 +138,27 @@ fn run(
         .map_err(|e| format!("cannot start: {e}"))?;
     app.run(keep_running_in_tray);
     Ok(())
+}
+
+/// Where this system keeps policy. In a debug build, on a computer with no policy at all,
+/// `QORDIA_TEST_POLICY` may name a JSON file to read as the computer's policy instead, for
+/// `pnpm test:network`. Where IT sets policy, it is ignored, so that it cannot loosen IT's.
+fn stored_policy() -> StoredPolicy {
+    let system = StoredPolicy::of_this_system();
+    #[cfg(debug_assertions)]
+    if let Some(file) = std::env::var_os("QORDIA_TEST_POLICY") {
+        if matches!(
+            system.read(),
+            Ok(Read {
+                machine: None,
+                user: None
+            })
+        ) {
+            return StoredPolicy::new(Place::Json(PathBuf::from(file)), None);
+        }
+        tracing::warn!("QORDIA_TEST_POLICY is ignored, as this computer has policy");
+    }
+    system
 }
 
 /// Where the desk's manifest is, from `args`, the current folder and the binary's.

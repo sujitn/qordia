@@ -3,6 +3,8 @@
 use qordia_manifest::{Issue, Issues, LocalMode};
 use qordia_modules::{ModuleId, admits};
 use qordia_types::policy_settings::SETTINGS;
+use std::time::Duration;
+
 use semver::Version;
 use url::Url;
 
@@ -228,6 +230,30 @@ impl Policies {
             }
         }
         Ok(())
+    }
+
+    /// The certificates, as DER, that the runtime's own requests trust beside the computer's:
+    /// `CustomCAs`, which only the computer's policy sets.
+    #[must_use]
+    pub fn custom_cas(&self) -> Vec<&[u8]> {
+        let cas = self.levels.iter().flat_map(|s| &s.custom_cas);
+        cas.map(Vec::as_slice).collect()
+    }
+
+    /// Parts of the names of the issuers whose client certificates the runtime may present:
+    /// `ClientCertificateIssuers`, which only the computer's policy sets. Empty: it presents none.
+    #[must_use]
+    pub fn client_certificate_issuers(&self) -> Vec<&str> {
+        let issuers = self.levels.iter().flat_map(|s| &s.client_issuers);
+        issuers.map(String::as_str).collect()
+    }
+
+    /// How long a desk keeps working after it last heard from its identity provider: the
+    /// shortest any level sets, or `None` for no limit.
+    #[must_use]
+    pub fn offline_grace(&self) -> Option<Duration> {
+        let minutes = self.levels.iter().filter_map(|s| s.offline_grace).min()?;
+        Some(Duration::from_mins(u64::from(minutes)))
     }
 
     /// Whether the module `id` may run.

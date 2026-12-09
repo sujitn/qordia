@@ -65,7 +65,8 @@ async fn server() -> Url {
 
 async fn fetch(path: &str) -> Result<qordia_runtime::Fetched, FetchError> {
     let base = server().await;
-    let fetcher = HttpFetch::new(&Network::new().unwrap(), Duration::from_millis(500)).unwrap();
+    let fetcher =
+        HttpFetch::new(&Network::new(&[], &[]).unwrap(), Duration::from_millis(500)).unwrap();
     fetcher.fetch(&base.join(path).unwrap(), MAX).await
 }
 
@@ -113,7 +114,7 @@ async fn a_silent_server_times_out() {
 
 #[tokio::test]
 async fn plain_http_to_a_remote_host_is_never_sent() {
-    let fetcher = HttpFetch::new(&Network::new().unwrap(), Duration::from_secs(1)).unwrap();
+    let fetcher = HttpFetch::new(&Network::new(&[], &[]).unwrap(), Duration::from_secs(1)).unwrap();
     let url = Url::parse("http://example.com/qordia.json").unwrap();
     let error = fetcher.fetch(&url, MAX).await.unwrap_err();
     assert_eq!(

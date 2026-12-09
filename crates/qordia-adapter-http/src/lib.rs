@@ -158,7 +158,7 @@ mod tests {
 
     #[test]
     fn a_large_body_is_given_the_time_the_slowest_link_needs() {
-        let fetch = HttpFetch::new(&Network::new().unwrap(), FETCH_TIMEOUT).unwrap();
+        let fetch = HttpFetch::new(&Network::new(&[], &[]).unwrap(), FETCH_TIMEOUT).unwrap();
         assert_eq!(fetch.allowed(Limit::ManifestBytes.max()), FETCH_TIMEOUT);
         assert_eq!(
             fetch.allowed(Limit::ModuleBytes.max()),

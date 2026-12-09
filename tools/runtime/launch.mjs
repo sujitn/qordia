@@ -100,15 +100,7 @@ async function webViewQuit(desk) {
   // Each of its processes has the folder of the desk's profile in its command line.
   const profile = `\\${IDENTIFIER}.${id}\\EBWebView`;
   const running = `@(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -like '*${profile}*' }).Count`;
-  const quit = () => {
-    const count = execFileSync('powershell', [
-      '-NoProfile',
-      '-NonInteractive',
-      '-Command',
-      running,
-    ]);
-    return Promise.resolve(String(count).trim() === '0' || undefined);
-  };
+  const quit = () => Promise.resolve(powershell(running).trim() === '0' || undefined);
   await poll(quit, 20_000, 'WebView2 did not quit');
 }
 
@@ -169,6 +161,29 @@ export function writeDesk(dir, manifest) {
 function printEnd(log) {
   const lines = readFileSync(log, 'utf8').trimEnd().split('\n').slice(-40);
   console.error(`The end of the runtime's log, ${log}:\n${lines.join('\n')}`);
+}
+
+/**
+ * Runs the PowerShell `script`, and returns what it prints.
+ * @param {string} script
+ */
+export function powershell(script) {
+  const args = ['-NoProfile', '-NonInteractive', '-Command', script];
+  return execFileSync('powershell', args, { encoding: 'utf8' });
+}
+
+/**
+ * Runs each of `stops` in turn as a test ends, even after one fails, and logs those that fail.
+ * @param {(() => unknown)[]} stops
+ */
+export async function stopAll(stops) {
+  for (const stop of stops) {
+    try {
+      await stop();
+    } catch (error) {
+      console.error('cannot stop what the test started:', error);
+    }
+  }
 }
 
 /**

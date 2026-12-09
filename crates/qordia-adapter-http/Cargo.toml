@@ -28,6 +28,13 @@ tracing = { workspace = true }
 url = { workspace = true }
 webbrowser = { workspace = true }
 
+[target.'cfg(windows)'.dependencies]
+rustls-cng = { workspace = true }
+x509-cert = { workspace = true }
+
+[target.'cfg(windows)'.dev-dependencies]
+rcgen = { workspace = true }
+
 [dev-dependencies]
 qordia-workspace = { workspace = true, features = ["fakes"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "io-util", "time"] }

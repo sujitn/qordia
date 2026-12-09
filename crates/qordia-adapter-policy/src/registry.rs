@@ -147,6 +147,7 @@ mod tests {
         key.set_u32("DevToolsEnabled", 2).unwrap();
         key.set_u32("RequireModuleIntegrity", 0).unwrap();
         key.set_string("AllowedRuntimeVersions", ">=0.4").unwrap();
+        key.set_u32("OfflineGraceMinutes", 480).unwrap();
         key.set_u32("NotASetting", 1).unwrap();
         key.set_u32("AllowedManifestUrls", 1).unwrap();
         let urls = [
@@ -162,6 +163,7 @@ mod tests {
                 "DevToolsEnabled": 2,
                 "RequireModuleIntegrity": false,
                 "AllowedRuntimeVersions": ">=0.4",
+                "OfflineGraceMinutes": 480,
                 "AllowedManifestUrls": ["https://a.example/", "https://b.example/"],
             }))
         );

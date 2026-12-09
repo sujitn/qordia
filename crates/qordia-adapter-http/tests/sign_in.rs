@@ -105,7 +105,7 @@ fn desk(answers: Vec<(u16, Value)>) -> Desk {
 
 impl Desk {
     fn idp(&self) -> HttpIdp {
-        let network = Network::new().unwrap();
+        let network = Network::new(&[], &[]).unwrap();
         HttpIdp::new(&network, self.tasks.handle().clone(), self.sender.clone()).unwrap()
     }
 

@@ -48,7 +48,7 @@ impl Service {
         let access = Access {
             issuer: "https://login.acme.example".to_owned(),
             audience: "state".to_owned(),
-            fetch: HttpFetch::new(&Network::new().unwrap(), FETCH_TIMEOUT).unwrap(),
+            fetch: HttpFetch::new(&Network::new(&[], &[]).unwrap(), FETCH_TIMEOUT).unwrap(),
             clock: Arc::clone(&clock) as Arc<dyn Clock>,
             keys: Mutex::new(Keys {
                 // No test asks the provider.
@@ -74,7 +74,7 @@ impl Service {
     }
 
     fn client(&self) -> HttpStateService {
-        let network = Network::new().unwrap();
+        let network = Network::new(&[], &[]).unwrap();
         HttpStateService::new(&network, self.url.clone(), self.tasks.handle().clone()).unwrap()
     }
 

@@ -118,6 +118,11 @@ jobs:
         if: runner.os == 'Windows'
         run: pnpm test:state
 
+      # Client certificates and CAs from machine policy, and later proxies. ADR 0012
+      - name: Network
+        if: runner.os == 'Windows'
+        run: pnpm test:network
+
       # The unsigned debug runtime, for the CLI (M8) and the release pipeline (M9) to fetch.
       - uses: actions/upload-artifact@v7
         with:

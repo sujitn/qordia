@@ -48,7 +48,7 @@ fn service(tasks: &Runtime) -> (Url, Peers) {
 fn a_connection_serves_requests_sent_close_together_but_not_one_after_a_pause() {
     let tasks = Runtime::new().unwrap();
     let (url, peers) = service(&tasks);
-    let network = Network::new().unwrap();
+    let network = Network::new(&[], &[]).unwrap();
     let service = HttpStateService::new(&network, url, tasks.handle().clone()).unwrap();
     let (store, _) = service.open(AccessToken::new("a.b.c".to_owned())).unwrap();
     let place = place(&PlatformId::parse("acme").unwrap(), SyncedKind::State);

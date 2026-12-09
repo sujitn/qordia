@@ -44,12 +44,13 @@ server keeps native-tls for Postgres only.
 ### Client certificates
 
 On Windows, the runtime takes a client certificate from the user's personal store and signs with
-its key in CNG (`rustls-cng`). So non-exportable, TPM and smart-card keys work, and the key never
-enters the process. When a server asks, the runtime picks a certificate that is valid now, has a
-private key, and either allows client authentication or has no extended key usage. Its issuer's
-name must also contain one of the machine policy's `ClientCertificateIssuers`. Of those that
-qualify, the one that expires last is used. When the setting is unset, the runtime never presents
-a certificate. macOS (the Keychain) comes with M9.
+its key in CNG (`rustls-cng`). So non-exportable and TPM keys work, and the key never enters the
+process. A key that asks the user for a PIN, as a smart card does, is not used yet. When a server
+asks, the runtime picks a certificate that is valid now, has a private key, is not a CA's, may
+sign if its key usage is given, and either allows client authentication or has no extended key
+usage. Its issuer's name must also contain one of the machine policy's
+`ClientCertificateIssuers`. Of those that qualify, the one that expires last is used. When the
+setting is unset, the runtime never presents a certificate. macOS (the Keychain) comes with M9.
 
 ### Proxies
 

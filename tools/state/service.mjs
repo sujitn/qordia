@@ -7,6 +7,7 @@ import { text } from 'node:stream/consumers';
 import { fromSegment } from '@qordia/protocol/storage';
 import { createStorageServer } from '@qordia/storage-server';
 
+import { poll } from '../runtime/devtools.mjs';
 import { listen } from '../runtime/launch.mjs';
 import { AUDIENCE } from '../sign-in/provider.mjs';
 
@@ -84,6 +85,16 @@ class StateService {
       if (document.includes(value)) return true;
     }
     return false;
+  }
+
+  /**
+   * Waits until a document of the service has `value` in it.
+   * @param {string} value
+   * @param {number} [timeout] in ms
+   */
+  async arrives(value, timeout = 30_000) {
+    const check = async () => (await this.has(value)) || undefined;
+    await poll(check, timeout, `${value} did not reach the service`);
   }
 
   /** Removes every document of the service, and forgets the requests, as when it started. */

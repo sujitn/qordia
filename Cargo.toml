@@ -58,9 +58,12 @@ r2d2_postgres = "0.18"
 # rustls with aws-lc-rs, which `Network` in qordia-adapter-http configures for every client.
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "system-proxy"] }
 rfd = { version = "0.18", default-features = false, features = ["common-controls-v6"] }
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
 rusqlite = { version = "0.43", features = ["bundled"] }
 # aws-lc-rs, not ring: rustls deprecates ring's provider, which has no post-quantum key exchange.
 rustls = { version = "0.23", default-features = false, features = ["std", "aws_lc_rs", "prefer-post-quantum", "tls12"] }
+# Signs a TLS client handshake in Windows' key store, so keys that cannot be exported still work.
+rustls-cng = { version = "0.8", default-features = false, features = ["aws-lc-rs", "tls12"] }
 # The OS's own certificate checks, so roots IT pushes to the computer are trusted.
 rustls-platform-verifier = "0.7"
 schemars = "0.8"
@@ -98,6 +101,8 @@ windows-registry = "0.6"
 windows-result = "0.4"
 windows-sys = { version = "0.61", features = ["Win32_UI_Shell"] }
 winsafe = { version = "0.0.29", features = ["user"] }
+# Reads certificates: that a CA in policy is one, and a client certificate's validity and usage.
+x509-cert = { version = "0.3", default-features = false, features = ["std"] }
 
 # Lints from docs/ENGINEERING_STANDARDS.md, section 1. Every crate opts in with
 # `[lints] workspace = true`, except a `qordia-sys-*` crate, which copies them with `unsafe_code`
