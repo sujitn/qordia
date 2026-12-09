@@ -14,7 +14,9 @@ use std::sync::Arc;
 use std::sync::mpsc::sync_channel;
 use std::thread;
 
-use qordia_adapter_http::{FETCH_TIMEOUT, HttpFetch, HttpIdp, HttpStateService, SystemBrowser};
+use qordia_adapter_http::{
+    FETCH_TIMEOUT, HttpFetch, HttpIdp, HttpStateService, Network, SystemBrowser,
+};
 use qordia_adapter_keyring::OsKeyring;
 use qordia_adapter_policy::StoredPolicy;
 use qordia_adapter_sqlite::SqliteStore;
@@ -59,7 +61,8 @@ fn start(args: &[String]) -> Result<(), String> {
     let policies = policies.map_err(|e| e.to_string())?;
     let source = find_manifest(args)?;
     let dev = dev_flag(args, &policies);
-    let fetch = HttpFetch::new(FETCH_TIMEOUT).map_err(|e| e.to_string())?;
+    let network = Network::new().map_err(|e| e.to_string())?;
+    let fetch = HttpFetch::new(&network, FETCH_TIMEOUT).map_err(|e| e.to_string())?;
     let loaded = tauri::async_runtime::block_on(load_manifest(&source, &policies, &fetch));
     let manifest = loaded.map_err(|e| e.to_string())?;
     if !confirmed(&source, &manifest) {
@@ -85,28 +88,45 @@ fn start(args: &[String]) -> Result<(), String> {
             &policies,
         ),
     ));
-    let unmanaged = !policies.is_managed();
     for reason in &left_out {
         tracing::warn!(%reason, "a module is left out");
     }
     if let Some(icon) = &icon {
         context.set_default_window_icon(Some(icon.clone()));
     }
+    let desk = Desk {
+        manifest,
+        modules,
+        left_out,
+        icon,
+        network,
+        dev,
+        unmanaged: !policies.is_managed(),
+    };
+    run(context, desk, pinned)
+}
+
+/// Runs `desk` until the user quits, and forgets the modules in `pinned` it no longer pins.
+fn run(
+    context: tauri::Context<tauri::Wry>,
+    desk: Desk,
+    pinned: Option<PathBuf>,
+) -> Result<(), String> {
     let builder = tauri::Builder::default()
         // First, so starting a desk that already runs hands over before the other plugins start.
         .plugin(single_instance())
         .plugin(tauri_plugin_deep_link::init())
         .plugin(plugin());
-    let builder = serve_bundles(builder, manifest.apps()).map_err(|e| e.to_string())?;
-    let app = serve_modules(builder, modules.modules())
+    let builder = serve_bundles(builder, desk.manifest.apps()).map_err(|e| e.to_string())?;
+    let app = serve_modules(builder, desk.modules.modules())
         .map_err(|e| e.to_string())?
         .setup(move |app| {
             // Here, as only the desk that runs gets this far: a second start hands over first.
             if let Some(pinned) = &pinned {
-                tauri::async_runtime::spawn_blocking(forget_unpinned(&manifest, pinned));
+                tauri::async_runtime::spawn_blocking(forget_unpinned(&desk.manifest, pinned));
             }
             // Tauri panics on a setup error, so failures are reported and end the run here.
-            if let Err(error) = setup(app, manifest, modules, &left_out, icon, dev, unmanaged) {
+            if let Err(error) = setup(app, desk) {
                 report_failure(&error.to_string());
                 app.handle().exit(1);
             }
@@ -209,28 +229,33 @@ async fn desk_icon(manifest: &Manifest, fetch: &HttpFetch) -> Option<Image<'stat
     qordia_adapter_tauri::icon(&bytes.body)
 }
 
-/// Starts the desk of `manifest` with `modules`, telling the user of those `left_out`, for a
-/// developer with `dev`, and saying in its tray when the computer is `unmanaged` by policy.
-fn setup(
-    app: &mut App,
+/// A desk with its manifest and modules loaded, ready to start.
+struct Desk {
     manifest: Manifest,
     modules: Registry,
-    left_out: &[String],
+    /// The modules left out, to tell the user of.
+    left_out: Vec<String>,
     icon: Option<Image<'static>>,
+    network: Network,
+    /// Started by a developer, with dev tools.
     dev: bool,
+    /// No policy manages the computer, which the tray says.
     unmanaged: bool,
-) -> Result<(), Box<dyn Error>> {
+}
+
+fn setup(app: &mut App, desk: Desk) -> Result<(), Box<dyn Error>> {
     let pages = manage_pages(app);
     let (reports, reported) = sync_channel(Limit::QueueDepth.max());
     let tasks = tauri::async_runtime::handle().inner().clone();
     let random = Arc::new(OsRandom::default());
-    let state = match manifest.state().local {
+    let state = match desk.manifest.state().local {
         // Not the roaming folder, as Windows copies that to the user's other computers.
         LocalMode::Cache => SqliteStore::open(&app.path().app_local_data_dir()?.join("state.db"))?,
         LocalMode::Memory => SqliteStore::in_memory()?,
     };
-    let remote = manifest.state().remote.as_ref();
-    let service = remote.map(|remote| HttpStateService::new(remote.url.clone(), tasks.clone()));
+    let remote = desk.manifest.state().remote.as_ref();
+    let service = remote
+        .map(|remote| HttpStateService::new(&desk.network, remote.url.clone(), tasks.clone()));
     let service = service.transpose()?;
     let (due, dues) = sync_channel(1);
     let ports = Ports {
@@ -241,7 +266,7 @@ fn setup(
         hotkeys: hotkeys(app.handle()),
         transport: pages,
         clock: Arc::new(SystemClock),
-        idp: Arc::new(HttpIdp::new(tasks.clone(), reports.clone())?),
+        idp: Arc::new(HttpIdp::new(&desk.network, tasks.clone(), reports.clone())?),
         browser: Arc::new(SystemBrowser::new(tasks, reports)),
         secrets: Arc::new(OsKeyring::new()?),
         presence: Arc::new(OsPresence),
@@ -252,19 +277,19 @@ fn setup(
             due,
         }),
     };
-    let runtime = Arc::new(Runtime::new(manifest, modules, ports).with_dev(dev));
+    let runtime = Arc::new(Runtime::new(desk.manifest, desk.modules, ports).with_dev(desk.dev));
     grant(app, &runtime.access(), &runtime.module_access())?;
     app.manage(Arc::clone(&runtime));
     tray(
         app,
         runtime.manifest(),
         &runtime.tray_commands(),
-        icon,
-        unmanaged,
+        desk.icon,
+        desk.unmanaged,
     )?;
     #[cfg(any(windows, target_os = "linux"))]
     register_link_scheme(app);
-    runtime.left_out(left_out);
+    runtime.left_out(&desk.left_out);
     runtime.start();
     let syncing = Arc::clone(&runtime);
     let thread = thread::Builder::new().name("qordia-sync".to_owned());

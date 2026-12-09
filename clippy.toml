@@ -19,4 +19,10 @@ disallowed-methods = [
   { path = "futures::channel::mpsc::unbounded", reason = "unbounded: use futures::channel::mpsc::channel(capacity)", allow-invalid = true },
   { path = "crossbeam_channel::unbounded", reason = "unbounded: use crossbeam_channel::bounded(capacity)", allow-invalid = true },
   { path = "flume::unbounded", reason = "unbounded: use flume::bounded(capacity)", allow-invalid = true },
+  # One HTTP client builder (ADR 0012): clients come from `Network` in qordia-adapter-http.
+  # `Client::default()` cannot be listed, as Clippy does not resolve a type's trait methods.
+  { path = "reqwest::Client::new", reason = "make HTTP clients with `Network`" },
+  { path = "reqwest::Client::builder", reason = "make HTTP clients with `Network`" },
+  { path = "reqwest::ClientBuilder::new", reason = "make HTTP clients with `Network`" },
+  { path = "reqwest::get", reason = "make HTTP clients with `Network`" },
 ]

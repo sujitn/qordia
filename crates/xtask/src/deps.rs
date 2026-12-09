@@ -41,6 +41,12 @@ impl<'m> Graph<'m> {
         self.deps.get(id).map_or(&[], Vec::as_slice)
     }
 
+    /// The packages `id` depends on outside dev and build dependencies.
+    fn normal_edges(&self, id: &str) -> impl Iterator<Item = &'m str> {
+        let normal = self.edges(id).iter().filter(|(_, normal)| *normal);
+        normal.map(|&(dep, _)| dep)
+    }
+
     /// Every edge between workspace crates, dev and build included, must point inward. A crate's
     /// dev-dependency on itself, which turns on its own fakes for its tests, points nowhere.
     fn edge_violations(
@@ -62,6 +68,25 @@ impl<'m> Graph<'m> {
             .collect()
     }
 
+    /// `id`'s own normal dependencies on an HTTP client library, unless it is the crate that makes
+    /// the desk's clients.
+    fn client_violations(&self, id: &'m str) -> Vec<String> {
+        let name = self.name(id);
+        if name == layers::HTTP_CLIENT_HOME {
+            return Vec::new();
+        }
+        self.normal_edges(id)
+            .map(|dep| self.name(dep))
+            .filter(|dep| layers::is_banned(dep, &[layers::HTTP_CLIENTS]))
+            .map(|dep| {
+                let home = layers::HTTP_CLIENT_HOME;
+                format!(
+                    "{name} depends on {dep}: make HTTP clients with `Network` in {home} (ADR 0012)"
+                )
+            })
+            .collect()
+    }
+
     /// Breadth-first walk over normal edges from `start`; returns the dependency path to
     /// every banned crate.
     fn banned_paths(&self, start: &'m str, bans: Bans) -> Vec<String> {
@@ -75,8 +100,7 @@ impl<'m> Graph<'m> {
                 found.push(self.path(&parent, start, id));
                 continue;
             }
-            let normal = self.edges(id).iter().filter(|(_, normal)| *normal);
-            let unseen = normal.map(|&(dep, _)| dep).filter(|dep| seen.insert(*dep));
+            let unseen = self.normal_edges(id).filter(|dep| seen.insert(*dep));
             for dep in unseen {
                 parent.insert(dep, id);
                 queue.push_back(dep);
@@ -126,6 +150,7 @@ fn rust_violations(meta: &Metadata) -> Vec<String> {
             continue;
         };
         violations.extend(graph.edge_violations(&package.id, layer, &layer_by_id));
+        violations.extend(graph.client_violations(&package.id));
         let bans = layers::banned_for(&package.name, layer);
         for path in graph.banned_paths(&package.id, bans) {
             violations.push(format!(
@@ -223,6 +248,30 @@ mod tests {
             vec![
                 "qordia-fdc3 (Domain) must not depend on qordia-adapter-sqlite (Adapter): \
                  dependencies point inward only"
+            ]
+        );
+    }
+
+    #[test]
+    fn only_the_http_adapter_depends_on_an_http_client() {
+        let g = graph(&[
+            ("qordia-adapter-http", "reqwest"),
+            ("qordia-state-server", "qordia-adapter-http"),
+            ("qordia-adapter-sqlite", "hyper-util"),
+        ]);
+        assert_eq!(
+            g.client_violations("qordia-adapter-http"),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            g.client_violations("qordia-state-server"),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            g.client_violations("qordia-adapter-sqlite"),
+            vec![
+                "qordia-adapter-sqlite depends on hyper-util: make HTTP clients with `Network` in \
+                 qordia-adapter-http (ADR 0012)"
             ]
         );
     }

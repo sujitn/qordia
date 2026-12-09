@@ -105,6 +105,10 @@ impl Browser for SystemBrowser {
         // `pnpm test:sign-in` is the browser. Release builds do not have this.
         #[cfg(debug_assertions)]
         if let Ok(test) = std::env::var("QORDIA_TEST_BROWSER") {
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "a stand-in for the user's browser, on loopback"
+            )]
             let visit = reqwest::Client::new().post(test).body(page.to_string());
             self.tasks.spawn(visit.send());
             return Ok(());

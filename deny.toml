@@ -23,6 +23,8 @@ allow = [
   "BSD-2-Clause",
   "BSD-3-Clause",
   "CC0-1.0",
+  # aws-lc-rs and rustls-webpki, behind rustls (E3).
+  "ISC",
   "MIT",
   "MIT-0",
   "MPL-2.0",

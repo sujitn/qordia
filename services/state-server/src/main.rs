@@ -18,7 +18,7 @@ use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 use std::time::UNIX_EPOCH;
 
-use qordia_adapter_http::{FETCH_TIMEOUT, HttpFetch};
+use qordia_adapter_http::{FETCH_TIMEOUT, HttpFetch, Network};
 use qordia_adapter_postgres::PostgresStore;
 use qordia_core::{Clean, Clock, Timestamp, describe};
 use tokio::net::TcpListener;
@@ -50,7 +50,7 @@ fn serve() -> Result<(), Box<dyn Error>> {
     let access = Access {
         issuer: setting("QORDIA_ISSUER")?,
         audience: setting("QORDIA_AUDIENCE")?,
-        fetch: HttpFetch::new(FETCH_TIMEOUT)?,
+        fetch: HttpFetch::new(&Network::new()?, FETCH_TIMEOUT)?,
         clock: Arc::new(SystemClock),
         keys: Mutex::new(Keys {
             asked: Timestamp::EPOCH,

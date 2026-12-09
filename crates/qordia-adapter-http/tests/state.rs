@@ -9,7 +9,7 @@ use axum::Router;
 use axum::extract::{ConnectInfo, State};
 use axum::http::{StatusCode, Uri};
 use axum::response::IntoResponse;
-use qordia_adapter_http::HttpStateService;
+use qordia_adapter_http::{HttpStateService, Network};
 use qordia_auth::AccessToken;
 use qordia_runtime::StateService;
 use qordia_workspace::fakes::place;
@@ -48,7 +48,8 @@ fn service(tasks: &Runtime) -> (Url, Peers) {
 fn a_connection_serves_requests_sent_close_together_but_not_one_after_a_pause() {
     let tasks = Runtime::new().unwrap();
     let (url, peers) = service(&tasks);
-    let service = HttpStateService::new(url, tasks.handle().clone()).unwrap();
+    let network = Network::new().unwrap();
+    let service = HttpStateService::new(&network, url, tasks.handle().clone()).unwrap();
     let (store, _) = service.open(AccessToken::new("a.b.c".to_owned())).unwrap();
     let place = place(&PlatformId::parse("acme").unwrap(), SyncedKind::State);
     let key = Key::parse("app/a/b").unwrap();
