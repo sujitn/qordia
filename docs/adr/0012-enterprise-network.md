@@ -3,7 +3,7 @@
 - Status: accepted
 - Date: 2026-12-09
 - Milestone: E3
-- Changes: ADR 0010 (two more calls in `qordia-sys-windows`), ADR 0011 (settings that grant)
+- Changes: ADR 0010 (WinHTTP and SSPI calls in `qordia-sys-windows`), ADR 0011 (settings that grant)
 
 ## Context
 
@@ -54,40 +54,67 @@ setting is unset, the runtime never presents a certificate. macOS (the Keychain)
 
 ### Proxies
 
-For each URL, the runtime uses the proxy the OS would use:
+For each https URL, the runtime uses the proxy the OS would use:
 
-1. The `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` environment variables, when set, for
-   developers and CI.
-2. Windows: WinHTTP with the user's settings: the fixed proxy and its bypass list, the PAC
-   file, and WPAD. One lookup runs at a time, each for at most 5 s, and the answer is cached per
-   host.
-3. macOS: the fixed proxy in System Settings. PAC and WPAD come with M9.
+1. The `HTTPS_PROXY` (or `ALL_PROXY`) and `NO_PROXY` environment variables, as curl reads them,
+   when set, for developers and CI. `NO_PROXY` alone also applies before the system's settings.
+2. Windows: WinHTTP with the user's settings: the PAC file, perhaps found by WPAD, and failing
+   that, the fixed proxy and its bypass list. Lookups run off the async threads, one at a time.
+   A request waits 5 s at most for one, and then uses the fixed proxy; the answer, when it comes
+   (WinHTTP has 30 s to fetch the PAC file), is kept for the next. An answer is kept per server
+   for 5 minutes. When WPAD finds no PAC file, every server uses the fixed proxy for 5 minutes, so
+   that a desk on a network without WPAD does not wait for it server by server; when the PAC file
+   fails otherwise, for 30 s. The PAC file is asked about `https://host/`, without the default
+   port, as browsers ask.
+3. macOS: the proxies in System Settings, as reqwest reads them. PAC and WPAD come with M9.
+4. Elsewhere: the variables only.
 
-Loopback is always direct. The desk has no proxy setting of its own. Microsoft says WebView2's
+On Windows the runtime's tunnel, below, finds these proxies. Elsewhere reqwest finds them, and
+signs in with Basic only, from the proxy's URL.
+
+WinHTTP leaves out a `DIRECT` that follows proxies in a PAC answer (`PROXY a; PROXY b; DIRECT`
+gives `a;b`), and reads a SOCKS proxy as direct. So the runtime tries the proxies in turn, and
+never falls back to direct after them. The tunnel speaks plain HTTP to proxies, so it leaves out a
+proxy reached over TLS (`HTTPS h:443`). A fixed proxy given per scheme with none for https means
+direct, as in Windows, but a list of only proxies the tunnel cannot use gives no way at all.
+
+On Windows, loopback is always direct; elsewhere, as `NO_PROXY` says, as curl has it. The desk has
+no proxy setting of its own. Microsoft says WebView2's
 proxy switches are not for production, so pages can only follow Windows' settings, and a proxy
 for the runtime alone would split the desk.
 
 ### The tunnel
 
 reqwest sends a fixed `Proxy-Authorization` and keeps its connections private, so it cannot answer
-a proxy's 407 with Negotiate or NTLM, which take several legs on one connection. So the runtime's
-clients send every request through a proxy on loopback inside the runtime. That proxy wants a
-secret made for each run. For each CONNECT it:
+a proxy's 407 with Negotiate or NTLM, which take several legs on one connection. So on Windows the
+runtime's clients send every https request through a proxy on loopback inside the runtime, which
+runs on threads of its own until the last client is dropped. Clients give it a 256-bit secret made
+for each run, so other programs on the computer cannot use it. For each CONNECT it:
 
-- resolves the upstream proxy for the host, as above;
-- answers a 407 itself. For Negotiate or NTLM it uses SSPI as the logged-on user, so no password
-  is kept. It sends Basic only with credentials written in the proxy's URL;
-- tries the next proxy of a PAC answer (`PROXY a; PROXY b; DIRECT`) when one fails;
+- finds the proxies for the server, as above;
+- answers a 407 itself. For Negotiate (Kerberos, or NTLM inside SPNEGO off a domain) or NTLM it
+  uses SSPI as the logged-on user, so no password is kept, and when the proxy refuses Negotiate,
+  it tries NTLM if the proxy offers it, as browsers do. It sends Basic only with credentials
+  written in the proxy's URL, with the first request. It reads past the body of a 407, by its
+  length or its chunks, so that a sign-in keeps its connection;
+- tries the next proxy when one fails;
 - then copies bytes both ways, so TLS stays end to end and the tunnel never sees plain text.
 
-It takes only CONNECT, as the desk uses plain `http` only to loopback, which goes direct. Its caps
-(tunnels at once, header bytes, handshake time, legs of sign-in) are in `limits.rs`.
+A connection it cannot open fails with a 502, which each adapter reports as its own "cannot be
+reached" error, so a sign-in reads it as the provider out of reach. It takes only CONNECT, as the
+desk uses plain `http` only to loopback, which goes direct. Its caps are in `limits.rs`: tunnels
+at once (past them a connection is closed, and the desk logs it), bytes of a head and of a 407's
+body, proxies tried, requests to one proxy (five: Negotiate refused, then NTLM), bypass entries,
+servers kept and requests waiting on a lookup (past them, a request uses the fixed proxy). A
+client has 10 s to say where to, and opening a connection, sign-in included, has 30 s.
 
 ### Native calls
 
 WinHTTP's proxy lookup and SSPI's Negotiate are system calls no safe crate wraps. They go in
-`qordia-sys-windows`, as two safe functions, under ADR 0010's rules. Kerberos proxy sign-in on
-macOS (GSS-API) comes with M9.
+`qordia-sys-windows` under ADR 0010's rules, as `proxy_settings`, `pac_answer` and `Negotiate`,
+which hand back what Windows writes. The adapter reads those strings, so the unsafe code stays
+small. Kerberos needs a domain, so it is tested by hand. Kerberos proxy sign-in on macOS
+(GSS-API) comes with M9.
 
 ### Settings that grant
 
@@ -136,6 +163,7 @@ no new state. Setting the clock back lengthens the grace, as it does `maxMinutes
   There is no switch to turn it off yet.
 - The runtime holds a proxy on loopback. Only the runtime knows its secret.
 - On macOS, PAC, WPAD, Kerberos proxy sign-in and client certificates wait for M9. Until then,
-  macOS uses the fixed proxy with Basic, and refuses a Negotiate challenge with a clear error.
+  macOS uses the fixed proxy in System Settings, with Basic only from `HTTPS_PROXY`, and a proxy
+  that asks for Negotiate reads as out of reach.
 - Kerberos itself, TPM and smart-card keys, and integrated sign-in on premises need a domain or
   hardware, so they are tested by hand, not in CI.

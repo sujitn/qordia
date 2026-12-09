@@ -52,7 +52,7 @@ Rust (`crates/`):
   - `qordia-adapter-policy`: `PolicySource` from the Windows registry, macOS managed preferences and `/etc/qordia/policy.json`
   - `qordia-adapter-bridge`: `Transport` over a local authenticated WebSocket (FDC3 Desktop Agent Communication Protocol), used by `@qordia/node` and out-of-process extensions
 - `qordia-sys-*`: system calls that no safe crate wraps, and nothing else, behind a safe API. These are the only crates where `unsafe` code may appear: each call allows it per function and documents each block with `// SAFETY:` (ADR 0010).
-  - `qordia-sys-windows`: app bars over `SHAppBarMessage`, so the dock can keep an edge of the screen
+  - `qordia-sys-windows`: app bars over `SHAppBarMessage`, so the dock can keep an edge of the screen; the proxies WinHTTP names for a URL; and signing in to a proxy as the logged-on user through SSPI
 - `qordia-plugin-*`: thin Tauri plugins for features built into the official runtime (snapping, hotkeys, tray). Third parties do not need these; see "extension tiers" below.
 - `xtask`: repo automation (`cargo xtask check`, codegen, dependency-direction check, release artifacts).
 

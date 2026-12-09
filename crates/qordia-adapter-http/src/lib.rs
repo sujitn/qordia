@@ -156,6 +156,28 @@ impl Fetch for HttpFetch {
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_server_behind_a_proxy_out_of_reach_cannot_be_reached() {
+        let fetch = HttpFetch::new(&Network::cut_off(), FETCH_TIMEOUT).unwrap();
+        let url = Url::parse("https://modules.qordia.test/a.json").unwrap();
+        let error = fetch.fetch(&url, 1024).await.unwrap_err();
+        assert!(matches!(error, FetchError::Failed(_)), "{error:?}");
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn loopback_is_reached_directly() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let fetch = HttpFetch::new(&Network::cut_off(), FETCH_TIMEOUT).unwrap();
+        let url = Url::parse(&format!("https://127.0.0.1:{port}/a.json")).unwrap();
+        let fetching = tokio::spawn(async move { fetch.fetch(&url, 1024).await });
+        let reached = tokio::time::timeout(Duration::from_secs(10), listener.accept()).await;
+        assert!(reached.is_ok_and(|accepted| accepted.is_ok()));
+        fetching.abort();
+    }
+
     #[test]
     fn a_large_body_is_given_the_time_the_slowest_link_needs() {
         let fetch = HttpFetch::new(&Network::new(&[], &[]).unwrap(), FETCH_TIMEOUT).unwrap();

@@ -3983,11 +3983,16 @@ name = "qordia-adapter-http"
 version = "0.0.0"
 dependencies = [
  "axum",
+ "base64 0.23.1",
+ "getrandom 0.4.3",
+ "httparse",
+ "hyper-util",
  "jsonwebtoken",
  "qordia-auth",
  "qordia-core",
  "qordia-manifest",
  "qordia-runtime",
+ "qordia-sys-windows",
  "qordia-types",
  "qordia-workspace",
  "rcgen",

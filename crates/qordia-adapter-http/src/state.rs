@@ -281,3 +281,30 @@ impl StateStore for HttpStore {
         })
     }
 }
+
+#[cfg(all(test, windows))]
+mod tests {
+    use qordia_workspace::SyncedKind;
+    use qordia_workspace::fakes::place;
+    use tokio::runtime::Runtime;
+
+    use super::*;
+
+    #[test]
+    fn a_service_behind_a_proxy_out_of_reach_is_unavailable() {
+        let tasks = Runtime::new().unwrap();
+        let url = Url::parse("https://state.qordia.test/").unwrap();
+        let service = HttpStateService::new(&Network::cut_off(), url, tasks.handle().clone());
+        let opened = service.unwrap().open(AccessToken::new("a.b.c".to_owned()));
+        let place = place(&PlatformId::parse("acme").unwrap(), SyncedKind::State);
+        let key = Key::parse("app/a/b").unwrap();
+        let failed = match opened {
+            Ok((store, _)) => store.read(&place, &key).err(),
+            Err(error) => Some(error),
+        };
+        assert!(
+            matches!(failed, Some(StoreError::Unavailable(_))),
+            "{failed:?}"
+        );
+    }
+}

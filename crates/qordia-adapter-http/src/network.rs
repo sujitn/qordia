@@ -3,6 +3,8 @@
 
 #[cfg(windows)]
 mod store;
+#[cfg(windows)]
+mod tunnel;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -13,11 +15,17 @@ use rustls::client::ResolvesClientCert;
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::CertificateDer;
 use rustls_platform_verifier::Verifier;
+#[cfg(windows)]
+use tunnel::Tunnel;
 
-/// How the desk reaches servers: TLS that trusts what the operating system trusts.
+/// How the desk reaches servers: TLS that trusts what the operating system trusts, through the
+/// proxies the computer's settings name. On Windows, those are found by the tunnel, which runs
+/// until the last client made here is dropped. Elsewhere reqwest finds them.
 #[derive(Debug)]
 pub struct Network {
     tls: ClientConfig,
+    #[cfg(windows)]
+    tunnel: Arc<Tunnel>,
 }
 
 /// Why the desk cannot reach the network at all.
@@ -29,25 +37,39 @@ impl Network {
     /// The network as the operating system sees it: its certificate checks, which trust the roots
     /// IT installs on the computer, and also `roots`, each a certificate as DER. A root the system
     /// refuses is logged and left out. When a server asks, it presents the user's certificate from
-    /// one of `client_issuers`, parts of issuers' names, if any qualifies.
+    /// one of `client_issuers`, parts of issuers' names, if any qualifies. Requests go through the
+    /// proxies the computer's settings name, or `HTTPS_PROXY` when it is set.
     ///
     /// # Errors
     ///
-    /// [`NetworkError`] when the operating system's certificate checks cannot be used.
+    /// [`NetworkError`] when the operating system's certificate checks cannot be used, or the
+    /// tunnel to the proxies cannot start.
     pub fn new(roots: &[&[u8]], client_issuers: &[&str]) -> Result<Self, NetworkError> {
-        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-        let failed = |error: rustls::Error| NetworkError(error.to_string());
-        let verifier = verifier(roots, &provider).map_err(failed)?;
-        let tls = ClientConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()
-            .map_err(failed)?
-            .dangerous()
-            .with_custom_certificate_verifier(Arc::new(verifier));
-        let tls = match client(client_issuers) {
-            Some(resolver) => tls.with_client_cert_resolver(resolver),
-            None => tls.with_no_client_auth(),
-        };
-        Ok(Self { tls })
+        let tls = tls(roots, client_issuers)?;
+        #[cfg(windows)]
+        let tunnel = Tunnel::for_computer().map_err(|error| NetworkError(error.to_string()))?;
+        Ok(Self {
+            tls,
+            #[cfg(windows)]
+            tunnel: Arc::new(tunnel),
+        })
+    }
+
+    /// A network whose one proxy is out of reach, so that every request through it fails.
+    #[cfg(test)]
+    #[cfg(windows)]
+    pub(crate) fn cut_off() -> Self {
+        Self::through(Tunnel::through(&tunnel::unreachable()).unwrap())
+    }
+
+    /// A network that goes through `tunnel`.
+    #[cfg(test)]
+    #[cfg(windows)]
+    fn through(tunnel: Tunnel) -> Self {
+        Self {
+            tls: tls(&[], &[]).unwrap(),
+            tunnel: Arc::new(tunnel),
+        }
     }
 
     /// A client that follows `redirects`, gives up on a request after `timeout`, and keeps its
@@ -68,7 +90,10 @@ impl Network {
         connections: Connections,
         silence: Option<Duration>,
     ) -> Result<reqwest::Client, NetworkError> {
-        let client = reqwest::Client::builder()
+        let client = reqwest::Client::builder();
+        #[cfg(windows)]
+        let client = client.proxy(Tunnel::proxy(&self.tunnel));
+        let client = client
             .tls_backend_preconfigured(self.tls.clone())
             .redirect(redirects)
             .timeout(timeout);
@@ -85,6 +110,23 @@ impl Network {
             .build()
             .map_err(|error| NetworkError(error.to_string()))
     }
+}
+
+/// TLS that the operating system checks, trusting `roots` too, and presenting a certificate from
+/// one of `client_issuers` when a server asks.
+fn tls(roots: &[&[u8]], client_issuers: &[&str]) -> Result<ClientConfig, NetworkError> {
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let failed = |error: rustls::Error| NetworkError(error.to_string());
+    let verifier = verifier(roots, &provider).map_err(failed)?;
+    let tls = ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(failed)?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(verifier));
+    Ok(match client(client_issuers) {
+        Some(resolver) => tls.with_client_cert_resolver(resolver),
+        None => tls.with_no_client_auth(),
+    })
 }
 
 /// The operating system's certificate checks, trusting `roots` too. If the system refuses them,
