@@ -58,7 +58,7 @@ pub struct Policy {
         skip_serializing_if = "::std::option::Option::is_none"
     )]
     pub manifest_signing_keys: ::std::option::Option<Strings>,
-    ///How long, in minutes, a desk keeps working when it cannot reach its identity provider, as when the network or a proxy is down, counted from when the provider last confirmed the session. Then the session expires, and the user signs in again once the provider answers. A desk that starts, or whose computer wakes, after that time asks the user to sign in too. A running desk that reaches its provider never locks for this. The desk checks at half this time, but only every 5 to 25 minutes: under 10, a restart may ask the user to sign in, and under 5, a session may last up to 6 minutes without the provider. Not set: no limit.
+    ///How long, in minutes, a desk keeps working when it cannot reach its identity provider, as when the network or a proxy is down, counted from when the provider last confirmed the session. Once this time is over and the provider has then been out of reach for a minute, the session expires, and the user signs in again once the provider answers. A desk that starts after this time asks the user to sign in too. A running desk that reaches its provider never locks for this. The desk checks 5 minutes before this time is over, and no more often than every 5 minutes: at 0, every restart asks the user to sign in, and under 10 a restart may; under 5, a session may last up to 6 minutes without the provider. Not set: no limit.
     #[serde(
         rename = "OfflineGraceMinutes",
         skip_serializing_if = "::std::option::Option::is_none"

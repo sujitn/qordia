@@ -95,6 +95,15 @@ impl Session {
             _ => None,
         }
     }
+
+    pub(crate) fn live_mut(&mut self) -> Option<&mut Live> {
+        match self {
+            Self::Active(active) | Self::Refreshing(Refreshing { active, .. }) => {
+                Some(&mut active.live)
+            }
+            _ => None,
+        }
+    }
 }
 
 /// Who is signed in, and their tokens. Only an active or refreshing session has one.

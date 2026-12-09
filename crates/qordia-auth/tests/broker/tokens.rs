@@ -96,14 +96,14 @@ fn one_api_that_wants_more_of_the_user_does_not_lock_the_desk() {
 #[test]
 fn the_provider_hears_from_an_idle_desk() {
     let mut desk = signed_in();
-    desk.pass(Duration::from_mins(24));
+    desk.wait(Duration::from_mins(24));
     assert!(desk.take().is_empty());
-    desk.pass(Duration::from_mins(1));
+    desk.wait(Duration::from_mins(1));
     let (id, _, scopes) = desk.sent_refresh();
     assert_eq!(scopes, "offline_access openid");
     desk.report(id, Err(IdpError::Unreachable("offline".to_owned())));
     assert!(desk.take().is_empty(), "the next try waits its turn");
-    desk.pass(Duration::from_mins(1));
+    desk.wait(Duration::from_mins(1));
     let (id, _) = desk.sent();
     desk.report(id, Err(IdpError::Ended("disabled".to_owned())));
     assert_eq!(desk.broker.state(), SessionState::Expired);
@@ -161,7 +161,7 @@ fn a_lost_answer_fails_the_calls_that_wait_for_it() {
     let mut desk = signed_in();
     desk.ask("trades", 1);
     desk.sent();
-    desk.pass(Duration::from_mins(2));
+    desk.wait(Duration::from_mins(2));
     assert!(matches!(
         desk.replies()[..],
         [(1, Err(AuthError::Provider(_)))]

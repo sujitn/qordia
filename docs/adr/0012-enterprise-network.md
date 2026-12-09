@@ -101,23 +101,25 @@ as 0.
 ### Offline grace
 
 The broker keeps, with the session, when the provider last confirmed it: at sign-in or a refresh.
-A desk that could not ask the provider for longer than the grace, as it was not running or the
-computer slept, starts or wakes with the session expired, whether or not the provider answers now.
-A running desk ends the session only when that time is longer ago than the grace and its requests
-to the provider have failed for a minute, the last being its own check of the session, which
-comes within a minute of any failed request. A request fails when the provider cannot be reached
-or sends what no provider sends, as a captive portal's page; a provider that refuses or ends a
-token has answered. So a running desk that reaches its provider never locks for this, whatever
-the value, even 0, and nor does one whose proxy has a moment's trouble, or whose network is still
-coming up after the computer wakes. A restart does not lengthen the grace, as the time is kept.
+A kept session that the provider last confirmed longer ago than the grace does not start: the
+user signs in again, whether or not the provider answers now. A running desk ends the session
+once the grace is over and its requests to the provider have then failed for a minute, the last
+being its own check of the session. A request fails when the provider cannot be reached or sends
+what no provider sends, as a captive portal's page; a provider that refuses or ends a token has
+answered. So a running desk that reaches its provider never locks for this, whatever the value,
+even 0, and nor does one whose proxy has a moment's trouble. A desk that wakes asks the provider
+at once, and its network gets a minute to come up: an outage from before the sleep counts no
+more. A restart does not lengthen the grace, as the time is kept.
 
-The desk asks the provider about the session at half the grace, so that a desk that was in touch
-may be restarted or sleep for the other half, but only every 5 to 25 minutes, so that a fleet of
-desks does not load the provider. So under 10 minutes a restart may ask the user to sign in, and
-under 5 a session may last up to 6 minutes after the provider was last heard from. Until it ends
-the session stays `active`, and apps get the tokens they already have. Then it expires: apps see
-`expired`, as for a session at its longest, and the IPC API gets no new state. Setting the clock
-back lengthens the grace, as it does `maxMinutes`.
+The desk asks the provider about the session 5 minutes before the grace is over, so that a desk
+in touch with it may be down that long, as for a restart. It asks no more often than every 5
+minutes, so that a fleet of desks does not load the provider, and at least every 25. After a
+failure it asks again a minute later, then at gaps that double up to 5 minutes, as the grace
+ends, and a minute after that. So at 0 every restart asks the user to sign in, and under 10 a
+restart may. A session lasts a minute past the grace without the provider, or 6 minutes for a
+grace under 5. Until it ends the session stays `active`, and apps get the tokens they already
+have. Then it expires: apps see `expired`, as for a session at its longest, and the IPC API gets
+no new state. Setting the clock back lengthens the grace, as it does `maxMinutes`.
 
 ## Consequences
 

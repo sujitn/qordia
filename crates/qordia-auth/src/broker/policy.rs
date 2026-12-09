@@ -4,7 +4,7 @@ use core::time::Duration;
 
 use qordia_core::Timestamp;
 
-use super::{Broker, FASTEST_KEEP_ALIVE, Input, KEEP_ALIVE, RETRY};
+use super::{Broker, Input};
 use crate::error::AuthError;
 use crate::ports::IdpError;
 use crate::session::{Live, Session, Why};
@@ -15,7 +15,23 @@ const SIGN_IN_TIMEOUT: Duration = Duration::from_mins(10);
 /// How long the desk waits for a token. The adapter gives up long before.
 const REFRESH_TIMEOUT: Duration = Duration::from_mins(2);
 
-/// The computer slept if there was no tick for this long.
+/// The provider hears from the desk at least this often, which keeps a session there from ending
+/// for idleness, and notices one that was ended.
+const KEEP_ALIVE: Duration = Duration::from_mins(25);
+
+/// The provider hears from the desk no more often than this, however short the offline grace, so
+/// that a fleet of desks does not load it.
+const FASTEST_KEEP_ALIVE: Duration = Duration::from_mins(5);
+
+/// Under an offline grace, the provider hears from the desk at least this long before the grace
+/// is over, so that a desk in touch with it may be down that long, as for a restart, and keep its
+/// session.
+const GRACE_MARGIN: Duration = Duration::from_mins(5);
+
+/// How soon the desk tries again when the provider could not be reached.
+const RETRY: Duration = Duration::from_mins(1);
+
+/// The computer slept if there was no tick, or no input, for this long.
 const ASLEEP: Duration = Duration::from_mins(1);
 
 impl<W> Broker<W> {
@@ -45,15 +61,17 @@ impl<W> Broker<W> {
         }
     }
 
-    /// Whether the computer has just woken, as nothing came for [`ASLEEP`]. Its network may still
-    /// be coming up, so an outage from before counts no more.
-    pub(super) fn notice_wake(&mut self, now: Timestamp) -> bool {
+    /// A computer that has just woken, as nothing came for [`ASLEEP`], may still be bringing its
+    /// network up, so an outage from before it slept counts no more. Much may have changed
+    /// meanwhile, so the desk asks the provider about the session at once.
+    pub(super) fn notice_wake(&mut self, now: Timestamp) {
         let seen = self.seen.replace(now);
-        let woke = seen.is_some_and(|seen| now.saturating_since(seen) >= ASLEEP);
-        if woke {
+        if seen.is_some_and(|seen| now.saturating_since(seen) >= ASLEEP) {
             self.failing_since = None;
+            if let Some(live) = self.session.live_mut() {
+                live.due = live.due.min(now);
+            }
         }
-        woke
     }
 
     /// How long the user has been idle. No ticks come while the computer sleeps, and what wakes it
@@ -72,12 +90,11 @@ impl<W> Broker<W> {
         &mut self,
         session: Session,
         idle: Duration,
-        woke: bool,
         now: Timestamp,
     ) -> Session {
         let why = session
             .live()
-            .and_then(|live| self.overdue(live, idle, woke, now));
+            .and_then(|live| self.overdue(live, idle, now));
         match (session, why) {
             (Session::Active(active), Some(why)) => Session::Locked(self.end(active.lock(why))),
             (Session::Refreshing(it), Some(why)) => Session::Locked(self.end(it.lock(why))),
@@ -85,41 +102,62 @@ impl<W> Broker<W> {
         }
     }
 
-    /// Whether the desk may start with the session `live` of an earlier run.
+    /// Whether the desk may start with the session `live` of an earlier run. It may not when the
+    /// provider last confirmed it longer ago than the offline grace, as the desk could not ask
+    /// meanwhile, whether or not the provider answers now.
     pub(super) fn may_go_on(&self, live: &Live, now: Timestamp) -> bool {
         self.auth.idle.is_none()
-            && self.overdue(live, Duration::ZERO, true, now).is_none()
+            && self.overdue(live, Duration::ZERO, now).is_none()
+            && !self.unconfirmed(live, now)
             && live.scopes == self.scopes()
     }
 
-    /// How long the desk may go without asking the provider: half the offline grace, within
-    /// limits, so that a desk that was in touch may be restarted or sleep for the other half.
+    /// How long the desk may go without asking the provider: until [`GRACE_MARGIN`] before the
+    /// offline grace is over, within limits.
     pub(super) fn keep_alive(&self) -> Duration {
-        let within = |grace: Duration| (grace / 2).clamp(FASTEST_KEEP_ALIVE, KEEP_ALIVE);
-        self.auth.offline.map_or(KEEP_ALIVE, within)
+        let within = |grace: Duration| grace.saturating_sub(GRACE_MARGIN);
+        let wanted = self.auth.offline.map_or(KEEP_ALIVE, within);
+        wanted.clamp(FASTEST_KEEP_ALIVE, KEEP_ALIVE)
     }
 
     /// Whether the desk, whose requests to the provider have failed `since` then, has been cut
-    /// off from it for too long: for [`RETRY`] at least, and longer than the offline grace since
-    /// the provider last confirmed the session `live`. So one failure never ends it, as when the
-    /// computer has just woken or a proxy has a moment's trouble.
+    /// off from it for too long: its offline grace is over, and its requests have failed for
+    /// [`RETRY`] since. So one failure never ends the session, as when a proxy has a moment's
+    /// trouble.
     pub(super) fn cut_off(&self, live: &Live, since: Timestamp, now: Timestamp) -> bool {
-        let Some(grace) = self.auth.offline else {
-            return false;
-        };
-        now.saturating_since(since) >= RETRY && now.saturating_since(live.heard) >= grace
+        let ends = self.grace_ends(live);
+        ends.is_some_and(|ends| now >= since.max(ends).saturating_add(RETRY))
     }
 
-    /// Why the desk's policy locks it, if it does. A desk that has just started or `woke` could
-    /// not ask the provider meanwhile, so it locks too when the provider last confirmed the
-    /// session longer ago than the offline grace.
-    fn overdue(&self, live: &Live, idle: Duration, woke: bool, now: Timestamp) -> Option<Why> {
+    /// When to ask about the session `live` again, after a request failed at `now` in an outage
+    /// under way `since` then. The trouble may be brief, so after a gap that doubles from
+    /// [`RETRY`] to [`FASTEST_KEEP_ALIVE`]; but also as the offline grace ends, and once it has,
+    /// when the desk would be [`Self::cut_off`].
+    pub(super) fn ask_again(&self, live: &Live, since: Timestamp, now: Timestamp) -> Timestamp {
+        let gap = now.saturating_since(since).clamp(RETRY, FASTEST_KEEP_ALIVE);
+        let next = now.saturating_add(gap);
+        match self.grace_ends(live) {
+            Some(ends) if now >= ends => since.max(ends).saturating_add(RETRY),
+            Some(ends) => next.min(ends),
+            None => next,
+        }
+    }
+
+    /// Whether the provider last confirmed the session `live` longer ago than the offline grace.
+    fn unconfirmed(&self, live: &Live, now: Timestamp) -> bool {
+        self.grace_ends(live).is_some_and(|ends| now >= ends)
+    }
+
+    /// When the offline grace of the session `live` is over, if there is one.
+    fn grace_ends(&self, live: &Live) -> Option<Timestamp> {
+        let grace = self.auth.offline?;
+        Some(live.heard.saturating_add(grace))
+    }
+
+    /// Why the desk's policy locks it, if it does.
+    fn overdue(&self, live: &Live, idle: Duration, now: Timestamp) -> Option<Why> {
         let age = now.saturating_since(live.since);
         if self.auth.longest.is_some_and(|longest| age >= longest) {
-            return Some(Why::Expired);
-        }
-        let unheard = now.saturating_since(live.heard);
-        if woke && self.auth.offline.is_some_and(|grace| unheard >= grace) {
             return Some(Why::Expired);
         }
         // Signing in may take a while without the keyboard or mouse, on a phone for example.

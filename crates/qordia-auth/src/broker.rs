@@ -23,17 +23,6 @@ use crate::secret::{AccessToken, RefreshToken};
 use crate::session::{Active, Exchange, Live, Refreshing, Session, SignedOut, Why};
 use crate::stored;
 
-/// The provider hears from the desk at least this often, which keeps a session there from ending
-/// for idleness, and notices one that was ended.
-const KEEP_ALIVE: Duration = Duration::from_mins(25);
-
-/// The provider hears from the desk no more often than this, however short the offline grace, so
-/// that a fleet of desks does not load it.
-const FASTEST_KEEP_ALIVE: Duration = Duration::from_mins(5);
-
-/// How soon the desk tries again when the provider could not be reached.
-const RETRY: Duration = Duration::from_mins(1);
-
 /// Why an answer of the wrong kind is refused.
 const UNASKED: &str = "it answers another request";
 
@@ -98,8 +87,7 @@ pub struct Broker<W> {
     waiting: Vec<(AppScopes, W)>,
     /// The last tick, and how long the user had been idle then.
     ticked: Option<(Timestamp, Duration)>,
-    /// When the last input came. A minute without one, when ticks come twice a second, means the
-    /// computer slept.
+    /// When the last input of any kind came.
     seen: Option<Timestamp>,
     /// When requests to the provider began to fail, in the outage under way.
     failing_since: Option<Timestamp>,
@@ -164,9 +152,9 @@ impl<W> Broker<W> {
 
     /// Takes one input at `now`, and returns what to do.
     pub fn handle(&mut self, now: Timestamp, input: Input<W>) -> Vec<Action<W>> {
-        let woke = self.notice_wake(now);
+        self.notice_wake(now);
         let session = mem::replace(&mut self.session, Session::SignedOut(SignedOut::default()));
-        let session = self.keep_to_policy(session, self.idle(&input, now), woke, now);
+        let session = self.keep_to_policy(session, self.idle(&input, now), now);
         self.session = match input {
             Input::Start(stored) => self.start(session, stored.as_ref(), now),
             Input::SignIn {
@@ -324,11 +312,14 @@ impl<W> Broker<W> {
         };
         // A provider that refuses or ends a token has answered. One out of reach, or an answer it
         // cannot have sent, as a captive portal's page, has not: then the session itself is asked
-        // about within a minute, however often apps call, and only its answer may end it.
+        // about again, however often apps call, and only its answer may end it.
         let offline = matches!(error, IdpError::Unreachable(_) | IdpError::Invalid(_));
         if offline {
             let since = *self.failing_since.get_or_insert(now);
-            active.live.due = active.live.due.min(now.saturating_add(RETRY));
+            active.live.due = active
+                .live
+                .due
+                .min(self.ask_again(&active.live, since, now));
             if scopes.0.is_empty() && self.cut_off(&active.live, since, now) {
                 return Session::Locked(self.end(active.lock(Why::Expired)));
             }
@@ -369,7 +360,7 @@ impl<W> Broker<W> {
 
     /// Keeps the session for the desk's next start, if it may go on then.
     fn save(&mut self, live: &Live) {
-        if self.auth.idle.is_none() {
+        if self.may_go_on(live, live.heard) {
             self.actions.extend(stored::write(live).map(Action::Save));
         }
     }

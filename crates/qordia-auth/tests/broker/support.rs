@@ -73,9 +73,22 @@ impl Desk {
         core::mem::take(&mut self.actions)
     }
 
+    /// The computer ticks once after `time`: after a minute or more, as when it wakes.
     pub(crate) fn pass(&mut self, time: Duration) {
         self.now = self.now.saturating_add(time);
         self.give(Input::Tick(Duration::ZERO));
+    }
+
+    /// The computer stays awake for `time`, and ticks every 30 seconds.
+    pub(crate) fn wait(&mut self, time: Duration) {
+        let until = self.now.saturating_add(time);
+        while self.now < until {
+            self.pass(
+                until
+                    .saturating_since(self.now)
+                    .min(Duration::from_secs(30)),
+            );
+        }
     }
 
     /// Nobody touches the computer for `time`.
