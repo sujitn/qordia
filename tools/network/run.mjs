@@ -5,7 +5,9 @@
 // reaches it through a proxy that signs the Windows user in, which leaves TLS end to end.
 // Last, it signs in and saves through mitmproxy, which wants a password and inspects TLS with a CA
 // that only `CustomCAs` trusts, or in CI the computer's store. Without the CA or the password, it
-// gets nowhere. Windows only, with Python on the PATH for the proxies (`proxies.mjs`).
+// gets nowhere. Where the logon cannot hold a key in the user's store, as on the CI runner, the
+// checks with a client certificate do not run, and it says so. Windows only, with Python on the
+// PATH for the proxies (`proxies.mjs`).
 import { deepEqual, ok } from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -38,6 +40,9 @@ const TRIED = 15_000;
 /** The names of the provider and the service, which only the proxies know. */
 const IDP = 'idp.qordia.test';
 const STATE = 'state.qordia.test';
+/** The checks that need a client certificate, whose key is in the user's store. */
+const CLIENT_CHECKS =
+  "the client certificate from the user's store, the refusal without ClientCertificateIssuers, and the proxy that signs the Windows user in";
 
 /** @typedef {{ desk: string, env: Record<string, string> }} Run a desk, and what it runs with */
 
@@ -103,39 +108,41 @@ try {
     env: signing.env,
   };
 
-  await save(direct, { CustomCAs: trusted, ClientCertificateIssuers: issuers }, 'mtls', () =>
-    service.arrives('"mtls"'),
-  );
-  // The CA's certificate is in the store too, with its key, and expires last: it is not one.
-  deepEqual(new Set(front.clients), new Set([certificates.clientName]));
-  console.log('A client certificate from the store: passed.');
-
-  await save(direct, { CustomCAs: trusted }, 'no-client-certificate', refused);
-  ok(
-    !(await service.has('"no-client-certificate"')),
-    'the front let a desk in without a certificate',
-  );
-  console.log(`Without ClientCertificateIssuers, refused: passed (${reason(front.refused)}).`);
-
   await save(direct, { ClientCertificateIssuers: issuers }, 'no-ca', refused);
   ok(!(await service.has('"no-ca"')), 'the desk trusted a CA it was not given');
   console.log(`Without CustomCAs, refused: passed (${reason(front.refused)}).`);
 
-  const windows = await serveWindowsProxy({ [STATE]: port(front.url) });
-  stops.unshift(windows.stop);
-  const signedIn = {
-    desk: writeDesk(`${DIR}/signed-in`, manifest(`https://${STATE}`, signing.issuer)),
-    env: { ...signing.env, HTTPS_PROXY: windows.url },
-  };
-  await save(signedIn, { CustomCAs: trusted, ClientCertificateIssuers: issuers }, 'signed-in', () =>
-    service.arrives('"signed-in"'),
-  );
-  const tunnel = `tunnel to ${STATE}:443 for a user signed in with Negotiate`;
-  ok(
-    windows.lines.includes(tunnel),
-    `the desk did not sign in to the proxy:\n${windows.lines.join('\n')}`,
-  );
-  console.log('Through a proxy that signs the Windows user in, with mTLS: passed.');
+  const { clientName } = certificates;
+  if (clientName !== undefined) {
+    await save(direct, { CustomCAs: trusted, ClientCertificateIssuers: issuers }, 'mtls', () =>
+      service.arrives('"mtls"'),
+    );
+    // The CA's certificate is in the store too, with its key, and expires last: it is not one.
+    deepEqual(new Set(front.clients), new Set([clientName]));
+    console.log('A client certificate from the store: passed.');
+
+    await save(direct, { CustomCAs: trusted }, 'no-client-certificate', refused);
+    ok(
+      !(await service.has('"no-client-certificate"')),
+      'the front let a desk in without a certificate',
+    );
+    console.log(`Without ClientCertificateIssuers, refused: passed (${reason(front.refused)}).`);
+
+    const windows = await serveWindowsProxy({ [STATE]: port(front.url) });
+    stops.unshift(windows.stop);
+    const signedIn = {
+      desk: writeDesk(`${DIR}/signed-in`, manifest(`https://${STATE}`, signing.issuer)),
+      env: { ...signing.env, HTTPS_PROXY: windows.url },
+    };
+    const both = { CustomCAs: trusted, ClientCertificateIssuers: issuers };
+    await save(signedIn, both, 'signed-in', () => service.arrives('"signed-in"'));
+    const tunnel = `tunnel to ${STATE}:443 for a user signed in with Negotiate`;
+    ok(
+      windows.lines.includes(tunnel),
+      `the desk did not sign in to the proxy:\n${windows.lines.join('\n')}`,
+    );
+    console.log('Through a proxy that signs the Windows user in, with mTLS: passed.');
+  }
 
   const named = await serveSignIn((url) => signIn(url, 'alice'), undefined, `https://${IDP}`);
   stops.unshift(named.close);
@@ -187,7 +194,15 @@ try {
     await save(inspected, {}, 'store', () => behind.arrives('"store"'));
     console.log("With the proxy's CA in the computer's store, no policy: passed.");
   }
-  console.log('Network: all checks passed.');
+  if (clientName === undefined) {
+    const why = `This logon cannot hold a key in the user's store, so these did not run: ${CLIENT_CHECKS}.`;
+    console.log(`Network: the other checks passed. ${why}`);
+    if (process.env['GITHUB_ACTIONS']) {
+      console.log(`::warning title=Network checks not run::${why}`);
+    }
+  } else {
+    console.log('Network: all checks passed.');
+  }
 } finally {
   await stopAll(stops);
 }

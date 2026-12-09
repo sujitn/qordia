@@ -18,63 +18,6 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
-  # Temporary: why this runner cannot make a key in the user's store. Removed in the fix.
-  probe:
-    name: probe (Windows keys)
-    runs-on: avrea-windows-latest-2-vcpu
-    timeout-minutes: 10
-    steps:
-      - name: Probe
-        shell: powershell
-        run: |
-          function Probe([string] $name, [scriptblock] $body) {
-            try { $out = & $body; "OK    $name $out" } catch { "FAIL  $name : $($_.Exception.Message)" }
-          }
-          $ErrorActionPreference = 'Stop'
-          $me = [Security.Principal.WindowsIdentity]::GetCurrent()
-          "PowerShell $($PSVersionTable.PSVersion); $($me.Name); auth $($me.AuthenticationType)"
-          "Elevated: " + ([Security.Principal.WindowsPrincipal] $me).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-          "Session: $((Get-Process -Id $PID).SessionId); interactive: $([Environment]::UserInteractive)"
-          "Logon groups: " + ((whoami /groups /fo csv | ConvertFrom-Csv | ForEach-Object { $_.'Group Name' } | Where-Object { $_ -match '^(NT AUTHORITY|LOCAL|CONSOLE)' }) -join ', ')
-          "HKCU: $(Test-Path 'HKCU:\Software'); keys folder: $(Test-Path "$env:APPDATA\Microsoft\Crypto\Keys"); profile: $env:USERPROFILE"
-          Add-Type -AssemblyName System.Security, System.Core
-          Probe 'DPAPI user' { [Security.Cryptography.ProtectedData]::Protect([byte[]](1, 2, 3), $null, 'CurrentUser').Length }
-          Probe 'DPAPI machine' { [Security.Cryptography.ProtectedData]::Protect([byte[]](1, 2, 3), $null, 'LocalMachine').Length }
-          Probe 'CNG ephemeral key' { [Security.Cryptography.CngKey]::Create([Security.Cryptography.CngAlgorithm]::ECDsaP256).Algorithm }
-          Probe 'CNG user key' {
-            $p = New-Object Security.Cryptography.CngKeyCreationParameters
-            $k = [Security.Cryptography.CngKey]::Create([Security.Cryptography.CngAlgorithm]::ECDsaP256, 'qordia-probe-user', $p); $k.Delete(); 'made'
-          }
-          Probe 'CNG machine key' {
-            $p = New-Object Security.Cryptography.CngKeyCreationParameters; $p.KeyCreationOptions = 'MachineKey'
-            $k = [Security.Cryptography.CngKey]::Create([Security.Cryptography.CngAlgorithm]::ECDsaP256, 'qordia-probe-machine', $p); $k.Delete(); 'made'
-          }
-          Probe 'CertificateRequest type' { [Security.Cryptography.X509Certificates.CertificateRequest].FullName }
-          function Cert([string] $name, [hashtable] $params) {
-            Probe $name { (New-SelfSignedCertificate @params).Thumbprint }
-          }
-          $ca = @{ Subject = 'CN=qordia probe'; KeyAlgorithm = 'ECDSA_nistP256'; KeyUsage = 'CertSign', 'CRLSign', 'DigitalSignature'; TextExtension = @('2.5.29.19={critical}{text}ca=1&pathlength=0'); NotAfter = (Get-Date).AddDays(1) }
-          Cert 'cert: as the test (user, ECDSA, non-exportable)' ($ca + @{ CertStoreLocation = 'Cert:\CurrentUser\My'; KeyExportPolicy = 'NonExportable' })
-          Cert 'cert: user, ECDSA, exportable' ($ca + @{ CertStoreLocation = 'Cert:\CurrentUser\My'; KeyExportPolicy = 'Exportable' })
-          Cert 'cert: user, RSA default' @{ Subject = 'CN=qordia probe rsa'; CertStoreLocation = 'Cert:\CurrentUser\My' }
-          Cert 'cert: user, RSA legacy CSP' @{ Subject = 'CN=qordia probe csp'; CertStoreLocation = 'Cert:\CurrentUser\My'; Provider = 'Microsoft Enhanced RSA and AES Cryptographic Provider' }
-          Cert 'cert: machine, ECDSA, exportable' ($ca + @{ CertStoreLocation = 'Cert:\LocalMachine\My'; KeyExportPolicy = 'Exportable' })
-          Probe 'import a machine-made PFX into the user store' {
-            $source = Get-ChildItem 'Cert:\LocalMachine\My' | Where-Object Subject -eq 'CN=qordia probe' | Select-Object -First 1
-            $pass = ConvertTo-SecureString -String 'probe' -Force -AsPlainText
-            $file = Join-Path $env:RUNNER_TEMP 'probe.pfx'
-            $null = Export-PfxCertificate -Cert $source -FilePath $file -Password $pass
-            $c = Import-PfxCertificate -FilePath $file -CertStoreLocation 'Cert:\CurrentUser\My' -Password $pass
-            $c.HasPrivateKey
-          }
-          Probe 'cmdkey add and delete' {
-            $added = cmdkey /generic:qordia-probe /user:probe /pass:probe 2>&1; $deleted = cmdkey /delete:qordia-probe 2>&1
-            "$added / $deleted"
-          }
-          foreach ($store in 'Cert:\CurrentUser\My', 'Cert:\LocalMachine\My') {
-            Get-ChildItem $store | Where-Object Subject -like 'CN=qordia probe*' | ForEach-Object { Remove-Item -Path $_.PSPath -DeleteKey }
-          }
-
   # Quick, and the same on every OS. The slower jobs start once it passes.
   typescript:
     name: TypeScript
