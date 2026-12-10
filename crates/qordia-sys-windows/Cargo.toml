@@ -9,6 +9,8 @@ repository.workspace = true
 publish.workspace = true
 
 [target.'cfg(windows)'.dependencies]
+webview2-com = { workspace = true }
+windows-core = { workspace = true }
 windows-sys = { workspace = true }
 
 # The workspace lints, with `unsafe_code` denied rather than forbidden (ADR 0010). Cargo cannot

@@ -12,6 +12,7 @@ use tauri::{
 };
 
 use crate::edges;
+use crate::environment::build_window;
 use crate::reports::{News, Reports};
 use crate::sign_in::{SIGN_IN, raise};
 use crate::webview::{may_visit, origin, preload, webview_url};
@@ -316,14 +317,13 @@ fn build<R: Runtime>(
         Some(Spot::Corner(_)) => builder = builder.visible(false),
         None => {}
     }
-    let built = builder.build().and_then(|window| {
-        if let Some(spot @ Spot::Corner(_)) = spec.spot {
-            window.set_position(position(spot))?;
-        }
-        match kind {
-            Kind::App => opened(&window),
-            Kind::Module => Ok(()),
-        }
-    });
-    built.map_err(|error| HostError::Failed(error.to_string()))
+    let window = build_window(builder, app).map_err(HostError::Failed)?;
+    let failed = |error: tauri::Error| HostError::Failed(error.to_string());
+    if let Some(spot @ Spot::Corner(_)) = spec.spot {
+        window.set_position(position(spot)).map_err(failed)?;
+    }
+    match kind {
+        Kind::App => opened(&window).map_err(failed),
+        Kind::Module => Ok(()),
+    }
 }

@@ -3,6 +3,7 @@
 use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindowBuilder};
 
 use crate::desk;
+use crate::environment::build_window;
 
 /// The sign-in page's window label.
 pub const SIGN_IN: &str = "sign-in";
@@ -24,11 +25,11 @@ pub(crate) fn raise<R: Runtime>(app: &AppHandle<R>) {
     let title = desk(app).map_or_else(String::new, |desk| desk.manifest().platform().name.clone());
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let built = WebviewWindowBuilder::new(&app, SIGN_IN, WebviewUrl::App("index.html".into()))
-            .title(title)
-            .inner_size(420.0, 520.0)
-            .build();
-        if let Err(error) = built {
+        let builder =
+            WebviewWindowBuilder::new(&app, SIGN_IN, WebviewUrl::App("index.html".into()))
+                .title(title)
+                .inner_size(420.0, 520.0);
+        if let Err(error) = build_window(builder, &app) {
             tracing::warn!(%error, "cannot open the sign-in page");
         }
     });

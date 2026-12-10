@@ -150,7 +150,12 @@ fn invoke(
 ) -> Result<Value, String> {
     let window = app.get_webview_window(label).unwrap_or_else(|| {
         let page = WebviewUrl::External(Url::parse(url).unwrap());
-        WebviewWindowBuilder::new(app, label, page).build().unwrap()
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the mock runtime makes no webview, so it needs no environment"
+        )]
+        let built = WebviewWindowBuilder::new(app, label, page).build();
+        built.unwrap()
     });
     let request = InvokeRequest {
         cmd: command.to_owned(),

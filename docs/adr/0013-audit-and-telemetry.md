@@ -1,0 +1,90 @@
+# 0013: Audit records, telemetry and crash reports
+
+- Status: accepted
+- Date: 2026-12-10
+- Milestone: E4
+- Changes: ADR 0001 (new crates `qordia-audit` and `qordia-adapter-audit`), ADR 0010 (the
+  WebView2 environment in `qordia-sys-windows`), ADR 0011 (four settings)
+
+## Context
+
+A bank has to show who opened which desk, which modules and apps ran, what policy refused and who
+signed in, in its SIEM and for years. Its support desk needs to see how a desk performs across the
+fleet, and its developers need to see why an FDC3 message from one app did not reach another.
+When the runtime or a webview crashes, someone needs the dump. None of this may carry a token, a
+context or a document off the computer, and none of it may go anywhere IT did not choose.
+
+## Decision
+
+### Audit records
+
+`schemas/audit-event.v1.json` is the record. Its schema is closed: each field is a name, an id, a
+version or a URL without its user, query and fragment. The one free text, `reason`, goes through
+`qordia_core::redact`, the M4 redaction, and is cut to 1024 characters. The record has no field
+for a context, a token, a document, a manifest or a policy value, so none can be put in one.
+
+The domain crate `qordia-audit` owns the record. An `Event` is typed; `Auditor::record` makes its
+record, adds the desk and who signed in, seals it and gives the line to every `AuditSink`, the
+port. A sink returns at once and never calls back; the auditor's lock is a leaf. Of the records of
+one type about one app or module, ten a minute go out as they happen, and one record at the end of
+the minute counts the rest, so a page that keeps calling cannot flood a SIEM.
+
+### The hash chain
+
+A desk writes each record as one line that starts `{"hash":"<sha256>",`. The rest of the line, its
+body, starts `"prev":"<sha256>","seq":<n>,`. `hash` is the SHA-256 of the body's bytes and `prev`
+the hash of the line before in the same run, or 64 zeros for a run's first. Each run of the runtime
+is a chain of its own, in files of its own, so two runtimes of a user never write one chain. A file
+is named `<start>-<pid>-<seq>.ndjson`, by the run and the `seq` of its first record, so lines
+removed from the start of a file break the chain too. Every sink gets the same line. `qordia audit
+verify`, in `@qordia/cli`, checks the chain, and both are tested on the same fixture, byte for
+byte. A line changed, removed, added or moved breaks the chain where it is; deleting a run's last
+lines, or a whole file, does not, so a SIEM that holds a copy is the record IT relies on. Storage services write records without a
+chain, on standard output, where their platform collects them.
+
+### Sinks
+
+The audit file is always written, and rotates at 8 MiB. It is in `audit/`, beside `logs/` and
+`crashes/`, in the local data folder of the runtime (`dev.qordia.desktop`), not of a desk, as
+policy may refuse a desk before it is known, and records name their desk. The machine policy `AuditSinks` adds syslog over TLS or TCP
+(RFC 5424 framed as RFC 5425 says), OpenTelemetry logs, a Splunk HTTP Event Collector, and JSON
+lines posted to any URL. The network sinks are in `qordia-adapter-http` and take the `Network` of
+ADR 0012, so they follow the computer's proxies and certificates. They send in batches, retry with
+backoff and honour `Retry-After`, and drop what they cannot hold, counting it in the log.
+
+### Telemetry
+
+The machine policy `TelemetryMode` is off unless set. `heartbeat`, `metrics` and `full` add more;
+when the computer and the user both set it, the lower applies. `TelemetryEndpoint` names the
+collector. Telemetry names apps but never the user, and holds no context, token or document.
+
+The runtime exports OTLP/HTTP protobuf itself, with the message types of `opentelemetry-proto`,
+rather than run the OpenTelemetry SDK. The SDK's processors block a thread of their own and build
+their own HTTP client, and one provider has one service, while each app is a service of its own
+here. A span of an FDC3 call takes its trace id from the message's FDC3 `traceId`, so a broadcast
+from one app and its delivery to another are one trace.
+
+### Crash reports
+
+`minidumper-child` runs the runtime under a monitor process that writes a minidump when it
+crashes, into `crashes/`. WebView2 sends the dumps of its own processes to Microsoft unless the
+environment says otherwise, and wry makes its environment without asking. So the Tauri adapter
+makes each window's environment with `qordia-sys-windows`, as wry would, but with
+`IsCustomCrashReportingEnabled`, and WebView2 keeps its dumps here. Every window is built by one
+function of the adapter, and Clippy refuses `WebviewWindowBuilder::build` anywhere else, so no
+window gets wry's environment, whose different settings would stop it opening beside the others. The machine policy
+`CrashReportUrl` uploads them in the multipart form Crashpad uses. Not set, they stay on the
+computer for `qordia-shell --diagnostics`, which zips the versions, policy, the redacted manifest,
+the latest logs and audit files and the list of crashes, never the dumps.
+
+## Consequences
+
+- IT chooses every destination by machine policy, and nothing is sent anywhere by default.
+- A record or a span cannot hold a secret by construction, and tests try.
+- The runtime carries its own small OTLP exporter, which must follow the OTLP specification as it
+  changes.
+- The audit file is evidence on the computer only until it reaches a SIEM.
+- On Windows arm64, `minidumper` writes no dumps; Windows Error Reporting can, as docs say.
+- The settings wry gives an environment it makes, such as `additional_browser_args` and
+  `proxy_url`, do nothing on a desk's windows; the adapter sets the environment's options itself.
+  An option of wry's to keep crash reports would let it drop that copy.
