@@ -185,11 +185,15 @@ impl Part {
     fn of(entry: &DirEntry, extension: &str) -> Option<Self> {
         let name = entry.file_name().into_string().ok()?;
         let (run, first) = name.strip_suffix(extension)?.rsplit_once('-')?;
+        let path = entry.path();
+        // From the file, not the listing: on Windows, the listing may give the size a file that
+        // another runtime still writes had some time ago.
+        let size = fs::symlink_metadata(&path).ok()?.len();
         Some(Self {
             run: run.to_owned(),
             first: first.parse().ok()?,
-            size: entry.metadata().ok()?.len(),
-            path: entry.path(),
+            size,
+            path,
         })
     }
 }
