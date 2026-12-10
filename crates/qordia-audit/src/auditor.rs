@@ -4,7 +4,7 @@
 use core::time::Duration;
 use std::sync::{Arc, Mutex};
 
-use qordia_core::{Clock, lock};
+use qordia_core::{Clock, Limit, lock};
 use qordia_types::audit_event_v1::{AuditDesk, AuditRecord};
 
 use crate::chain::{Chain, Sealed};
@@ -37,10 +37,16 @@ struct State {
     context: Context,
     chain: Chain,
     repeats: Repeats,
+    /// Whether the run has begun, so records go to the sinks as they are made.
+    begun: bool,
+    /// Records made before then, not yet sealed.
+    held: Vec<AuditRecord>,
 }
 
 impl Auditor {
-    /// An auditor whose records `origin` makes and `sinks` carry.
+    /// An auditor whose records `origin` makes and `sinks` carry. It holds them until the run
+    /// [begins](Self::begin) or is [flushed](Self::flush): a desk started again hands over to the
+    /// one that runs, and what it recorded would describe a run that never was.
     #[must_use]
     pub fn new(origin: Origin, clock: Arc<dyn Clock>, sinks: Vec<Arc<dyn AuditSink>>) -> Self {
         Self {
@@ -49,6 +55,14 @@ impl Auditor {
             sinks,
             state: Mutex::default(),
         }
+    }
+
+    /// The run has begun: it is the desk that runs. What was recorded until now goes to the sinks,
+    /// and the rest as it is recorded.
+    pub fn begin(&self) {
+        let mut state = lock(&self.state);
+        state.begun = true;
+        self.send(&mut state, []);
     }
 
     /// Names the desk in the records from now on.
@@ -81,11 +95,13 @@ impl Auditor {
         self.send(&mut state, due);
     }
 
-    /// Records everything held back, then waits for every sink, for at most `within` in all. Call
-    /// it before the run ends, however it ends.
+    /// Records everything held back, the counts of repeats among it, even if the run never began,
+    /// then waits for every sink, for at most `within` in all. Call it before the run ends, however
+    /// it ends.
     pub fn flush(&self, within: Duration) {
         {
             let mut state = lock(&self.state);
+            state.begun = true;
             let held = state.repeats.all();
             self.send(&mut state, held);
         }
@@ -95,9 +111,16 @@ impl Auditor {
         }
     }
 
+    /// Seals `records` and gives them to every sink, once the run has begun. Past the bound of
+    /// what it holds until then, the run begins rather than lose a record.
     fn send(&self, state: &mut State, records: impl IntoIterator<Item = AuditRecord>) {
-        for sealed in records
-            .into_iter()
+        state.held.extend(records);
+        if !state.begun && state.held.len() < Limit::QueueDepth.max() {
+            return;
+        }
+        for sealed in state
+            .held
+            .drain(..)
             .filter_map(|made| state.chain.seal(made))
         {
             for sink in &self.sinks {

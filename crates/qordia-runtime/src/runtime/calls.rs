@@ -3,9 +3,7 @@
 use qordia_auth::{AppScopes, check_scopes};
 use qordia_core::{AppId, InstanceId};
 use qordia_manifest::App;
-use qordia_permissions::{
-    Command, Denied, Principal, check_command, check_sign_in, check_window, listed_permission,
-};
+use qordia_permissions::{Command, Denied, Principal, check_command, check_sign_in, check_window};
 use qordia_types::NotificationRequest;
 use qordia_types::fdc3::AppIntent;
 use qordia_types::notification_created_v1::Notification;
@@ -105,7 +103,10 @@ impl Runtime {
             Ok(Next::SignIn) => self.sign_in(reply),
             Ok(Next::Save(name)) => self.save_workspace(name, reply),
             Ok(Next::Choose(me, options, context)) => self.choose(&me, &options, context, reply),
-            Err(error) => reply(Err(to_platform_error(&error))),
+            Err(error) => {
+                self.audit_refusal(caller, command, &error);
+                reply(Err(to_platform_error(&error)));
+            }
         }
     }
 
@@ -353,22 +354,6 @@ impl Runtime {
             Command::SaveAppState => self.save_app_state(me, read::<Kept>(args)?.state),
             Command::GetSavedState => Ok(self.saved_state(me)),
             other => self.run_workspaces(other, name),
-        }
-    }
-
-    /// Whether `who` may use the permission `command` needs, when only one module uses it: the
-    /// first module granted it.
-    fn check_role(&self, who: Principal<'_>, command: Command) -> Result<(), RuntimeError> {
-        let (Principal::Module(loaded), Some(permission)) = (who, listed_permission(command))
-        else {
-            return Ok(());
-        };
-        match self.modules.holder(permission) {
-            Some(holder) if *holder != loaded.module.id => Err(RuntimeError::NotTheHolder {
-                holder: holder.clone(),
-                permission,
-            }),
-            _ => Ok(()),
         }
     }
 

@@ -186,17 +186,33 @@ impl Event<'_> {
     /// What kind of failure it was, and why, if it failed.
     #[must_use]
     pub const fn failure(&self) -> Option<(ErrorCode, Option<&str>)> {
-        let why = match *self {
-            Self::PolicyApplied { refused, .. } => refused,
-            Self::PermissionDenied { reason, .. } => {
-                return Some((ErrorCode::PermissionDenied, Some(reason)));
+        match *self {
+            Self::PolicyApplied {
+                refused: Some(Failure { code, reason }),
+                ..
             }
-            Self::StorageRefused { code, .. } => return Some((code, None)),
-            Self::ManifestRejected { why, .. }
-            | Self::ModuleRejected { why, .. }
-            | Self::BridgeRejected { why, .. }
-            | Self::UpdateRejected { why, .. } => Some(why),
-            Self::ManifestLoaded { .. }
+            | Self::ManifestRejected {
+                why: Failure { code, reason },
+                ..
+            }
+            | Self::ModuleRejected {
+                why: Failure { code, reason },
+                ..
+            }
+            | Self::BridgeRejected {
+                why: Failure { code, reason },
+                ..
+            }
+            | Self::UpdateRejected {
+                why: Failure { code, reason },
+                ..
+            } => Some((code, Some(reason))),
+            Self::PermissionDenied { reason, .. } => {
+                Some((ErrorCode::PermissionDenied, Some(reason)))
+            }
+            Self::StorageRefused { code, .. } => Some((code, None)),
+            Self::PolicyApplied { refused: None, .. }
+            | Self::ManifestLoaded { .. }
             | Self::ModuleLoaded { .. }
             | Self::SignedIn
             | Self::SignedOut
@@ -209,10 +225,6 @@ impl Event<'_> {
             | Self::UpdateApplied { .. }
             | Self::StorageWritten(_)
             | Self::StorageDeleted(_) => None,
-        };
-        match why {
-            Some(Failure { code, reason }) => Some((code, Some(reason))),
-            None => None,
         }
     }
 
@@ -227,6 +239,8 @@ impl Event<'_> {
                 (app.as_str(), "")
             }
             Self::ModuleLoaded { id, .. } | Self::ModuleRejected { id: Some(id), .. } => (id, ""),
+            // A module whose manifest was not read is the one listed at `from`.
+            Self::ModuleRejected { id: None, from, .. } => (listed(from), ""),
             Self::WorkspacePublished { name } => (name, ""),
             Self::StorageWritten(place)
             | Self::StorageDeleted(place)
@@ -238,10 +252,18 @@ impl Event<'_> {
             | Self::SignedOut
             | Self::SessionLocked
             | Self::SessionExpired
-            | Self::ModuleRejected { id: None, .. }
             | Self::BridgeRejected { .. }
             | Self::UpdateApplied { .. }
             | Self::UpdateRejected { .. } => ("", ""),
         }
+    }
+}
+
+/// The package or URL the desk lists a module as.
+fn listed(from: &ModuleSource) -> &str {
+    match from {
+        ModuleSource::Package(name) => name,
+        ModuleSource::Folder(url) | ModuleSource::Remote(url) => url.as_str(),
+        ModuleSource::Pinned { tarball, .. } => tarball.as_str(),
     }
 }

@@ -3,6 +3,7 @@
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
+import { auditRecords } from '../runtime/audit.mjs';
 import { call, closed, evaluate, invoke, page, until } from '../runtime/devtools.mjs';
 import { build, drive, forget, testApp, writeDesk } from '../runtime/launch.mjs';
 import { record } from '../runtime/record.mjs';
@@ -16,6 +17,17 @@ const STORED = `indexedDB.databases().then((databases) => {
   if (databases.length > 0) throw new Error('a page has a database');
   return JSON.stringify([document.cookie, { ...localStorage }, { ...sessionStorage }]);
 })`;
+
+/** What this test does that the audit file records. */
+const AUDITED = [
+  'policy.applied',
+  'manifest.loaded',
+  'auth.signIn',
+  'app.launched',
+  'permission.denied',
+  'auth.signOut',
+  'app.closed',
+];
 
 /** @typedef {import('../runtime/devtools.mjs').Page} Page */
 
@@ -66,8 +78,11 @@ function desk() {
   };
 }
 
-/** @param {number} port */
-async function test(port) {
+/**
+ * @param {number} port
+ * @param {number} pid
+ */
+async function test(port, pid) {
   await clickSignIn(await open(port, SIGN_IN_PAGE));
   const trades = await open(port, 'app-trades');
   const news = await open(port, 'app-news');
@@ -92,7 +107,11 @@ async function test(port) {
   await closed(port, '//app-', 10_000);
   await page(port, SIGN_IN_PAGE, 10_000);
   ok(issued.length > 3, 'the provider replaced refresh tokens');
+  const audit = auditRecords(pid);
+  const types = new Set(audit.map((record) => record.type));
+  for (const type of AUDITED) ok(types.has(type), `the audit file has no ${type}`);
   const seen = [readFileSync(LOG, 'utf8'), ...stored.map(String), ...records.map((got) => got())];
+  seen.push(JSON.stringify(audit));
   ok(seen.join('\n').includes(String(token)), 'the records have what pages get');
   for (const secret of issued) {
     ok(!seen.some((text) => text.includes(secret)), `a refresh token got out: ${secret}`);

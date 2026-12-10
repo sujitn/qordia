@@ -15,6 +15,7 @@ fakes = []
 [dependencies]
 base64 = { workspace = true }
 futures-util = { workspace = true, features = ["alloc"] }
+qordia-audit = { workspace = true }
 qordia-auth = { workspace = true }
 qordia-core = { workspace = true }
 qordia-fdc3 = { workspace = true }
@@ -40,6 +41,7 @@ tar = { workspace = true }
 
 [dev-dependencies]
 proptest = { workspace = true }
+qordia-audit = { workspace = true, features = ["fakes"] }
 qordia-auth = { workspace = true, features = ["fakes"] }
 qordia-core = { workspace = true, features = ["fakes"] }
 qordia-fdc3 = { workspace = true, features = ["fakes"] }

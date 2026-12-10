@@ -4,7 +4,8 @@
 
 `@qordia/protocol` has the audit record, `AuditRecord`, from `schemas/audit-event.v1.json`: what
 the runtime and storage services did that IT may have to account for, with no token, context or
-document in it (see `docs/telemetry.md`).
+document in it (see `docs/telemetry.md`). A failure has a `code`, from the same set as
+`PlatformError`'s.
 
 `Policy` has four more settings (see `docs/policy.md`):
 - `TelemetryMode`: `off`, `heartbeat`, `metrics` or `full`. The lowest any level sets wins, and

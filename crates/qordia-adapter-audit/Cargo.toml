@@ -1,0 +1,26 @@
+[package]
+name = "qordia-adapter-audit"
+description = "AuditSink to the audit folder, and who and where a desk's records come from."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+qordia-audit = { workspace = true }
+qordia-core = { workspace = true }
+qordia-types = { workspace = true }
+tracing = { workspace = true }
+whoami = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+winsafe = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

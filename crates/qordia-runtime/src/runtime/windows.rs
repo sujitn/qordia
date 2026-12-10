@@ -5,6 +5,7 @@ use core::time::Duration;
 use std::collections::BTreeSet;
 use std::sync::MutexGuard;
 
+use qordia_audit::Event as Audited;
 use qordia_core::{AppId, InstanceId, Limit, Timestamp, lock};
 use qordia_manifest::{App, AppSource};
 use qordia_permissions::{Principal, check_window};
@@ -229,8 +230,18 @@ impl Runtime {
         let change = self.registry().apply(event)?;
         match change {
             Change::Event(what, window) => {
-                if what == WindowEventType::AppClosed {
-                    self.gone(&window.instance);
+                let (app, instance) = (&window.app, &window.instance);
+                match what {
+                    WindowEventType::AppLaunched => {
+                        self.ports
+                            .audit
+                            .record(&Audited::AppLaunched(app, instance));
+                    }
+                    WindowEventType::AppClosed => {
+                        self.ports.audit.record(&Audited::AppClosed(app, instance));
+                        self.gone(instance);
+                    }
+                    _ => {}
                 }
                 self.publish(what, &window)?;
                 if what == WindowEventType::AppLaunched {

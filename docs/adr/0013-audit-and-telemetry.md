@@ -44,14 +44,28 @@ is named `<start>-<pid>-<seq>.ndjson`, by the run and the `seq` of its first rec
 removed from the start of a file break the chain too. Every sink gets the same line. `qordia audit
 verify`, in `@qordia/cli`, checks the chain, and both are tested on the same fixture, byte for
 byte. A line changed, removed, added or moved breaks the chain where it is; deleting a run's last
-lines, or a whole file, does not, so a SIEM that holds a copy is the record IT relies on. Storage services write records without a
-chain, on standard output, where their platform collects them.
+lines, or its oldest files, does not, so a SIEM that holds a copy is the record IT relies on.
+Storage services write records without a chain, on standard output, where their platform collects
+them.
+
+The auditor holds a run's records until the runtime is the desk that runs, and only then seals and
+sends them: a desk started again hands over to the one that runs inside Tauri's single-instance
+plugin, after it has loaded its manifest and modules, and its records would describe a run that
+never was. A run that fails to start flushes what it held, so a refusal is always recorded; a desk
+from a link that the user declines writes nothing.
 
 ### Sinks
 
-The audit file is always written, and rotates at 8 MiB. It is in `audit/`, beside `logs/` and
-`crashes/`, in the local data folder of the runtime (`dev.qordia.desktop`), not of a desk, as
-policy may refuse a desk before it is known, and records name their desk. The machine policy `AuditSinks` adds syslog over TLS or TCP
+The audit file is always written, in `qordia-adapter-audit`, and rotates at 8 MiB. It is in
+`audit/`, beside `logs/` and `crashes/`, in the local data folder of the runtime
+(`dev.qordia.desktop`), not of a desk, as policy may refuse a desk before it is known, and records
+name their desk. Each line is written as it comes, with no buffer, so a runtime that is killed
+loses none. The folder keeps 64 MiB in 1,000 files: as a file starts, the oldest runs' files go,
+each run's lowest `seq` first, so what is left of a run is whole to its end. A runtime opens its
+file without delete sharing, so another desk's runtime cannot remove a file being written; on
+macOS and Linux, where an open file can be removed, it holds an advisory lock that a pruning
+runtime tries first. A write that fails stops the run's file, since lines after a gap would read as
+tampering. The machine policy `AuditSinks` adds syslog over TLS or TCP
 (RFC 5424 framed as RFC 5425 says), OpenTelemetry logs, a Splunk HTTP Event Collector, and JSON
 lines posted to any URL. The network sinks are in `qordia-adapter-http` and take the `Network` of
 ADR 0012, so they follow the computer's proxies and certificates. They send in batches, retry with

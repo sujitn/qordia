@@ -15,6 +15,7 @@ mod layouts;
 mod modules;
 mod monitors;
 mod notifying;
+mod refusals;
 mod saving;
 mod session;
 mod settings;
@@ -27,6 +28,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use core::time::Duration;
+use qordia_audit::Auditor;
 use qordia_auth::{Broker, Browser, Entropy, IdpClient, Presence, SecretStore};
 use qordia_core::{AppId, AppKey, Clock, IdGen, InstanceId, lock};
 use qordia_fdc3::{Agent, Directory, Transport};
@@ -63,6 +65,9 @@ pub const TICK: Duration = Duration::from_millis(500);
 /// starts or someone signs in.
 const LISTEN_WAIT: Duration = Duration::from_secs(10);
 
+/// How long a run that ends waits for its audit records to be written and sent.
+pub const AUDIT_WAIT: Duration = Duration::from_secs(2);
+
 /// The adapters the runtime drives. Shared, so the composition root can keep a handle.
 pub struct Ports {
     /// Opens and closes windows.
@@ -93,6 +98,8 @@ pub struct Ports {
     pub state: Arc<dyn StateStore>,
     /// Keeps them for the user's other computers, if the manifest names a state service.
     pub sync: Option<StateSync>,
+    /// Records what IT may have to account for.
+    pub audit: Arc<Auditor>,
 }
 
 /// One running desk: its manifest and modules, its windows, its FDC3 desktop agent and the ports
@@ -147,9 +154,11 @@ pub struct Runtime {
 }
 
 impl Runtime {
-    /// A runtime for `manifest` and its `modules`, with no windows open.
+    /// A runtime for `manifest` and its `modules`, with no windows open. Only the desk that runs
+    /// makes one, so its run of audit records begins.
     #[must_use]
     pub fn new(manifest: Manifest, modules: Registry, ports: Ports) -> Self {
+        ports.audit.begin();
         let listed = modules.modules().iter().map(|loaded| &loaded.module);
         let agent = Agent::new(Directory::new(&manifest, listed));
         let broker = manifest
@@ -232,6 +241,13 @@ impl Runtime {
         self.notifications_tick();
         self.expire_waiting();
         self.reload_modules();
+        self.ports.audit.tick();
+    }
+
+    /// The run is ending: the audit records it holds are written and sent, for at most
+    /// [`AUDIT_WAIT`].
+    pub fn exiting(&self) {
+        self.ports.audit.flush(AUDIT_WAIT);
     }
 
     /// The manifest's app `id`.

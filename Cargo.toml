@@ -12,6 +12,7 @@ publish = false
 
 # One place for every external version. Crates use `dep = { workspace = true }`.
 [workspace.dependencies]
+qordia-adapter-audit = { path = "crates/qordia-adapter-audit" }
 qordia-adapter-http = { path = "crates/qordia-adapter-http" }
 qordia-adapter-keyring = { path = "crates/qordia-adapter-keyring" }
 qordia-adapter-policy = { path = "crates/qordia-adapter-policy" }
@@ -119,7 +120,9 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_SystemServices",
     "Win32_UI_Shell",
 ] }
-winsafe = { version = "0.0.29", features = ["user"] }
+# Names the computer and its system in audit records; on Windows the account comes from the token.
+whoami = "2"
+winsafe = { version = "0.0.29", features = ["advapi", "user"] }
 # Reads certificates: that a CA in policy is one, and a client certificate's validity and usage.
 x509-cert = { version = "0.3", default-features = false, features = ["std"] }
 

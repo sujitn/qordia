@@ -1,14 +1,21 @@
 //! Desks and their modules as the runtime loads them, under machine policy.
 
 use std::path::Path;
+use std::sync::{Arc, LazyLock};
 
+use qordia_audit::Auditor;
+use qordia_audit::fakes::origin;
 use qordia_auth::SecretStore;
 use qordia_auth::fakes::MemorySecrets;
+use qordia_core::Timestamp;
+use qordia_core::fakes::FakeClock;
 use qordia_manifest::Manifest;
 use qordia_modules::Registry;
 use qordia_policy::fakes::FakeSource;
 use qordia_policy::{Policies, Read};
-use qordia_runtime::{Fetch, ModuleFolders, load_manifest, load_modules, load_policy};
+use qordia_runtime::{
+    Fetch, ModuleFolders, Oversight, admit_runtime, load_manifest, load_modules, read_policy,
+};
 use semver::Version;
 use serde_json::{Value, json};
 use url::Url;
@@ -18,9 +25,27 @@ use crate::support::{CannedFetch, fixture, no_fetch, now};
 /// The version of the runtime under test.
 pub(crate) const VERSION: Version = Version::new(0, 4, 1);
 
+/// An auditor that keeps no records, for tests that do not look at them.
+pub(crate) fn unaudited() -> &'static Auditor {
+    static AUDIT: LazyLock<Auditor> = LazyLock::new(|| {
+        let clock = Arc::new(FakeClock::new(Timestamp::from_millis(0)));
+        Auditor::new(origin(), clock, Vec::new())
+    });
+    &AUDIT
+}
+
+/// `policies`, and an auditor that keeps no records.
+pub(crate) fn overseen(policies: &Policies) -> Oversight<'_> {
+    Oversight {
+        policies,
+        audit: unaudited(),
+    }
+}
+
 /// No policy, as on a developer's computer.
 pub(crate) fn unmanaged() -> Policies {
-    load_policy(&FakeSource(Ok(Read::default())), &VERSION).unwrap()
+    let read = read_policy(&FakeSource(Ok(Read::default())));
+    admit_runtime(read, &VERSION, unaudited()).unwrap()
 }
 
 /// The computer's policy `machine`, as the runtime reads it.
@@ -29,14 +54,14 @@ pub(crate) fn machine_policy(machine: Value) -> Policies {
         machine: Some(machine),
         user: None,
     };
-    load_policy(&FakeSource(Ok(read)), &VERSION).unwrap()
+    admit_runtime(read_policy(&FakeSource(Ok(read))), &VERSION, unaudited()).unwrap()
 }
 
 /// The test desk, `tests/fixtures/qordia.json`, with no policy.
 pub(crate) fn fixture_manifest() -> Manifest {
     now(load_manifest(
         &fixture("qordia.json"),
-        &unmanaged(),
+        overseen(&unmanaged()),
         &no_fetch(),
     ))
     .unwrap()
@@ -67,7 +92,8 @@ pub(crate) fn load_listed(
         own,
         pinned: Some(&pinned),
     };
-    let loading = load_modules(&manifest, &version, fetch, folders, dev, policies, secrets);
+    let overseen = overseen(policies);
+    let loading = load_modules(&manifest, &version, fetch, folders, dev, overseen, secrets);
     let (registry, left_out) = now(loading);
     (manifest, registry, left_out)
 }

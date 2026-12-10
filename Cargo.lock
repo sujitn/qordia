@@ -3979,6 +3979,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
 
 [[package]]
+name = "qordia-adapter-audit"
+version = "0.0.0"
+dependencies = [
+ "qordia-audit",
+ "qordia-core",
+ "qordia-types",
+ "serde_json",
+ "tempfile",
+ "tracing",
+ "whoami",
+ "winsafe",
+]
+
+[[package]]
 name = "qordia-adapter-http"
 version = "0.0.0"
 dependencies = [
@@ -4092,6 +4106,7 @@ dependencies = [
 name = "qordia-adapter-wasm"
 version = "0.0.0"
 dependencies = [
+ "qordia-audit",
  "qordia-auth",
  "qordia-core",
  "qordia-fdc3",
@@ -4245,6 +4260,7 @@ dependencies = [
  "flate2",
  "futures-util",
  "proptest",
+ "qordia-audit",
  "qordia-auth",
  "qordia-core",
  "qordia-fdc3",
@@ -4272,11 +4288,13 @@ version = "0.0.0"
 dependencies = [
  "dirs",
  "futures-util",
+ "qordia-adapter-audit",
  "qordia-adapter-http",
  "qordia-adapter-keyring",
  "qordia-adapter-policy",
  "qordia-adapter-sqlite",
  "qordia-adapter-tauri",
+ "qordia-audit",
  "qordia-auth",
  "qordia-core",
  "qordia-manifest",

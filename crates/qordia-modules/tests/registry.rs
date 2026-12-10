@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use proptest::prelude::*;
 use qordia_core::{AppId, Limit};
-use qordia_manifest::{Hotkey, Permission};
+use qordia_manifest::{Hotkey, ModuleSource, Permission};
 use qordia_modules::{InterceptionPoint, Listed, ModuleId, Problem, Registry, fakes, parse};
 use semver::Version;
 use serde_json::{Value, json};
@@ -99,8 +99,9 @@ fn only_a_refusal_leaves_a_module_out() {
     let (one, two) = (listed("acme.one", &resolves), listed("acme.two", &resolves));
     let newer = listed("acme.newer", &json!({"engine": "^0.5.0"}));
     let (_, problems) = Registry::build(vec![newer, one, two], &[], &runtime());
-    let left_out: Vec<bool> = problems.iter().map(|problem| problem.left_out).collect();
-    assert_eq!(left_out, [true, false]);
+    let refused = Some(ModuleSource::Package("acme.newer".into()));
+    let left_out: Vec<Option<ModuleSource>> = problems.into_iter().map(|p| p.left_out).collect();
+    assert_eq!(left_out, [refused, None]);
 }
 
 #[test]

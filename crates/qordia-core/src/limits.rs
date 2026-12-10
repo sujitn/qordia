@@ -175,11 +175,17 @@ pub enum Limit {
     /// Most apps and modules whose audit records are being counted at once. Past them, records
     /// about others are not held back.
     AuditSubjects,
+    /// Largest audit file. Past it, a run's records go on in a new file.
+    AuditFileBytes,
+    /// Largest the audit folder grows. Past it, the oldest files go.
+    AuditFolderBytes,
+    /// Most files the audit folder holds. Past them, the oldest go.
+    AuditFiles,
 }
 
 impl Limit {
     /// Every limit, so tests can hit each one.
-    pub const ALL: [Self; 77] = [
+    pub const ALL: [Self; 80] = [
         Self::ContextPayloadBytes,
         Self::ListenersPerChannel,
         Self::WindowsPerApp,
@@ -257,6 +263,9 @@ impl Limit {
         Self::ProxyLookups,
         Self::AuditRepeats,
         Self::AuditSubjects,
+        Self::AuditFileBytes,
+        Self::AuditFolderBytes,
+        Self::AuditFiles,
     ];
 
     /// The largest allowed value.
@@ -278,7 +287,9 @@ impl Limit {
             | Self::IconBytes
             | Self::PolicyBytes
             | Self::ProxyRefusalBytes => 1024 * 1024,
+            Self::AuditFolderBytes => 64 * 1024 * 1024,
             Self::BundleFileBytes | Self::ModuleBytes => 32 * 1024 * 1024,
+            Self::AuditFileBytes => 8 * 1024 * 1024,
             Self::DocumentBytes => 4 * 1024 * 1024,
             Self::StateBytes | Self::NotificationBytes | Self::DockIconBytes => 64 * 1024,
             Self::MessageBytes => 1024 * 1024 + 64 * 1024,
@@ -300,7 +311,7 @@ impl Limit {
     const fn count(self) -> usize {
         match self {
             Self::QueueDepth | Self::DocumentsPerPlace | Self::ProxyBypassEntries => 1024,
-            Self::PolicyEntries | Self::ModuleFiles => 1000,
+            Self::PolicyEntries | Self::ModuleFiles | Self::AuditFiles => 1000,
             Self::ListenersPerChannel
             | Self::ListenersPerInstance
             | Self::Apps

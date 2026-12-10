@@ -26,7 +26,8 @@ and the requests they refused, by place but never by content.
 | `update.applied`, `update.rejected` | The runtime updated, or refused an update (from M9). |
 | `storage.written`, `storage.deleted`, `storage.refused` | A storage service wrote or deleted a document, or refused a request. |
 
-Each record names the program and its version, the computer, the Windows account and, once known,
+Each record names the program and its version, the computer, the Windows account (`DOMAIN\name`,
+read from the runtime's own token, so it is the same with or without the network) and, once known,
 the desk and the user's id at their identity provider. A failure has a `code`, such as
 `permission_denied`, from the closed set of [`error.v1.json`](../schemas/error.v1.json), for SIEM
 rules to match. The desk's URL, and where a module comes from, have no user, query or fragment. In
@@ -39,18 +40,29 @@ the limit.
 
 ### The audit file and its chain
 
-The runtime always writes its records to a file of its own in its audit folder:
-`%LOCALAPPDATA%\dev.qordia.desktop\audit` on Windows. Each run of the runtime is a chain: every line
-starts with the SHA-256 of the rest of the line, and holds the hash of the line before. So a line
-that was changed, removed, added or moved breaks the chain where it is. Check the files with:
+The runtime always writes its records to files of its own in its audit folder:
+`%LOCALAPPDATA%\dev.qordia.desktop\audit` on Windows, shared by every desk. Each record is written
+as it happens, so a runtime that is ended loses none. A file is named by the run and the first
+record in it, such as `20261210T143005123Z-4321-0.ndjson`, and holds at most 8 MiB. The folder keeps
+at most 64 MiB in 1,000 files: past them, the oldest files go first, but never one that a running
+desk writes. If a file cannot be written, as when the disk is full, the run writes no more to it,
+and says so in its log.
+
+A desk that does not run records nothing: a desk started again hands over to the one that runs,
+and a desk from a link that the user does not open writes no file. A desk that policy, or its
+manifest, stops from starting still records why.
+
+Each run of the runtime is a chain: every line starts with the SHA-256 of the rest of the line, and
+holds the hash of the line before. So a line that was changed, removed, added or moved breaks the
+chain where it is. Check the files with:
 
 ```sh
 npx @qordia/cli audit verify
 ```
 
 It reads the audit folder, or the files and folders given, and exits with 1 if a chain is broken.
-Removing the last lines of a run, or a whole file, does not break a chain, so the copy in a SIEM is
-the one to rely on.
+Removing the last lines of a run, or its oldest files, does not break a chain, so the copy in a SIEM
+is the one to rely on.
 
 ### Sending records to a SIEM
 

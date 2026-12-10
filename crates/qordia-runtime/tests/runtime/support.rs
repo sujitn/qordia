@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
+use qordia_audit::fakes::{RecordedAudit, recorded};
 use qordia_auth::SecretString;
 use qordia_auth::fakes::{FakeBrowser, FakeEntropy, FakeIdp, FakePresence, MemorySecrets, reports};
 use qordia_core::fakes::{FakeClock, SequentialIdGen};
@@ -116,6 +117,7 @@ pub(crate) struct Desk {
     pub(crate) secrets: Arc<MemorySecrets>,
     pub(crate) presence: Arc<FakePresence>,
     pub(crate) entropy: Arc<FakeEntropy>,
+    pub(crate) audited: Arc<RecordedAudit>,
     /// Who signs in.
     pub(crate) user: Cell<&'static str>,
     /// What is on the computer, for a desk that starts later.
@@ -298,6 +300,7 @@ pub(crate) fn desk_with(
         Arc::new(RecordingHotkeys::default()),
     );
     let clock = Arc::new(FakeClock::new(Timestamp::from_millis(1_796_211_045_123)));
+    let (audit, audited) = recorded(clock.clone());
     let (idp, browser) = (
         Arc::new(FakeIdp::default()),
         Arc::new(FakeBrowser::default()),
@@ -323,6 +326,7 @@ pub(crate) fn desk_with(
         entropy: entropy.clone(),
         state: store.clone(),
         sync: service.map(|service| StateSync { service, due }),
+        audit,
     };
     Desk {
         runtime: Runtime::new(manifest, modules, ports),
@@ -337,6 +341,7 @@ pub(crate) fn desk_with(
         secrets,
         presence,
         entropy,
+        audited,
         user: Cell::new("alice"),
         store,
         due: dues,

@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::sync::mpsc::sync_channel;
 use std::thread;
 
+use qordia_adapter_audit::{AuditFile, origin};
 use qordia_adapter_http::{
     FETCH_TIMEOUT, HttpFetch, HttpIdp, HttpStateService, Network, SystemBrowser,
 };
@@ -25,15 +26,18 @@ use qordia_adapter_tauri::{
     keep_running_in_tray, manage_pages, plugin, report_failure, serve_bundles, serve_modules, tray,
     with_desk,
 };
+use qordia_audit::{AuditSink, Auditor};
 use qordia_auth::desk_of;
-use qordia_core::Limit;
+use qordia_core::{Clock, Limit};
 use qordia_manifest::{LocalMode, Manifest};
 use qordia_modules::Registry;
+use qordia_policy::{Policies, PolicyError};
 #[cfg(debug_assertions)]
 use qordia_policy::{PolicySource, Read};
 use qordia_runtime::{
-    ManifestSource, ModuleFolders, Ports, Runtime, StateSync, dev_flag, forget_unpinned,
-    load_bytes, load_manifest, load_modules, load_policy, manifest_source, sign_in_link,
+    AUDIT_WAIT, ManifestSource, ModuleFolders, Oversight, Ports, Runtime, StateSync, admit_runtime,
+    dev_flag, forget_unpinned, load_bytes, load_manifest, load_modules, manifest_source,
+    read_policy, sign_in_link,
 };
 use tauri::image::Image;
 use tauri::plugin::TauriPlugin;
@@ -58,14 +62,36 @@ fn main() -> ExitCode {
 
 fn start(args: &[String]) -> Result<(), String> {
     let context = context();
+    let read = read_policy(&stored_policy());
+    let audit = Arc::new(auditor(&context));
+    let opened = open(context, args, read, &audit);
+    // A desk that runs writes its records as it goes, and the rest as it exits.
+    if opened.is_err() {
+        audit.flush(AUDIT_WAIT);
+    }
+    opened
+}
+
+/// Opens the desk `args` name, as the machine policy `read` allows, with `audit` recording what
+/// happens: it runs until the user quits, or hands over to the same desk running already.
+fn open(
+    context: tauri::Context<tauri::Wry>,
+    args: &[String],
+    read: Result<Policies, PolicyError>,
+    audit: &Arc<Auditor>,
+) -> Result<(), String> {
     let version = context.package_info().version.clone();
-    let policies = load_policy(&stored_policy(), &version).map_err(|e| e.to_string())?;
+    let policies = admit_runtime(read, &version, audit).map_err(|e| e.to_string())?;
+    let oversight = Oversight {
+        policies: &policies,
+        audit,
+    };
     let source = find_manifest(args)?;
     let dev = dev_flag(args, &policies);
     let issuers = policies.client_certificate_issuers();
     let network = Network::new(&policies.custom_cas(), &issuers).map_err(|e| e.to_string())?;
     let fetch = HttpFetch::new(&network, FETCH_TIMEOUT).map_err(|e| e.to_string())?;
-    let loaded = tauri::async_runtime::block_on(load_manifest(&source, &policies, &fetch));
+    let loaded = tauri::async_runtime::block_on(load_manifest(&source, oversight, &fetch));
     let manifest = loaded.map_err(|e| e.to_string())?;
     if !confirmed(&source, &manifest) {
         return Ok(());
@@ -74,7 +100,7 @@ fn start(args: &[String]) -> Result<(), String> {
     let mut context = identify(context, manifest.desk_id());
     context.config_mut().product_name = Some(manifest.platform().name.clone());
     let own = own_modules(&context);
-    let pinned = pinned_modules(&context);
+    let pinned = local_folder(&context, "modules", "no pinned module can run");
     let folders = ModuleFolders {
         own: own.as_deref(),
         pinned: pinned.as_deref(),
@@ -91,7 +117,7 @@ fn start(args: &[String]) -> Result<(), String> {
             &fetch,
             folders,
             dev,
-            &policies,
+            oversight,
             secrets.as_ref(),
         ),
     ));
@@ -110,8 +136,22 @@ fn start(args: &[String]) -> Result<(), String> {
         secrets,
         dev,
         unmanaged: !policies.is_managed(),
+        audit: Arc::clone(audit),
     };
     run(context, desk, pinned)
+}
+
+/// The auditor of this run. Its file is in the audit folder of the runtime, not of a desk, as
+/// policy may refuse a desk before it is known.
+fn auditor<R: tauri::Runtime>(context: &tauri::Context<R>) -> Auditor {
+    let clock = Arc::new(SystemClock);
+    let mut sinks: Vec<Arc<dyn AuditSink>> = Vec::new();
+    if let Some(folder) = local_folder(context, "audit", "no audit file is kept") {
+        let file = AuditFile::new(folder, clock.now(), std::process::id());
+        sinks.push(Arc::new(file));
+    }
+    let version = context.package_info().version.to_string();
+    Auditor::new(origin(&version), clock, sinks)
 }
 
 /// Runs `desk` until the user quits, and forgets the modules in `pinned` it no longer pins.
@@ -126,6 +166,7 @@ fn run(
         .plugin(tauri_plugin_deep_link::init())
         .plugin(plugin());
     let builder = serve_bundles(builder, desk.manifest.apps()).map_err(|e| e.to_string())?;
+    let audit = Arc::clone(&desk.audit);
     let app = serve_modules(builder, desk.modules.modules())
         .map_err(|e| e.to_string())?
         .setup(move |app| {
@@ -135,6 +176,7 @@ fn run(
             }
             // Tauri panics on a setup error, so failures are reported and end the run here.
             if let Err(error) = setup(app, desk) {
+                audit.flush(AUDIT_WAIT);
                 report_failure(&error.to_string());
                 app.handle().exit(1);
             }
@@ -205,14 +247,18 @@ fn own_modules<R: tauri::Runtime>(context: &tauri::Context<R>) -> Option<PathBuf
     }
 }
 
-/// The desk's folder for the modules it pins, among its local data, where Tauri keeps the rest,
-/// if it can be found.
-fn pinned_modules<R: tauri::Runtime>(context: &tauri::Context<R>) -> Option<PathBuf> {
+/// The folder `name` among the local data of `context`'s identifier, where Tauri keeps the rest,
+/// if it can be found. Without it, `lost` is what the runtime goes without.
+fn local_folder<R: tauri::Runtime>(
+    context: &tauri::Context<R>,
+    name: &str,
+    lost: &str,
+) -> Option<PathBuf> {
     let local = dirs::data_local_dir();
     if local.is_none() {
-        tracing::warn!("cannot find the folder for local data, so no pinned module can run");
+        tracing::error!("cannot find the folder for local data, so {lost}");
     }
-    local.map(|local| local.join(&context.config().identifier).join("modules"))
+    local.map(|local| local.join(&context.config().identifier).join(name))
 }
 
 /// Hands what the desk is started again with to the desk that runs.
@@ -272,6 +318,8 @@ struct Desk {
     dev: bool,
     /// No policy manages the computer, which the tray says.
     unmanaged: bool,
+    /// Records what IT may have to account for.
+    audit: Arc<Auditor>,
 }
 
 fn setup(app: &mut App, desk: Desk) -> Result<(), Box<dyn Error>> {
@@ -307,6 +355,7 @@ fn setup(app: &mut App, desk: Desk) -> Result<(), Box<dyn Error>> {
             service: Arc::new(service),
             due,
         }),
+        audit: desk.audit,
     };
     let runtime = Arc::new(Runtime::new(desk.manifest, desk.modules, ports).with_dev(desk.dev));
     grant(app, &runtime.access(), &runtime.module_access())?;

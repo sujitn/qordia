@@ -8,9 +8,10 @@ use core::time::Duration;
 use std::sync::Arc;
 
 use qordia_audit::fakes::{RecordedAudit, origin};
-use qordia_audit::{AuditSink, Auditor, Caller, Event, FIRST, Identity};
+use qordia_audit::{AuditSink, Auditor, Caller, Event, FIRST, Failure, Identity};
 use qordia_core::fakes::FakeClock;
-use qordia_core::{AppId, InstanceId, Timestamp};
+use qordia_core::{AppId, ErrorCode, InstanceId, Limit, Timestamp};
+use qordia_manifest::ModuleSource;
 use qordia_types::audit_event_v1::{AuditDesk, AuditType};
 use url::Url;
 
@@ -25,6 +26,13 @@ struct Run {
 }
 
 fn run() -> Run {
+    let run = unbegun();
+    run.auditor.begin();
+    run
+}
+
+/// A run whose desk may yet hand over to the one that runs.
+fn unbegun() -> Run {
     let clock = Arc::new(FakeClock::new(Timestamp::from_millis(1_765_359_000_123)));
     let sinks = [Arc::default(), Arc::default()];
     let carried = sinks
@@ -91,6 +99,73 @@ fn every_sink_gets_the_same_lines_in_the_order_of_the_chain() {
         Some("u-123")
     );
     assert_eq!(records[2].user.as_ref().unwrap().id, None);
+}
+
+#[test]
+fn each_module_that_cannot_be_read_is_recorded_on_its_own() {
+    let run = run();
+    let why = Failure {
+        code: ErrorCode::NotFound,
+        reason: "the registry has no such package",
+    };
+    let listed = (0..12).map(|n| ModuleSource::Package(format!("@acme/module-{n}")));
+    for from in &listed.collect::<Vec<_>>() {
+        run.auditor.record(&Event::ModuleRejected {
+            id: None,
+            from,
+            why,
+        });
+    }
+    assert_eq!(run.sinks[0].records().len(), 12);
+}
+
+#[test]
+fn what_is_recorded_before_the_run_begins_waits_for_it() {
+    let Run { sinks, auditor, .. } = unbegun();
+    auditor.record(&Event::SignedIn);
+    auditor.record(&Event::SignedOut);
+    assert!(
+        sinks[0].lines().is_empty(),
+        "a desk started again records nothing"
+    );
+    auditor.begin();
+    auditor.record(&Event::SessionLocked);
+    let made = [
+        AuditType::AuthSignIn,
+        AuditType::AuthSignOut,
+        AuditType::AuthSessionLocked,
+    ];
+    assert_eq!(sinks[0].types(), made);
+    assert_eq!(sinks[0].records()[0].prev.as_deref(), Some(FIRST));
+}
+
+#[test]
+fn a_run_that_ends_before_it_begins_still_gives_what_it_held() {
+    let Run { sinks, auditor, .. } = unbegun();
+    auditor.record(&Event::SignedOut);
+    auditor.flush(Duration::ZERO);
+    assert_eq!(sinks[0].lines().len(), 1);
+}
+
+#[test]
+fn past_what_it_holds_the_run_begins_rather_than_lose_a_record() {
+    let Run {
+        clock,
+        sinks,
+        auditor,
+    } = unbegun();
+    let sink = &sinks[0];
+    let most = Limit::QueueDepth.max();
+    for made in 0..most {
+        // Ten a minute, so none is a repeat held back.
+        if made % 10 == 0 {
+            clock.advance(Duration::from_secs(60));
+        }
+        assert_eq!(sink.lines().len(), 0, "record {made}");
+        auditor.record(&Event::SignedOut);
+    }
+    assert_eq!(sink.records().len(), most);
+    assert_eq!(sink.records()[most - 1].seq, Some(most as u64 - 1));
 }
 
 #[test]

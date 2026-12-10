@@ -114,6 +114,11 @@ jobs:
         if: runner.os == 'Windows'
         run: pnpm test:sign-in
 
+      # A desk refused at start, and one started again while it runs. docs/telemetry.md
+      - name: Audit
+        if: runner.os == 'Windows'
+        run: pnpm test:audit
+
       - name: Layouts
         if: runner.os == 'Windows'
         run: pnpm test:state

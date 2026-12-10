@@ -1,12 +1,14 @@
 //! A sink and records for tests in any crate.
 
 use core::time::Duration;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
-use qordia_core::{Timestamp, lock};
-use qordia_types::audit_event_v1::{AuditMachine, AuditRecord, AuditService, AuditServiceName};
+use qordia_core::{Clock, Timestamp, lock};
+use qordia_types::audit_event_v1::{
+    AuditMachine, AuditRecord, AuditService, AuditServiceName, AuditType,
+};
 
-use crate::{AuditSink, Context, Event, Origin, Sealed, record};
+use crate::{AuditSink, Auditor, Context, Event, Origin, Sealed, record};
 
 /// A sink that keeps what it is sent.
 #[derive(Debug, Default)]
@@ -30,6 +32,24 @@ impl RecordedAudit {
             .map(|sealed| sealed.record.clone())
             .collect()
     }
+
+    /// The types of the records it was sent, in order.
+    #[must_use]
+    pub fn types(&self) -> Vec<AuditType> {
+        lock(&self.0)
+            .iter()
+            .map(|sealed| sealed.record.type_)
+            .collect()
+    }
+}
+
+/// An auditor on `clock` whose run has begun, and the sink that keeps what it records.
+#[must_use]
+pub fn recorded(clock: Arc<dyn Clock>) -> (Arc<Auditor>, Arc<RecordedAudit>) {
+    let sink = Arc::new(RecordedAudit::default());
+    let auditor = Auditor::new(origin(), clock, vec![sink.clone()]);
+    auditor.begin();
+    (Arc::new(auditor), sink)
 }
 
 impl AuditSink for RecordedAudit {

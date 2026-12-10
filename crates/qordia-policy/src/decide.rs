@@ -167,7 +167,8 @@ impl Policies {
     }
 
     /// Whether the desk whose manifest is `manifest`, loaded from `url` after any redirect, may
-    /// open, with its `.jws` if there is one.
+    /// open, with its `.jws` if there is one. Returns the `kid` of the key whose signature it
+    /// checked, if policy wants one.
     ///
     /// # Errors
     ///
@@ -178,19 +179,21 @@ impl Policies {
         url: &Url,
         manifest: &[u8],
         signature: Option<&[u8]>,
-    ) -> Result<(), PolicyError> {
+    ) -> Result<Option<String>, PolicyError> {
         let signature = signature.map(|jws| Signature::parse(jws, manifest));
+        let mut checked = None;
         for settings in self.levels.iter().filter(|s| !s.allows_place(url)) {
             let signed = match &signature {
                 None => Err("it is not signed".to_owned()),
                 Some(Err(why)) => Err(format!("its signature cannot be used: {why}")),
-                Some(Ok(signature)) => settings.trusts(signature, url),
+                Some(Ok(signature)) => settings.trusts(signature, url).map(|()| &signature.kid),
             };
-            if let Err(why) = signed {
-                return Err(manifest_refusal(settings, url, &why));
+            match signed {
+                Ok(kid) => checked = Some(kid.clone()),
+                Err(why) => return Err(manifest_refusal(settings, url, &why)),
             }
         }
-        Ok(())
+        Ok(checked)
     }
 
     /// Whether a desk started with `--dev` gets its inspector and reloads modules.

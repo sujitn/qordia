@@ -54,7 +54,12 @@ pub fn plugin<R: Runtime>() -> TauriPlugin<R> {
         })
         .on_event(|app, event| match event {
             RunEvent::WindowEvent { label, event, .. } => window_event(app, label, event),
-            RunEvent::Exit => edges::release_all(app),
+            RunEvent::Exit => {
+                if let Some(desk) = desk(app) {
+                    desk.exiting();
+                }
+                edges::release_all(app);
+            }
             _ => {}
         })
         .build()

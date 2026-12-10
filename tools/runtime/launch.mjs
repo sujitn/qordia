@@ -84,6 +84,7 @@ async function launch(desk, log, env) {
   exited.catch(() => undefined);
   return {
     port,
+    pid: child.pid ?? 0,
     exited,
     stop: async () => {
       child.removeAllListeners('exit');
@@ -113,12 +114,12 @@ async function webViewQuit(desk) {
 }
 
 /**
- * Runs `test` against the runtime on `desk`, with the port of its DevTools. Then ends the runtime, as
- * a power cut would.
+ * Runs `test` against the runtime on `desk`, with the port of its DevTools and its process id. Then
+ * ends the runtime, as a power cut would.
  * @template T
  * @param {string} desk
  * @param {string} log
- * @param {(port: number) => Promise<T>} test
+ * @param {(port: number, pid: number) => Promise<T>} test
  * @param {Record<string, string>} [env]
  * @returns {Promise<T>}
  */
@@ -126,7 +127,7 @@ export async function drive(desk, log, test, env) {
   const runtime = await launch(desk, log, env);
   let failed = false;
   try {
-    return await Promise.race([test(runtime.port), runtime.exited]);
+    return await Promise.race([test(runtime.port, runtime.pid), runtime.exited]);
   } catch (error) {
     failed = true;
     printEnd(log);
