@@ -1,8 +1,9 @@
 // `pnpm test:storage`: each provider against its real database, and the conformance suite against
-// each storage service, on databases in Docker, and against the sample service in Python, with
-// tokens of a sign-in provider on this computer. `node tools/storage/run.mjs @qordia/storage-s3`
-// tests only the providers named, and `python` the sample, which needs no Docker.
-import { deepEqual, equal } from 'node:assert/strict';
+// each storage service, whose audit records it then reads on stdout, on databases in Docker, and
+// against the sample service in Python, with tokens of a sign-in provider on this computer.
+// `node tools/storage/run.mjs @qordia/storage-s3` tests only the providers named, and `python` the
+// sample, which needs no Docker.
+import { deepEqual, equal, ok } from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 
@@ -23,7 +24,7 @@ const VENV = `${TARGET}/storage-python/venv`;
 /** How long a service may take to start, and to answer, in ms. */
 const START = 60_000;
 const ANSWER = 30_000;
-/** @typedef {{ name: string, url: string, stop: () => void }} Service */
+/** @typedef {{ name: string, url: string, stop: () => void, lines: string[] }} Service */
 /** @typedef {import('./databases.mjs').Env} Env */
 /** @typedef {import('./databases.mjs').Database} Database */
 
@@ -68,6 +69,7 @@ async function test(database) {
     if (rust) services.push(await start('the Rust service', RUST, [], env));
     for (const service of services) {
       await report(`conformance of ${service.name}`, () => conform(service));
+      await report(`the audit records of ${service.name}`, () => audited(service));
     }
     const [a, b] = services;
     if (a && b) await report(`${a.name} and ${b.name} share a database`, () => shared(a, b));
@@ -106,7 +108,8 @@ async function report(name, work) {
 }
 
 /**
- * Starts the service `command` with `env` and the issuer's settings.
+ * Starts the service `command` with `env` and the issuer's settings, and keeps the lines it writes
+ * on stdout.
  * @param {string} name
  * @param {string} command
  * @param {string[]} args
@@ -122,7 +125,16 @@ async function start(name, command, args, env) {
   };
   const child = spawn(command, args, {
     env: { ...process.env, ...settings, ...env },
-    stdio: ['ignore', 'ignore', 'inherit'],
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  /** @type {string[]} */
+  const lines = [];
+  let rest = '';
+  child.stdout.setEncoding('utf8');
+  child.stdout.on('data', (/** @type {string} */ chunk) => {
+    const parts = (rest + chunk).split('\n');
+    rest = parts.pop() ?? '';
+    lines.push(...parts);
   });
   const url = `http://${listen}`;
   const stop = () => {
@@ -139,7 +151,7 @@ async function start(name, command, args, env) {
     stop();
     throw error;
   }
-  return { name, url, stop };
+  return { name, url, stop, lines };
 }
 
 /**
@@ -162,6 +174,28 @@ async function conform(service) {
   });
   await once(suite, 'exit');
   equal(suite.exitCode, 0, 'a check failed');
+}
+
+/**
+ * The audit records that `service` wrote on stdout as the suite ran: of writes, deletes and
+ * refusals, and never with a token, which as a JWT starts with `eyJ`.
+ * @param {Service} service
+ */
+async function audited(service) {
+  const wanted = ['storage.written', 'storage.deleted', 'storage.refused'];
+  const types = () =>
+    new Set(
+      service.lines
+        .filter((line) => line.startsWith('{'))
+        .map((line) => {
+          /** @type {unknown} */
+          const record = JSON.parse(line);
+          return /** @type {{ type: string }} */ (record).type;
+        }),
+    );
+  const all = () => Promise.resolve(wanted.every((type) => types().has(type)) || undefined);
+  await poll(all, ANSWER, `records of ${wanted.join(', ')}`);
+  ok(!service.lines.some((line) => line.includes('eyJ')), 'a token is on stdout');
 }
 
 /**

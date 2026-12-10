@@ -78,7 +78,8 @@ and no `reason`. Reads are not recorded, nor is the document or the token.
 A write or a delete that the database takes too long over is refused with the code `timeout`: the
 database may still finish it. The state service finishes a write or a delete and records it even if
 the desk goes away first. Its records wait in a queue of 1,024 for standard output; while the queue
-is full, writes and deletes wait for room, and reads go on.
+is full, writes and deletes wait for room, and reads go on. Records still in the queue when the
+service is stopped are lost.
 
 ### Sending records to a SIEM
 
