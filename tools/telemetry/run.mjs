@@ -42,7 +42,7 @@ console.log('Telemetry: all checks passed.');
 /**
  * A broadcast from the blotter to the chart is one trace in Jaeger, under the `traceId` the
  * blotter gave it: the blotter's span of the broadcast, and the chart's of the context, which
- * follows from it. Neither holds the context.
+ * follows from it. Neither holds the context. The chart's launch has a span too.
  */
 async function oneTrace() {
   const store = await jaeger(`${DIR}/jaeger`);
@@ -52,13 +52,14 @@ async function oneTrace() {
     const run = policy('full', 'full', store.endpoint);
     const both = (/** @type {{ service: string }[]} */ spans) =>
       ['blotter', 'chart'].every((app) => spans.some((span) => span.service === app));
-    const spans = await drive(
+    const [spans, launch] = await drive(
       desk,
       `${DIR}/runtime.log`,
       async (port) => {
         await broadcast(port, ticker, traceId);
         // While the desk runs, as the test ends it as a power cut would.
-        return store.spans(traceId.replaceAll('-', ''), both);
+        const trace = await store.spans(traceId.replaceAll('-', ''), both);
+        return [trace, await store.first('chart', 'app.launch')];
       },
       run,
     );
@@ -68,6 +69,9 @@ async function oneTrace() {
     equal(got?.parentSpanId, sent?.spanId, "the chart's span follows from the blotter's");
     ok(!JSON.stringify(spans).includes(ticker), 'no span holds the context');
     console.log(`One trace in Jaeger: ${spans.map((s) => `${s.service} ${s.name}`).join(', ')}.`);
+    const took = Number(BigInt(launch.endTimeUnixNano) - BigInt(launch.startTimeUnixNano)) / 1e6;
+    ok(took > 0, 'the launch lasts until the page joins the agent');
+    console.log(`The chart's app.launch took ${String(took)} ms.`);
   } finally {
     store.close();
     forget(ID);

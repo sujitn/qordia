@@ -1,12 +1,15 @@
 //! The spans of what apps ask of the desk, when it keeps traces.
 
+use core::time::Duration;
+
 use qordia_audit::{Attribute, Span, SpanKind, TraceId};
+use qordia_core::Clock as _;
 use qordia_permissions::Command;
 use qordia_types::ErrorCode;
 use qordia_windows::fakes::Request;
 use serde_json::json;
 
-use crate::support::{Desk, desk};
+use crate::support::{Desk, app, desk};
 
 /// The spans kept since the desk opened, from the first whose name is `first`.
 fn spans_from(desk: &Desk, first: &str) -> Vec<Span> {
@@ -80,6 +83,29 @@ fn a_context_an_app_gets_in_a_later_turn_is_in_the_trace_of_what_sent_it() {
         .iter()
         .find(|span| span.name == "addContextListenerRequest");
     assert_ne!(listened.unwrap().trace, sent.trace);
+}
+
+#[test]
+fn an_app_launch_lasts_until_its_page_first_joins_the_agent() {
+    let desk = desk();
+    let chart = desk.runtime.launch_app(&app("chart")).unwrap();
+    let asked = desk.clock.now();
+    desk.wait(Duration::from_millis(850));
+    desk.join(&chart);
+    // The page reloads, and joins again with no span.
+    desk.runtime.fdc3_connect(&chart, || {}).unwrap();
+
+    let spans = spans_from(&desk, "app.launch");
+    let [launched] = spans.as_slice() else {
+        panic!("{spans:?}")
+    };
+    assert_eq!(
+        (launched.service.as_str(), launched.kind),
+        ("chart", SpanKind::Internal)
+    );
+    let joined = asked.saturating_add(Duration::from_millis(850));
+    assert_eq!((launched.start, launched.end), (asked, joined));
+    assert_eq!(launched.attributes, [Attribute::instance(&chart)]);
 }
 
 #[test]

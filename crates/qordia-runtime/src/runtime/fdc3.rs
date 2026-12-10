@@ -32,9 +32,13 @@ impl Runtime {
     ) -> Result<(), RuntimeError> {
         let agent = self.agent();
         let app = self.fdc3_app_of(instance)?;
-        let instance = instance.clone();
-        let outbox = self.feed(agent, Input::Connected { instance, app }, attach)?;
+        let connected = Input::Connected {
+            instance: instance.clone(),
+            app,
+        };
+        let outbox = self.feed(agent, connected, attach)?;
         self.fdc3_act(&outbox);
+        self.trace_launch(instance);
         Ok(())
     }
 

@@ -1,13 +1,13 @@
 //! Traces of what apps ask of the desk, when policy wants them (`TelemetryMode` `full`): a span of
-//! each FDC3 message an app sends, of each context an app gets, and of each platform call. A
-//! context's spans are in the trace of its FDC3 `traceId`, and each app's span of it follows from
-//! the span of the message that sent it, so a broadcast and its delivery to another app are one
-//! trace, whenever the delivery comes.
+//! each FDC3 message an app sends, of each context an app gets, of each platform call, and of each
+//! app's launch. A context's spans are in the trace of its FDC3 `traceId`, and each app's span of
+//! it follows from the span of the message that sent it, so a broadcast and its delivery to
+//! another app are one trace, whenever the delivery comes.
 
 use std::sync::Arc;
 
 use qordia_audit::{Attribute, Span, SpanId, SpanKind, TraceId};
-use qordia_core::{InstanceId, Timestamp};
+use qordia_core::{InstanceId, Timestamp, lock};
 use qordia_fdc3::{Delivered, Input, Outbox, request_type};
 use qordia_permissions::Command;
 
@@ -119,6 +119,36 @@ impl Runtime {
             });
             reply(answer);
         })
+    }
+
+    /// The span of the launch of `instance`, from when the desk asked for its window to when its
+    /// page first joined the agent, if the desk keeps traces. A page that reloads joins again,
+    /// with no span; a window that closes first has none.
+    pub(super) fn trace_launch(&self, instance: &InstanceId) {
+        let Some(telemetry) = &self.ports.telemetry else {
+            return;
+        };
+        let asked = lock(&self.owned)
+            .get_mut(instance)
+            .and_then(|it| it.asked.take());
+        let Some(start) = asked else {
+            return;
+        };
+        let Ok(app) = self.fdc3_app_of(instance) else {
+            return;
+        };
+        telemetry.span(Span {
+            trace: self.new_trace(),
+            id: self.new_span(),
+            parent: None,
+            name: "app.launch".to_owned(),
+            kind: SpanKind::Internal,
+            service: app,
+            start,
+            end: self.ports.clock.now(),
+            attributes: vec![Attribute::instance(instance)],
+            error: None,
+        });
     }
 
     fn new_trace(&self) -> TraceId {

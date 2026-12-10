@@ -117,7 +117,7 @@ The machine policy `TelemetryMode` says how much the runtime sends to the collec
 | `off` | Nothing. |
 | `heartbeat` | As the desk starts and every 15 minutes, the versions of Qordia and WebView2, the operating system and the desk. |
 | `metrics` | The heartbeat and, every minute, the runtime's memory, processor time, windows and queues. |
-| `full` | The metrics, and a trace of each FDC3 call and platform call. |
+| `full` | The metrics, and a trace of each FDC3 call, platform call and app launch. |
 
 Telemetry names apps, never the user, and holds no context, token or document. When both the
 computer's policy and the user's set `TelemetryMode`, the lower applies. `TelemetryMode` does not
@@ -162,7 +162,12 @@ With `full`, the runtime posts spans to `/v1/traces` under `TelemetryEndpoint`, 
   the span of the message that sent it, also when the context comes later, as to an app the
   message opened;
 - one of each platform call, named by its command, such as `move_window`, from the call to its
-  answer, with the error code of a call refused.
+  answer, with the error code of a call refused;
+- one of each app's launch, named `app.launch`, from when the desk asks for its window to when
+  its page has loaded and joined the agent; as a page reloads, it joins again with no span. It
+  lasts longer than the window's opening, which the `app.launched` audit record marks, and when
+  the window first shows a sign-in page of another origin, it holds the time the user takes to
+  sign in.
 
 Each app is a service of its own, named by its app id, so a trace crosses apps. A context and
 the spans it leads to are one trace: the trace of its FDC3 `traceId`. A `traceId` that is a UUID,
@@ -178,8 +183,8 @@ says so in its log. As the desk ends, it sends what it holds, with its audit rec
 2 seconds in all.
 
 `pnpm test:telemetry` checks it against Jaeger 2.23.0: a broadcast from the blotter to the
-chart is one trace across both apps, and with `TelemetryMode` `off` nothing reaches the
-collector.
+chart is one trace across both apps, the chart's launch has its span, and with `TelemetryMode`
+`off` nothing reaches the collector.
 
 ## Crash reports
 

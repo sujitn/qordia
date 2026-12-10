@@ -84,6 +84,7 @@ fn encode(span: &Span) -> proto::Span {
     let kind = match span.kind {
         SpanKind::Server => proto::span::SpanKind::Server,
         SpanKind::Consumer => proto::span::SpanKind::Consumer,
+        SpanKind::Internal => proto::span::SpanKind::Internal,
     };
     let status = span.error.map(|code| Status {
         code: proto::status::StatusCode::Error.into(),

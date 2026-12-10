@@ -17,7 +17,7 @@ const SHA256 = 'be0b2dab260d7722f6e772b7a3cb94c34c8c1d21abe6bb0476ada997478743a8
 /**
  * @typedef {{ key: string, value: { stringValue?: string } }} Attribute
  * @typedef {{ traceId: string, spanId: string, parentSpanId?: string, name: string,
- *   attributes?: Attribute[] }} StoredSpan
+ *   startTimeUnixNano: string, endTimeUnixNano: string, attributes?: Attribute[] }} StoredSpan
  * @typedef {{ resource: { attributes: Attribute[] }, scopeSpans: { spans: StoredSpan[] }[] }}
  *   ResourceSpans
  * @typedef {StoredSpan & { service: string }} Found
@@ -25,7 +25,7 @@ const SHA256 = 'be0b2dab260d7722f6e772b7a3cb94c34c8c1d21abe6bb0476ada997478743a8
 
 /**
  * Starts Jaeger, with its files in `dir`, and returns the base URL its OTLP/HTTP receiver takes
- * traces at, a way to read a trace's spans once they are there, and a way to stop it.
+ * traces at, ways to read spans once they are there, and a way to stop it.
  * @param {string} dir
  */
 export async function jaeger(dir) {
@@ -61,6 +61,24 @@ export async function jaeger(dir) {
         return enough(spans) ? spans : undefined;
       };
       return poll(found, 30_000, `Jaeger had not all of trace ${id}`);
+    },
+    /**
+     * The first span named `name` of `service` within an hour of now, once there is one.
+     * @param {string} service
+     * @param {string} name
+     */
+    first: (service, name) => {
+      const query = new URLSearchParams({
+        'query.service_name': service,
+        'query.operation_name': name,
+        'query.start_time_min': new Date(Date.now() - 3_600_000).toISOString(),
+        'query.start_time_max': new Date(Date.now() + 3_600_000).toISOString(),
+      });
+      const found = async () => {
+        const spans = await trace(`${api}/traces?${query.toString()}`);
+        return spans.find((span) => span.name === name);
+      };
+      return poll(found, 30_000, `Jaeger had no ${name} of ${service}`);
     },
     close: () => child.kill(),
   };

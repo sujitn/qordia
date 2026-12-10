@@ -39,6 +39,8 @@ pub(super) struct Owned {
     pub(super) user: UserKey,
     /// What its app keeps for when it is restored.
     pub(super) state: Option<Value>,
+    /// When the desk asked for it, until its page first joins the agent.
+    pub(super) asked: Option<Timestamp>,
 }
 
 /// A call to describe a window that is still opening.
@@ -83,7 +85,12 @@ impl Runtime {
                 return Err(RuntimeError::Unsettled);
             }
             let state = start.state;
-            lock(&self.owned).insert(instance.clone(), Owned { user, state });
+            let owned = Owned {
+                user,
+                state,
+                asked: Some(self.ports.clock.now()),
+            };
+            lock(&self.owned).insert(instance.clone(), owned);
             Ok(self.ports.host.open(spec)?)
         });
         if asked.is_err() {

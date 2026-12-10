@@ -102,7 +102,10 @@ its `traceId`, the instance that sent it and when the agent took it. So the span
 that gets the context names it as parent with no state kept, also when the context arrives in a
 later turn: held by an interceptor, or waiting for an app the message opened or for a pick in
 the resolver. A `traceId` that is a UUID or 32 hex digits is the trace id as it is, so a
-developer finds it in the collector; any other is hashed. No other metadata is read.
+developer finds it in the collector; any other is hashed. No other metadata is read. Platform
+calls have a span from the call to its answer, and an app's launch one from when the desk asks
+for its window to when its page first joins the agent, which the preload does once the page's
+DOM has loaded.
 
 The heartbeat and metrics are gauges in OTLP metrics. `qordia-audit` owns what each round holds
 (`Rounds`): the heartbeat as the desk starts and every 15 rounds, and with `metrics` or more, the

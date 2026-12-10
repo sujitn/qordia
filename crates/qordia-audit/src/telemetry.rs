@@ -106,6 +106,8 @@ pub enum SpanKind {
     Server,
     /// A context an app got.
     Consumer,
+    /// Something the desk did for an app, such as starting it.
+    Internal,
 }
 
 /// One timed thing an app did, or had done to it.
@@ -117,8 +119,8 @@ pub struct Span {
     pub id: SpanId,
     /// The span it follows from, if it is not the first of its trace.
     pub parent: Option<SpanId>,
-    /// What it is: the type of an FDC3 message, such as `broadcastRequest`, or a platform
-    /// command, such as `windows.move`.
+    /// What it is: the type of an FDC3 message, such as `broadcastRequest`, a platform command,
+    /// such as `move_window`, or `app.launch`.
     pub name: String,
     /// What it is of.
     pub kind: SpanKind,
