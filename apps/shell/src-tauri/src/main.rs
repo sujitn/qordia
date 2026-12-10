@@ -8,6 +8,7 @@
 mod audit;
 mod crashes;
 mod desk;
+mod diagnostics;
 mod folders;
 mod logs;
 
@@ -15,7 +16,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use qordia_adapter_audit::{Crashes, run_crash_watcher, watch_for_crashes};
+use qordia_adapter_audit::{run_crash_watcher, watch_for_crashes};
 use qordia_adapter_http::{FETCH_TIMEOUT, HttpFetch, Network};
 use qordia_adapter_keyring::OsKeyring;
 use qordia_adapter_policy::{Place, StoredPolicy};
@@ -39,17 +40,22 @@ use tauri::plugin::TauriPlugin;
 use url::Url;
 
 use crate::desk::Desk;
+use crate::folders::Kept;
 
 fn main() -> ExitCode {
     run_crash_watcher();
     let context = context();
+    let kept = Kept::new(&context);
     // The run's log and audit files are named by when it started.
     let started = SystemClock.now();
-    logs::start(&context, started);
+    logs::start(&kept, started);
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(done) = diagnostics::when_asked(&kept, &args) {
+        return done;
+    }
     let done = match sign_in_link(&args) {
         Some(link) => hand_over(context, &link),
-        None => start(context, started, &args),
+        None => start(context, kept, started, &args),
     };
     match done {
         Ok(()) => ExitCode::SUCCESS,
@@ -62,21 +68,21 @@ fn main() -> ExitCode {
 
 fn start(
     context: tauri::Context<tauri::Wry>,
+    kept: Kept,
     started: Timestamp,
     args: &[String],
 ) -> Result<(), String> {
     // Early, so that a crash from here on leaves a dump.
-    let crashes = crashes::folder(&context);
-    let _watch = crashes.as_deref().and_then(watch_for_crashes);
+    let crashes = kept.crashes();
+    let _watch = crashes.and_then(|crashes| watch_for_crashes(crashes.folder()));
     let read = read_policy(&stored_policy());
     // Before any flush, as the auditor sends where policy says, over the network policy sets up.
     let network = read.as_ref().map_err(ToString::to_string).and_then(network);
     let secrets = OsKeyring::new().map(Arc::new).map_err(|e| e.to_string());
     let (policies, reach) = (read.as_ref().ok(), network.as_ref().ok());
-    let audit = audit::auditor(&context, started, policies, reach, secrets.as_ref().ok());
+    let audit = audit::auditor(&kept, started, policies, reach, secrets.as_ref().ok());
     let audit = Arc::new(audit);
-    let crashes = crashes.map(Crashes::new);
-    let opened = open(context, args, read, network, crashes, secrets, &audit);
+    let opened = open(context, args, read, network, kept, secrets, &audit);
     // A desk that runs writes its records as it goes, and the rest as it exits.
     if opened.is_err() {
         audit.flush(AUDIT_WAIT);
@@ -84,15 +90,15 @@ fn start(
     opened
 }
 
-/// Opens the desk `args` name, as the machine policy `read` allows, over `network`, keeping crash
-/// dumps in `crashes`, and with the keyring `secrets`, with `audit` recording what happens: it
-/// runs until the user quits, or hands over to the same desk running already.
+/// Opens the desk `args` name, as the machine policy `read` allows, over `network`, with what the
+/// runtime `kept` on this computer, and with the keyring `secrets`, with `audit` recording what
+/// happens: it runs until the user quits, or hands over to the same desk running already.
 fn open(
     context: tauri::Context<tauri::Wry>,
     args: &[String],
     read: Result<Policies, PolicyError>,
     network: Result<Network, String>,
-    crashes: Option<Crashes>,
+    kept: Kept,
     secrets: Result<Arc<OsKeyring>, String>,
     audit: &Arc<Auditor>,
 ) -> Result<(), String> {
@@ -153,7 +159,7 @@ fn open(
         unmanaged: !policies.is_managed(),
         audit: Arc::clone(audit),
         telemetry: policies.telemetry(),
-        crashes,
+        kept,
         crash_reports: policies.crash_report_url().cloned(),
     };
     run(context, desk, pinned)

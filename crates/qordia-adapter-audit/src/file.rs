@@ -8,7 +8,7 @@ use qordia_core::{Limit, Timestamp};
 
 use crate::rotating::{Kind, Rotating};
 
-const AUDIT: Kind = Kind {
+pub(crate) const AUDIT: Kind = Kind {
     extension: ".ndjson",
     file: Limit::AuditFileBytes,
     folder: Limit::AuditFolderBytes,

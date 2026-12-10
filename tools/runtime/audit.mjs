@@ -4,10 +4,10 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { IDENTIFIER } from './launch.mjs';
+import { KEPT } from './launch.mjs';
 
 /** The runtime's audit folder. */
-const AUDIT = join(process.env['LOCALAPPDATA'] ?? '', IDENTIFIER, 'audit');
+const AUDIT = join(KEPT, 'audit');
 /** `qordia audit verify`, as `pnpm --filter @qordia/cli build` makes it. */
 const CLI = 'packages/cli/dist/cli.js';
 /** When this test began, as audit files name the start of their run. Process ids are reused. */
@@ -28,6 +28,15 @@ export function auditFiles(pid) {
 }
 
 /**
+ * Runs `qordia audit verify` on the audit files and folders `paths`: it throws if a chain is
+ * broken.
+ * @param {string[]} paths
+ */
+export function verifyAudit(paths) {
+  execFileSync(process.execPath, [CLI, 'audit', 'verify', ...paths], { stdio: 'pipe' });
+}
+
+/**
  * @typedef {{ type: string, code?: string } & Record<string, unknown>} AuditRecord
  */
 
@@ -41,7 +50,7 @@ export function auditRecords(pid) {
   const files = auditFiles(pid);
   if (files.length === 0)
     throw new Error(`the runtime, process ${String(pid)}, kept no audit file`);
-  execFileSync(process.execPath, [CLI, 'audit', 'verify', ...files], { stdio: 'pipe' });
+  verifyAudit(files);
   const lines = files.flatMap((file) => readFileSync(file, 'utf8').split('\n'));
   const records = lines.filter((line) => line !== '');
   return records.map((line) => {

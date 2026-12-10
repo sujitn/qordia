@@ -22,3 +22,8 @@ The runtime's log hides the user, the query's values and the fragment of every U
 records do. WebView2 no longer sends the crash dumps of a desk's webviews to Microsoft: they stay
 on the computer. The runtime keeps a minidump when it crashes too, and sends the dumps only where
 `CrashReportUrl` says.
+
+The runtime writes its log to files in its logs folder too, as release builds on Windows have no
+console. **Collect diagnostics** in the tray, or `qordia-shell --diagnostics <file>`, writes one
+zip of the versions, policy, the manifest, the newest logs and audit files, and the list of crash
+dumps, without the secrets in them (see `docs/telemetry.md`).

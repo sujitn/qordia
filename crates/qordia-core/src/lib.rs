@@ -34,4 +34,4 @@ pub use json::json_length;
 pub use limits::Limit;
 pub use lock::lock;
 pub use queue::{BoundedQueue, Overflow};
-pub use redact::{Clean, redact};
+pub use redact::{Clean, REDACTED, names_secret, redact};

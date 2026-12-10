@@ -8,19 +8,27 @@ use tracing::Subscriber;
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::fmt::writer::{OptionalWriter, Tee};
 
+use crate::folders::Kept;
+
 /// Logs what `QORDIA_LOG` asks for, or else everything from `info` up, and each panic, where it
 /// happened and what it said: on stderr, which release builds on Windows show nowhere, and in the
-/// logs folder of `context`'s runtime, beside its audit folder, as the run that started at
-/// `start`.
-pub(crate) fn start<R: tauri::Runtime>(context: &tauri::Context<R>, start: Timestamp) {
+/// logs folder the runtime `kept`, beside its audit folder, as the run that started at `start`.
+pub(crate) fn start(kept: &Kept, start: Timestamp) {
     let filter = EnvFilter::try_from_env("QORDIA_LOG").unwrap_or_else(|_| EnvFilter::new("info"));
-    let folder = super::folders::local_folder(context, "logs", "no log file is kept");
+    let folder = kept.logs();
+    let lost = folder.is_none();
     let file = folder.map(|folder| LogFile::new(folder, start, std::process::id()));
     let log = log(filter, move || {
         Tee::new(io::stderr(), OptionalWriter::from(file.clone()))
     });
     if let Err(error) = tracing::subscriber::set_global_default(log) {
         eprintln!("qordia: logging is off: {error}");
+    }
+    if lost {
+        tracing::error!(
+            "cannot find the folder for local data, so the runtime keeps no log, audit file or \
+             crash dump"
+        );
     }
     std::panic::set_hook(Box::new(|panic| {
         let at = panic.location().map(ToString::to_string);

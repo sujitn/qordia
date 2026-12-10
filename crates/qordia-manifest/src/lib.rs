@@ -53,5 +53,14 @@ pub use qordia_types::manifest_v1::{LocalMode, Permission};
 pub fn parse(bytes: &[u8], location: &Url) -> Result<Manifest, ManifestError> {
     let base = location::Base::new(location)?;
     let record = decode::decode(bytes, decode::SCHEMA)?;
-    check::check(&record, &base)
+    check::check(&record, &base, bytes)
+}
+
+/// The JSON of a manifest, read as [`parse`] reads it, but not checked.
+///
+/// # Errors
+///
+/// [`Issue`] when it is too large, not UTF-8, or not JSON.
+pub fn json(bytes: &[u8]) -> Result<serde_json::Value, Issue> {
+    decode::decode(bytes, decode::SCHEMA)
 }

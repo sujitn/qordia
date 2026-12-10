@@ -1,9 +1,9 @@
-# Audit records, telemetry, crash reports and the log
+# Audit records, telemetry, crash reports, the log and diagnostics
 
 What Qordia records about what it did, what it may send about how it runs, what happens when it
-crashes, and what it logs. Nothing here leaves the computer unless machine policy says where it
-goes, and none of it ever holds a token, an FDC3 context or a document. See
-[ADR 0013](adr/0013-audit-and-telemetry.md) for why it works this way.
+crashes, what it logs, and how to collect it all to show a problem. Nothing here leaves the computer
+unless machine policy, or the user, says where it goes, and none of it ever holds a token, an FDC3
+context or a document. See [ADR 0013](adr/0013-audit-and-telemetry.md) for why it works this way.
 
 ## Audit records
 
@@ -140,15 +140,15 @@ the computer, whose name often names its user.
 | `qordia.process.cpu` | `%` | The processor time it used over the last minute, in percent of one core | `qordia.processes` |
 | `qordia.process.count` | `{process}` | The processes in the group | `qordia.processes` |
 
-All but the heartbeat come with `metrics` and `full`, as the desk starts and every minute, all of
-a minute in one request; processor time from the second minute on, as it is measured from one
-reading to the next. The queues are `windows` (the desk's app windows, beside the most it
-opens), `fdc3.deliveries` (contexts and answers that wait for an app to start or to listen),
-`fdc3.results` (intent results owed), `notifications` (those that wait for the notification
-center) and `saves` (workspaces being saved). The groups of processes are `runtime`, the runtime's own, and `webview`, the WebView2
-processes it started, told apart by their name and parents; the runtime never reads a process's
-command line. Memory and processor time for each webview's own page come with E9. Readings not
-yet sent as the desk ends are lost.
+All but the heartbeat come with `metrics` and `full`, as the desk starts and every minute, all of a
+minute in one request; processor time from the second minute on, as it is measured from one reading
+to the next. The queues are `windows` (the desk's app windows, beside the most it opens),
+`fdc3.deliveries` (contexts and answers that wait for an app to start or to listen), `fdc3.results`
+(intent results owed), `notifications` (those that wait for the notification center) and `saves`
+(workspaces being saved). The groups of processes are `runtime`, the runtime's own, and `webview`,
+the WebView2 processes it started, told apart by their name and parents; the runtime never reads a
+process's command line. Memory and processor time for each webview's own page come with E9. Readings
+not yet sent as the desk ends are lost.
 
 A collector that takes traces only, as Jaeger does, refuses metrics: the runtime drops them, and
 says so in its log the 1st, 2nd, 4th, 8th time, and so on.
@@ -228,3 +228,51 @@ most 8 MiB. The folder keeps at most 64 MiB in 1,000 files, oldest first. A run 
 writes no file. `QORDIA_LOG` sets what is logged, as `RUST_LOG` does: `info` and up when it is not
 set. In every line, anything that looks like a secret is replaced by `[redacted]`, as in an audit
 record's `reason`.
+
+## Diagnostics
+
+Diagnostics put what shows why a desk misbehaves in one zip, to send to IT or to whoever supports
+the desk. There are two ways to collect them:
+
+- In the tray, **Collect diagnostics** saves `qordia-diagnostics-<time>.zip` in the user's
+  Downloads folder, with the manifest the desk loaded, and says where.
+- `qordia-shell --diagnostics <file>`, with `--manifest <path or URL>` as when a desk starts, writes
+  the zip to `<file>` and opens no desk, so it works when a desk does not start. It reads the
+  manifest as a desk would, only from where machine policy lets a desk open. It says on stderr where
+  the zip is, or why it could not write it, and exits with 0, or with 1 if it could not. A release
+  build on Windows is not a console program, so a console neither waits for it nor shows what it
+  says. A script waits for it and reads its answer with
+  `Start-Process -Wait -PassThru -RedirectStandardError <file>` in PowerShell. Started with no
+  stderr, as from Explorer, or by `Start-Process` or `start` without a redirect, it says the same in
+  a dialog.
+
+| File | What it holds |
+|---|---|
+| `versions.json` | The runtime's version, WebView2's, the operating system and the processor's architecture |
+| `policy.json` | The computer's policy and the user's, as they are kept |
+| `manifest.json` | The desk's manifest |
+| `logs/` | The newest log files, up to 16 MiB |
+| `audit/` | The newest audit files, up to 16 MiB, as they are |
+| `crashes.txt` | A line for each crash dump: what crashed, when, its size and whether it was sent. Never a dump |
+| `problems.txt` | What could not be collected, and why, if anything was not |
+
+In `policy.json` and `manifest.json`, every URL loses its user, password, query and fragment, the
+value of each name that ends in `token` is `[redacted]`, whatever it is, and so is each value of a
+module's `settings`. Then, as in the log, anything that looks like a secret is `[redacted]`.
+Elsewhere in the manifest, such as an app's `hostManifests` and `customConfig`, only the rules for
+URLs, for names that end in `token` and for what looks like a secret apply, so keep other secrets
+out of them. A manifest that is not JSON is left out, as its secrets could not be found, and
+`problems.txt` says why. `crashes.txt` also lists the dumps of a desk's webviews that WebView2
+still keeps, which a desk gathers as it next starts, when diagnostics come from its tray. Log
+files go through the same rule as they are zipped. Audit files go in as they are, so that
+`qordia audit verify` checks them where they are unpacked: the files of each run are its last ones,
+so it may note that a run's first records are not there, but it finds no chain broken.
+
+The zip names the user and the computer, as audit records say who did what where, and log lines
+hold paths in the user's folders. It holds no token, FDC3 context or document. Send it only to
+those who support the desk.
+
+`pnpm test:diagnostics` plants secrets in a manifest, in policy and in a log file, and an audit
+file, runs `qordia-shell --diagnostics`, unpacks the zip with Windows' `tar`, and checks that each
+secret is gone, that the audit files are as they were and verify, and that a manifest that is not
+JSON is left out.

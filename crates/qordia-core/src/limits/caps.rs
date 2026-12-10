@@ -18,6 +18,7 @@ impl Limit {
                 64 * 1024 * 1024
             }
             Self::BundleFileBytes | Self::ModuleBytes => 32 * 1024 * 1024,
+            Self::DiagnosticsBytes => 16 * 1024 * 1024,
             Self::AuditFileBytes | Self::LogFileBytes => 8 * 1024 * 1024,
             Self::DocumentBytes => 4 * 1024 * 1024,
             Self::StateBytes | Self::NotificationBytes | Self::DockIconBytes => 64 * 1024,

@@ -8,11 +8,11 @@ use core::time::Duration;
 use std::fs::{self, Metadata};
 use std::path::{Path, PathBuf};
 use std::thread::{self, JoinHandle};
-use std::time::SystemTime;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use minidumper_child::{ClientHandle, MinidumperChild};
 use qordia_audit::{Crashed, Minidump};
-use qordia_core::Limit;
+use qordia_core::{Limit, Timestamp};
 
 /// The extension of a dump, and the one added once it is sent or refused for good.
 const DUMP: &str = "dmp";
@@ -84,6 +84,7 @@ fn watcher(folder: &Path) -> MinidumperChild {
 }
 
 /// The `crashes` folder of the runtime.
+#[derive(Clone)]
 pub struct Crashes {
     folder: PathBuf,
 }
@@ -101,6 +102,12 @@ impl Crashes {
     #[must_use]
     pub const fn new(folder: PathBuf) -> Self {
         Self { folder }
+    }
+
+    /// The folder.
+    #[must_use]
+    pub fn folder(&self) -> &Path {
+        &self.folder
     }
 
     /// Moves in the dumps WebView2 wrote in `reports`, keeps the newest the limits allow, and
@@ -145,6 +152,34 @@ impl Crashes {
                 tracing::warn!(%error, "a webview's crash dump waits for the next start");
             }
         }
+    }
+
+    /// A line for each dump in the folder, newest first, then for each WebView2 keeps in
+    /// `reports` until a desk next starts: what crashed, when, how large its dump is, and whether
+    /// it was sent. Nothing is moved, and no dump is read.
+    pub(crate) fn listed(&self, reports: Option<&Path>) -> Vec<String> {
+        let waiting = reports.map(files).unwrap_or_default().into_iter();
+        let waiting = waiting.filter(|(file, _)| is_dump(file));
+        let mut dumps = self.kept();
+        dumps.extend(waiting.filter_map(|(file, metadata)| {
+            Some(Kept {
+                written: metadata.modified().ok()?,
+                size: metadata.len(),
+                sent: false,
+                dump: Minidump {
+                    file,
+                    of: Crashed::Webview,
+                },
+            })
+        }));
+        dumps.sort_by_key(|dump| Reverse(dump.written));
+        let line = |dump: Kept| {
+            let since = dump.written.duration_since(UNIX_EPOCH).unwrap_or_default();
+            let when = Timestamp::EPOCH.saturating_add(since).to_iso8601();
+            let sent = if dump.sent { "sent" } else { "not sent" };
+            format!("{} {when} {} bytes, {sent}", dump.dump.of.name(), dump.size)
+        };
+        dumps.into_iter().map(line).collect()
     }
 
     /// The dumps in the folder, sent or not.
@@ -295,6 +330,29 @@ mod tests {
             "the oldest went"
         );
         assert!(!writing.join("latest.dmp").exists(), "moved, not copied");
+    }
+
+    #[test]
+    fn a_listing_names_each_dump_and_moves_none() {
+        let (reports, folder) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let crashes = Crashes::new(folder.path().to_path_buf());
+        dump(folder.path(), "runtime-a.dmp", 7, 1);
+        dump(folder.path(), "webview-b.dmp.sent", 9, 2);
+        dump(folder.path(), "notes.txt", 1, 3);
+        dump(reports.path(), "c.dmp", 5, 4);
+        dump(reports.path(), "settings.dat", 1, 5);
+        let kept = [
+            "webview 2025-12-06T05:48:40.000Z 9 bytes, sent",
+            "runtime 2025-12-06T05:47:40.000Z 7 bytes, not sent",
+        ];
+        assert_eq!(crashes.listed(None), kept);
+        let waiting = "webview 2025-12-06T05:50:40.000Z 5 bytes, not sent";
+        assert_eq!(
+            crashes.listed(Some(reports.path())),
+            [&[waiting][..], &kept].concat()
+        );
+        assert!(folder.path().join("runtime-a.dmp").exists());
+        assert!(reports.path().join("c.dmp").exists(), "listed, not moved");
     }
 
     #[test]

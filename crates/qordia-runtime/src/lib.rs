@@ -38,7 +38,7 @@ pub use files::{ReadError, inside, read_file};
 #[cfg(not(target_arch = "wasm32"))]
 pub use load::{
     Fetch, FetchError, Fetched, LoadError, ModuleFolders, Oversight, load_bytes, load_manifest,
-    load_modules,
+    load_modules, manifest_bytes,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use pinned::forget_unpinned;
@@ -46,5 +46,7 @@ pub use pinned::forget_unpinned;
 pub use policy::{admit_runtime, read_policy};
 pub use runtime::{AUDIT_WAIT, Answer, Caller, Chosen, Ports, Reply, Runtime, TICK};
 #[cfg(not(target_arch = "wasm32"))]
-pub use startup::{ManifestSource, StartupError, dev_flag, manifest_source, sign_in_link};
+pub use startup::{
+    ManifestSource, StartupError, dev_flag, diagnostics_file, manifest_source, sign_in_link,
+};
 pub use state::{StateService, StateSync};

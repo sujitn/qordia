@@ -20,6 +20,7 @@
     "test:audit": "pnpm --filter @qordia/cli... build && node tools/audit/run.mjs",
     "test:telemetry": "pnpm --filter @qordia/cli... build && node tools/telemetry/run.mjs",
     "test:crashes": "node tools/crashes/run.mjs",
+    "test:diagnostics": "pnpm --filter @qordia/cli... build && node tools/diagnostics/run.mjs",
     "test:sign-in": "pnpm --filter @qordia/cli... build && node tools/sign-in/run.mjs && node tools/sign-in/link.mjs",
     "test:network": "pnpm --filter @qordia/storage-server... build && node tools/network/run.mjs",
     "test:state": "pnpm --filter @qordia/storage-server... build && node tools/state/run.mjs && node tools/state/sync.mjs",

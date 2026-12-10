@@ -7,13 +7,12 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, sync_channel};
 use std::thread;
 
-use qordia_adapter_audit::Crashes;
 use qordia_adapter_http::{HttpIdp, HttpStateService, Network, SystemBrowser};
 use qordia_adapter_keyring::OsKeyring;
 use qordia_adapter_sqlite::SqliteStore;
 use qordia_adapter_tauri::{
     OsNotifier, OsPresence, OsRandom, SystemClock, TauriWindowHost, grant, hotkeys, manage_pages,
-    tray,
+    tray, webview_crash_reports,
 };
 use qordia_audit::Auditor;
 use qordia_auth::Report;
@@ -26,7 +25,8 @@ use tauri::image::Image;
 use tauri::{App, Manager};
 use url::Url;
 
-use crate::{audit, crashes};
+use crate::folders::Kept;
+use crate::{audit, crashes, diagnostics};
 
 /// A desk with its manifest and modules loaded, ready to start.
 pub(crate) struct Desk {
@@ -46,8 +46,8 @@ pub(crate) struct Desk {
     pub(crate) audit: Arc<Auditor>,
     /// What telemetry policy wants, if any.
     pub(crate) telemetry: Option<TelemetryPolicy>,
-    /// The folder of the runtime's crash dumps, if it is known.
-    pub(crate) crashes: Option<Crashes>,
+    /// What the runtime keeps on this computer: its logs, audit files and crash dumps.
+    pub(crate) kept: Kept,
     /// Where crash dumps go: `CrashReportUrl`, if policy sets it.
     pub(crate) crash_reports: Option<Url>,
 }
@@ -63,21 +63,28 @@ pub(crate) fn setup(app: &mut App, desk: Desk) -> Result<(), Box<dyn Error>> {
     let metrics =
         telemetry.and_then(|it| audit::metrics(&runtime, it, origin, &desk.network, keyring));
     app.manage(metrics);
-    if let Some(crashes) = desk.crashes {
+    let reports = webview_crash_reports(app.handle());
+    if let Some(crashes) = desk.kept.crashes() {
         crashes::send(
             app.handle(),
             crashes,
+            reports.clone(),
             desk.crash_reports,
             &desk.network,
             keyring,
         );
     }
+    let kept = desk.kept;
+    let diagnose = move |runtime: &Runtime| {
+        diagnostics::to_downloads(&kept, reports.as_deref(), runtime.manifest().source());
+    };
     tray(
         app,
         runtime.manifest(),
         &runtime.tray_commands(),
         desk.icon,
         desk.unmanaged,
+        diagnose,
     )?;
     #[cfg(any(windows, target_os = "linux"))]
     register_link_scheme(app);

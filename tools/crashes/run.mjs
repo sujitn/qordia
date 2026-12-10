@@ -13,6 +13,7 @@ import { buffer } from 'node:stream/consumers';
 import { command, openApp, poll } from '../runtime/devtools.mjs';
 import {
   IDENTIFIER,
+  KEPT,
   build,
   crashed,
   drive,
@@ -27,7 +28,7 @@ const DIR = 'target/crashes';
 const ID = 'crashes-test';
 const LOCAL = process.env['LOCALAPPDATA'] ?? '';
 /** The runtime's crash dumps, which every desk shares. */
-const CRASHES = join(LOCAL, IDENTIFIER, 'crashes');
+const CRASHES = join(KEPT, 'crashes');
 /** Where WebView2 writes the dumps of the desk's webviews. */
 const REPORTS = join(LOCAL, `${IDENTIFIER}.${ID}`, 'EBWebView', 'Crashpad', 'reports');
 /** The file whose making crashes a debug runtime. */

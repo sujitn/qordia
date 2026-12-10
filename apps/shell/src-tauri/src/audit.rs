@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use qordia_adapter_audit::{AuditFile, Processes, origin};
+use qordia_adapter_audit::{AuditFile, Processes, origin, os};
 use qordia_adapter_http::{
     Exporting, Network, Readings, audit_sinks, metrics_exporter, telemetry_exporter,
 };
@@ -15,12 +15,14 @@ use qordia_core::Timestamp;
 use qordia_policy::{Policies, TelemetryPolicy};
 use qordia_runtime::Runtime;
 
+use crate::folders::Kept;
+
 /// The auditor of this run, which started at `start`. It writes the audit file, in the audit
-/// folder of the runtime, not of a desk, as policy may refuse a desk before it is known. It also
-/// sends to the places `policies` name, over `network`, with the tokens `secrets` keep for them:
-/// none if either is missing.
-pub(crate) fn auditor<R: tauri::Runtime>(
-    context: &tauri::Context<R>,
+/// folder the runtime `kept`, not a desk's, as policy may refuse a desk before it is known. It
+/// also sends to the places `policies` name, over `network`, with the tokens `secrets` keep for
+/// them: none if either is missing.
+pub(crate) fn auditor(
+    kept: &Kept,
     start: Timestamp,
     policies: Option<&Policies>,
     network: Option<&Network>,
@@ -28,7 +30,7 @@ pub(crate) fn auditor<R: tauri::Runtime>(
 ) -> Auditor {
     let clock = Arc::new(SystemClock);
     let mut sinks: Vec<Arc<dyn AuditSink>> = Vec::new();
-    if let Some(folder) = super::folders::local_folder(context, "audit", "no audit file is kept") {
+    if let Some(folder) = kept.audit() {
         let file = AuditFile::new(folder, start, std::process::id());
         sinks.push(Arc::new(file));
     }
@@ -36,8 +38,7 @@ pub(crate) fn auditor<R: tauri::Runtime>(
         let destinations = policies.audit_destinations();
         sinks.extend(audit_sinks(&destinations, network, store(secrets).as_ref()));
     }
-    let version = context.package_info().version.to_string();
-    Auditor::new(origin(&version), clock, sinks)
+    Auditor::new(origin(&kept.version), clock, sinks)
 }
 
 /// Where the spans of the desk go, if `policy` wants traces: its collector, over `network`, with
@@ -61,14 +62,7 @@ pub(crate) fn metrics(
     network: &Network,
     secrets: &Arc<OsKeyring>,
 ) -> Option<Exporting> {
-    let webview = tauri::webview_version()
-        .inspect_err(|error| tracing::warn!(%error, "cannot read the webview's version"))
-        .ok();
-    let heartbeat = Heartbeat {
-        version: origin.service.version.clone(),
-        webview,
-        os: origin.machine.os.clone(),
-    };
+    let heartbeat = heartbeat(&origin.service.version);
     let mut processes = Processes::new();
     let reading = Arc::clone(runtime);
     let readings = Readings {
@@ -84,6 +78,19 @@ pub(crate) fn metrics(
         every: ROUND,
     };
     metrics_exporter(policy, network, store(Some(secrets)).as_ref(), readings)
+}
+
+/// The versions of the runtime at `version`, of the webview it runs pages in, and of the operating
+/// system.
+pub(crate) fn heartbeat(version: &str) -> Heartbeat {
+    let webview = tauri::webview_version()
+        .inspect_err(|error| tracing::warn!(%error, "cannot read the webview's version"))
+        .ok();
+    Heartbeat {
+        version: version.to_owned(),
+        webview,
+        os: os(),
+    }
 }
 
 /// `secrets` as the port the adapters take.

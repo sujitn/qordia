@@ -128,6 +128,8 @@ windows-sys = { version = "0.61", features = [
 # OTLP's protobuf messages, which the runtime sends itself (ADR 0013).
 opentelemetry-proto = { version = "0.33", default-features = false, features = ["gen-tonic-messages", "logs", "metrics", "trace"] }
 prost = "0.14"
+# Writes the diagnostics zip: deflate only, by the zlib-rs that flate2 already uses (ADR 0013).
+zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 # Runs the runtime under a process of its own that writes a minidump if it crashes (ADR 0013).
 minidumper-child = "0.7"
 # Names the computer and its system in audit records; on Windows the account comes from the token.

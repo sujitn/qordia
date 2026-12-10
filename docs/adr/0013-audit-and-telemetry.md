@@ -83,10 +83,10 @@ loses what it has not read yet. Syslog connects with the dialer of `Network` (AD
 
 The log is written by the same rotating writer, into `logs/`: what the runtime logs, through
 `Clean`, to stderr and to files of each run, named by how many lines the run wrote before, within
-limits of the same sizes. The writer returns a failed write rather than log it, as it writes the
-log too, and the subscriber reports it on stderr. The run then writes no more to that file, the
-log as the audit file, so that a disk that stays full costs no line a scan of the folder. This was M9's task, and E4 does it, as
-release builds on Windows have no console, and diagnostics collect the log.
+limits of the same sizes. The writer returns a failed write rather than log it, as it writes the log
+too, and the subscriber reports it on stderr. The run then writes no more to that file, the log as
+the audit file, so that a disk that stays full costs no line a scan of the folder. This was M9's
+task, and E4 does it, as release builds on Windows have no console, and diagnostics collect the log.
 
 ### Telemetry
 
@@ -129,8 +129,8 @@ read. The first round has none. `sysinfo` lists every process to find the runtim
 handle to each it lists, about 150 on a developer's computer; knowing WebView2's browser process
 from WebView2 itself (E9) would let it read only those. Nothing ends the exporter as the desk
 exits, so a round not yet sent is lost: metrics are a trend, unlike audit records and spans.
-WebView2's processes are grouped as one; telling one webview's renderer from another's needs WebView2's COM
-interfaces, which E9 adds to reload a crashed webview.
+WebView2's processes are grouped as one; telling one webview's renderer from another's needs
+WebView2's COM interfaces, which E9 adds to reload a crashed webview.
 
 Spans go out as audit records do, through one queue: a thread of its own, batches of up to 100,
 five tries, and the run's end. The queue and the post are generic over what they carry, so the
@@ -138,29 +138,47 @@ audit sinks and the exporter share them.
 
 ### Crash reports
 
-`minidumper-child` runs the runtime under a monitor process that writes a minidump when it
-crashes, into `crashes/`, where it is moved once whole. The monitor is the runtime's binary run
-again, which its environment tells what it is: `main` hands over to it before anything else, so
-it never reads policy or the keyring, nor starts Tauri. The runtime starts it on a thread, as
-connecting to it takes some 50 ms that the desk's start does not wait for. A panic is logged,
-and leaves no dump: it unwinds, which ends its thread or the runtime with no exception, or, once
-it reaches Windows' code, aborts with a fail-fast that no handler sees. WebView2 sends the dumps of its own processes to Microsoft unless the
-environment says otherwise, and wry makes its environment without asking. So the Tauri adapter
-makes each window's environment with `qordia-sys-windows`, as wry would, but with
+`minidumper-child` runs the runtime under a monitor process that writes a minidump when it crashes,
+into `crashes/`, where it is moved once whole. The monitor is the runtime's binary run again, which
+its environment tells what it is: `main` hands over to it before anything else, so it never reads
+policy or the keyring, nor starts Tauri. The runtime starts it on a thread, as connecting to it
+takes some 50 ms that the desk's start does not wait for. A panic is logged, and leaves no dump: it
+unwinds, which ends its thread or the runtime with no exception, or, once it reaches Windows' code,
+aborts with a fail-fast that no handler sees. WebView2 sends the dumps of its own processes to
+Microsoft unless the environment says otherwise, and wry makes its environment without asking. So
+the Tauri adapter makes each window's environment with `qordia-sys-windows`, as wry would, but with
 `IsCustomCrashReportingEnabled`, and WebView2 keeps its dumps here. Every window is built by one
 function of the adapter, and Clippy refuses `WebviewWindowBuilder::build` anywhere else, so no
-window gets wry's environment, whose different settings would stop it opening beside the
-others. As a desk starts, it moves WebView2's dumps into `crashes/`, as
-`IsCustomCrashReportingEnabled` leaves them to the host: none is gathered twice, and one WebView2
-is still writing stays for the next start. The folder keeps the newest 32, within 256 MiB. The
-machine policy `CrashReportUrl` uploads them in
-the multipart form Crashpad uses, through `Network`, as the desk starts: a crash that ends the
-runtime can send nothing then. Only an answer that the dump itself is wrong refuses one for good;
-after any other, the dumps wait for the next start, where an audit batch is dropped, as a dump
-cannot be made again. Not set, they stay on the computer for
-`qordia-shell --diagnostics`, which zips the versions, policy, the redacted manifest, the latest
-logs and audit files and the list of crashes, never the dumps. A test crashes the runtime with
-`RaiseException`, from `qordia-sys-windows` (ADR 0010), in debug builds only.
+window gets wry's environment, whose different settings would stop it opening beside the others. As
+a desk starts, it moves WebView2's dumps into `crashes/`, as `IsCustomCrashReportingEnabled` leaves
+them to the host: none is gathered twice, and one WebView2 is still writing stays for the next
+start. The folder keeps the newest 32, within 256 MiB. The machine policy `CrashReportUrl` uploads
+them in the multipart form Crashpad uses, through `Network`, as the desk starts: a crash that ends
+the runtime can send nothing then. Only an answer that the dump itself is wrong refuses one for
+good; after any other, the dumps wait for the next start, where an audit batch is dropped, as a dump
+cannot be made again. Not set, they stay on the computer, where diagnostics list them. A test
+crashes the runtime with `RaiseException`, from `qordia-sys-windows` (ADR 0010), in debug builds
+only.
+
+### Diagnostics
+
+Diagnostics zip what shows why a desk misbehaves: the versions, the policy as it is kept, the
+manifest, the newest log and audit files of each folder, up to 16 MiB each, and a line for each
+crash dump, never a dump. The tray's Collect diagnostics and `qordia-shell --diagnostics <file>`
+call one function of the shell, with the manifest the desk loaded, which `Manifest` keeps the bytes
+of, or the one `--manifest` names. The flag branches before policy admits the runtime, before the
+network, the keyring and the hand-over to a desk that runs, as diagnostics are wanted most when a
+desk does not start; it reads the manifest as a desk would, from where policy lets one open, and no
+link can pass the flag. It answers on stderr and with its exit code, and in a dialog only when it
+has no stderr, as a release build started from Explorer has none, so a script that redirects stderr
+is not held up. The manifest and policy are redacted as JSON: each URL loses its user, password,
+query and fragment, the value of each name that ends in `token` becomes `[redacted]`, whatever it
+is, as `qordia_core::names_secret` says, and so does each value of a module's `settings`; then the
+text goes through `redact`. Log files go through `redact` again. Audit files go in as they are, as
+their hashes would not survive `redact`, and they hold no secret by construction; the newest files
+of each run are whole to its end, so `qordia audit verify` checks them where they are unpacked. A
+manifest that is not JSON is left out, as its secrets could not be found. The zip is written by the
+`zip` crate, with deflate only.
 
 ## Consequences
 

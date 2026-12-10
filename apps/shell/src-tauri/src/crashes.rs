@@ -7,27 +7,20 @@ use std::sync::Arc;
 use qordia_adapter_audit::{Crashes, sent};
 use qordia_adapter_http::{Network, crash_reporter};
 use qordia_adapter_keyring::OsKeyring;
-use qordia_adapter_tauri::webview_crash_reports;
 use tauri::AppHandle;
 use url::Url;
 
-/// The folder of the runtime's crash dumps, beside its audit folder, not a desk's, as the runtime
-/// crashes before it knows its desk too.
-pub(crate) fn folder<R: tauri::Runtime>(context: &tauri::Context<R>) -> Option<PathBuf> {
-    super::folders::local_folder(context, "crashes", "crashes leave no dump")
-}
-
-/// Gathers the dumps the runtime and `app`'s webviews left in `crashes`, and sends those not yet
-/// sent to `url`, if policy names one, over `network`, with the token `secrets` keep for it, on a
-/// thread of its own.
+/// Gathers in `crashes` the dumps `app`'s webviews left in `reports`, and sends those of the
+/// runtime and the webviews not yet sent to `url`, if policy names one, over `network`, with the
+/// token `secrets` keep for it, on a thread of its own.
 pub(crate) fn send(
     app: &AppHandle,
     crashes: Crashes,
+    reports: Option<PathBuf>,
     url: Option<Url>,
     network: &Network,
     secrets: &Arc<OsKeyring>,
 ) {
-    let reports = webview_crash_reports(app);
     let version = app.package_info().version.to_string();
     let secrets = super::audit::store(Some(secrets));
     let reporter = url.and_then(|url| crash_reporter(url, version, network, secrets.as_ref()));

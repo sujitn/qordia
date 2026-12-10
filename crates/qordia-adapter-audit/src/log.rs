@@ -9,7 +9,7 @@ use qordia_core::{Limit, Timestamp};
 
 use crate::rotating::{Kind, Rotating};
 
-const LOG: Kind = Kind {
+pub(crate) const LOG: Kind = Kind {
     extension: ".log",
     file: Limit::LogFileBytes,
     folder: Limit::LogFolderBytes,

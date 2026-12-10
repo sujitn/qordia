@@ -45,15 +45,10 @@ enum Writing {
 impl Rotating {
     /// The files of `kind` of the run that started at `start` as process `pid`, in `folder`.
     pub(crate) fn new(folder: PathBuf, start: Timestamp, pid: u32, kind: &'static Kind) -> Self {
-        // `2026-12-10T14:30:05.123Z` as `20261210T143005123Z`: of one width, so runs sort by start.
-        let start: String = start
-            .to_iso8601()
-            .chars()
-            .filter(char::is_ascii_alphanumeric)
-            .collect();
         Self {
             folder,
-            run: format!("{start}-{pid}"),
+            // Of one width, so runs sort by start.
+            run: format!("{}-{pid}", start.to_compact()),
             kind,
             writing: Mutex::new(Writing::Next),
         }
@@ -113,14 +108,10 @@ impl Rotating {
 /// left of a run is whole to its end. A file that cannot be removed, as a runtime writes it,
 /// keeps the rest of its run.
 fn prune(folder: &Path, kind: &Kind) {
-    let Ok(entries) = fs::read_dir(folder) else {
+    let Ok(mut parts) = parts(folder, kind) else {
         return;
     };
     let most = kind.files.max();
-    let mut parts: Vec<Part> = entries
-        .take(most.saturating_mul(2))
-        .filter_map(|entry| Part::of(&entry.ok()?, kind.extension))
-        .collect();
     parts.sort_unstable_by(|a, b| (&a.run, a.first).cmp(&(&b.run, b.first)));
     let room = bytes(kind.folder).saturating_sub(bytes(kind.file));
     let mut size = parts
@@ -142,6 +133,34 @@ fn prune(folder: &Path, kind: &Kind) {
             kept = Some(&part.run);
         }
     }
+}
+
+/// The newest files of `kind` in `folder`, within `budget` bytes in all: the latest runs first,
+/// and the last files of each, so that what is taken of a run is whole to its end, as
+/// `qordia audit verify` wants. Nothing if there is no folder.
+///
+/// # Errors
+///
+/// When the folder cannot be read.
+pub(crate) fn newest(folder: &Path, kind: &Kind, budget: Limit) -> io::Result<Vec<PathBuf>> {
+    let mut parts = match parts(folder, kind) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        parts => parts?,
+    };
+    parts.sort_unstable_by(|a, b| (&b.run, b.first).cmp(&(&a.run, a.first)));
+    let mut size = 0_u64;
+    let within = parts.into_iter().take_while(|part| {
+        size = size.saturating_add(part.size);
+        size <= bytes(budget)
+    });
+    Ok(within.map(|part| part.path).collect())
+}
+
+/// The files of `kind` in `folder`, as many as its limit allows twice over.
+fn parts(folder: &Path, kind: &Kind) -> io::Result<Vec<Part>> {
+    let entries = fs::read_dir(folder)?.take(kind.files.max().saturating_mul(2));
+    let parts = entries.filter_map(|entry| Part::of(&entry.ok()?, kind.extension));
+    Ok(parts.collect())
 }
 
 /// Removes the file at `path`, unless a runtime writes it.
@@ -178,4 +197,50 @@ impl Part {
 /// A limit on a size, in bytes.
 fn bytes(limit: Limit) -> u64 {
     u64::try_from(limit.max()).unwrap_or(u64::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs::File;
+
+    use super::*;
+    use crate::log::LOG;
+
+    fn names(files: &[PathBuf]) -> Vec<String> {
+        let names = files
+            .iter()
+            .map(|file| file.file_name().unwrap().to_string_lossy());
+        names.map(String::from).collect()
+    }
+
+    #[test]
+    fn the_newest_are_the_last_files_of_the_latest_runs_within_the_budget() {
+        let folder = tempfile::tempdir().unwrap();
+        let budget = bytes(Limit::DiagnosticsBytes);
+        let write = |name: &str, size| {
+            let file = File::create(folder.path().join(name)).unwrap();
+            file.set_len(size).unwrap();
+        };
+        write("20261209T000000000Z-1-0.log", 1);
+        for first in [0, 9, 10] {
+            write(&format!("20261210T000000000Z-2-{first}.log"), budget / 4);
+        }
+        write("20261211T000000000Z-3-0.log", budget / 4);
+        write("20261211T000000000Z-3-0.ndjson", 1);
+        let taken = |folder: &Path| names(&newest(folder, &LOG, Limit::DiagnosticsBytes).unwrap());
+        let latest = [
+            "20261211T000000000Z-3-0.log",
+            "20261210T000000000Z-2-10.log",
+            "20261210T000000000Z-2-9.log",
+            "20261210T000000000Z-2-0.log",
+        ];
+        assert_eq!(taken(folder.path()), latest, "the budget to the byte");
+        write("20261211T000000000Z-3-0.log", budget / 4 + 1);
+        assert_eq!(
+            taken(folder.path()),
+            latest[..3],
+            "a byte more leaves out the oldest, and nothing after it"
+        );
+        assert_eq!(taken(&folder.path().join("missing")), Vec::<String>::new());
+    }
 }

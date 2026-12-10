@@ -1,6 +1,8 @@
 //! The desktop around a desk: its tray, its icon, the prompt for desks opened from links,
 //! start-up failure reports, and staying in the tray when the last window closes.
 
+use std::sync::Arc;
+
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -14,13 +16,15 @@ use crate::desk;
 
 /// How the tray menu's item of a module's command starts its id; the command's id follows.
 const COMMAND: &str = "command:";
+const DIAGNOSTICS: &str = "diagnostics";
 const SIGN_OUT: &str = "sign-out";
 const QUIT: &str = "quit";
 
 /// Adds the tray icon of the desk `manifest` describes: its name, with "(unmanaged)" when the
 /// computer is `unmanaged` by machine policy, its `icon` (or the runtime's own), and a menu of the
-/// modules' `commands`, then Sign out if users sign in, then Quit. A click shows the desk's home,
-/// and a right-click the menu.
+/// modules' `commands`, then Collect diagnostics, which has `diagnose` collect them off the event
+/// loop, then Sign out if users sign in, then Quit. A click shows the desk's home, and a
+/// right-click the menu.
 ///
 /// # Errors
 ///
@@ -31,7 +35,9 @@ pub fn tray<R: Runtime, M: Manager<R>>(
     commands: &[CommandInfo],
     icon: Option<Image<'static>>,
     unmanaged: bool,
+    diagnose: impl Fn(&Desk) + Send + Sync + 'static,
 ) -> tauri::Result<()> {
+    let diagnose = Arc::new(diagnose);
     let menu = Menu::new(manager)?;
     for item in items(commands, manifest.auth().is_some()) {
         match item {
@@ -61,7 +67,11 @@ pub fn tray<R: Runtime, M: Manager<R>>(
                 with_desk(tray.app_handle(), Desk::show_home);
             }
         })
-        .on_menu_event(|app, event| match event.id().as_ref() {
+        .on_menu_event(move |app, event| match event.id().as_ref() {
+            DIAGNOSTICS => {
+                let diagnose = Arc::clone(&diagnose);
+                with_desk(app, move |desk| diagnose(desk));
+            }
             SIGN_OUT => with_desk(app, Desk::sign_out),
             QUIT => with_desk(app, Desk::quit),
             id => {
@@ -80,8 +90,8 @@ pub fn tray<R: Runtime, M: Manager<R>>(
 }
 
 /// The tray menu's items, in order: each module command's id and title, a line (`None`) after
-/// them, then Sign out if users sign in, then Quit. A `&` in a title shows as itself, rather than
-/// marking the key that picks the item.
+/// them, then Collect diagnostics, then Sign out if users sign in, then Quit. A `&` in a title
+/// shows as itself, rather than marking the key that picks the item.
 fn items(commands: &[CommandInfo], signs_in: bool) -> Vec<Option<(String, String)>> {
     let mut items: Vec<_> = commands
         .iter()
@@ -90,6 +100,10 @@ fn items(commands: &[CommandInfo], signs_in: bool) -> Vec<Option<(String, String
     if !items.is_empty() {
         items.push(None);
     }
+    items.push(Some((
+        DIAGNOSTICS.to_owned(),
+        "Collect diagnostics".to_owned(),
+    )));
     if signs_in {
         items.push(Some((SIGN_OUT.to_owned(), "Sign out".to_owned())));
     }
@@ -133,17 +147,30 @@ pub fn confirm_link(origin: &str, name: &str) -> bool {
     answer == rfd::MessageDialogResult::Ok
 }
 
+/// Tells the user what happened, in a dialog: `Ok` as news, `Err` as a failure.
+pub fn tell(told: &Result<String, String>) {
+    match told {
+        Ok(message) => dialog(rfd::MessageLevel::Info, message),
+        Err(message) => dialog(rfd::MessageLevel::Error, message),
+    }
+}
+
 /// Reports a failure to start: on stderr, and in a dialog in release builds, which have no
 /// console on Windows.
 pub fn report_failure(message: &str) {
     eprintln!("qordia: {message}");
     if cfg!(not(debug_assertions)) {
-        rfd::MessageDialog::new()
-            .set_level(rfd::MessageLevel::Error)
-            .set_title("Qordia")
-            .set_description(message)
-            .show();
+        dialog(rfd::MessageLevel::Error, message);
     }
+}
+
+/// Shows `message` in a dialog at `level`, until the user closes it.
+fn dialog(level: rfd::MessageLevel, message: &str) {
+    rfd::MessageDialog::new()
+        .set_level(level)
+        .set_title("Qordia")
+        .set_description(message)
+        .show();
 }
 
 /// The run-loop handler: closing the last window keeps the desk in the tray, and only an
@@ -162,7 +189,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_tray_lists_the_commands_then_sign_out_and_quit() {
+    fn the_tray_lists_the_commands_then_diagnostics_sign_out_and_quit() {
         let tools = CommandInfo {
             id: "acme.tools.show".to_owned(),
             title: "R&D tools".to_owned(),
@@ -173,11 +200,12 @@ mod tests {
         let listed = [
             item("command:acme.tools.show", "R&&D tools"),
             None,
+            item("diagnostics", "Collect diagnostics"),
             item("sign-out", "Sign out"),
             item("quit", "Quit"),
         ];
         assert_eq!(items(&[tools], true), listed);
-        assert_eq!(items(&[], false), [item("quit", "Quit")]);
+        assert_eq!(items(&[], false), [listed[2].clone(), item("quit", "Quit")]);
         assert_eq!(
             command_of("command:acme.tools.show"),
             Some("acme.tools.show")

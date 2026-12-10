@@ -33,7 +33,7 @@ use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
 
 pub use bundle::{serve_bundles, serve_modules};
 pub use capability::grant;
-pub use desk::{confirm_link, icon, keep_running_in_tray, report_failure, tray, with_desk};
+pub use desk::{confirm_link, icon, keep_running_in_tray, report_failure, tell, tray, with_desk};
 pub use environment::webview_crash_reports;
 pub use host::TauriWindowHost;
 pub use hotkeys::hotkeys;

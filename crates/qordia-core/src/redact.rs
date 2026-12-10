@@ -2,7 +2,8 @@
 
 use std::io::{self, Write};
 
-const REDACTED: &str = "[redacted]";
+/// What a secret is replaced by.
+pub const REDACTED: &str = "[redacted]";
 
 /// The longest word left in: a UUID, such as an instance id.
 const LONGEST: usize = 36;
@@ -131,13 +132,20 @@ const fn in_word(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '~' | '+' | '%')
 }
 
+/// Whether a value named `name` is a secret: one whose name ends in `token`, as `access_token`,
+/// `idToken` and `token` do.
+#[must_use]
+pub fn names_secret(name: &str) -> bool {
+    let end: Option<&[u8; 5]> = name.as_bytes().last_chunk();
+    end.is_some_and(|end| end.eq_ignore_ascii_case(b"token"))
+}
+
 /// Whether a secret comes after `word` and `gap`, as in `code=x`, `token: x`, `"token":"x"` and
 /// `\"token\":\"x\"`. A code is also what errors and processes have, so only `=` counts there.
 fn assigns(word: &str, gap: &str) -> bool {
-    let token = word.as_bytes().last_chunk();
     match gap.trim_matches(['"', '\\', ' ']) {
         "=" if word.eq_ignore_ascii_case("code") => true,
-        "=" | ":" => token.is_some_and(|end: &[u8; 5]| end.eq_ignore_ascii_case(b"token")),
+        "=" | ":" => names_secret(word),
         _ => false,
     }
 }

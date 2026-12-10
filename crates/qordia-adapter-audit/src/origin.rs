@@ -15,16 +15,19 @@ pub fn origin(version: &str) -> Origin {
             name: AuditServiceName::QordiaRuntime,
             version: version.to_owned(),
         },
-        machine: AuditMachine {
-            name,
-            os: whoami::distro().ok(),
-        },
+        machine: AuditMachine { name, os: os() },
         account: account()
             .inspect_err(
                 |error| tracing::warn!(%error, "cannot name the account for audit records"),
             )
             .ok(),
     }
+}
+
+/// The operating system, as it names itself, such as `Windows 11 (10.0.26300) (Workstation)`.
+#[must_use]
+pub fn os() -> Option<String> {
+    whoami::distro().ok()
 }
 
 /// The account the runtime runs as, `DOMAIN\name`, from its token: the same whether or not a

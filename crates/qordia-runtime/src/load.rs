@@ -85,11 +85,7 @@ pub async fn load_manifest(
     fetch: &impl Fetch,
 ) -> Result<Manifest, LoadError> {
     let (policies, audit) = (oversight.policies, oversight.audit);
-    let location = match source {
-        ManifestSource::File(path) => local_url(path, policies),
-        ManifestSource::Url { url, .. } => Ok(url.clone()),
-    };
-    let location = location.inspect_err(|error| rejected(audit, None, error))?;
+    let location = location(source, policies).inspect_err(|error| rejected(audit, None, error))?;
     let (manifest, signed_by) = open_manifest(&location, policies, fetch)
         .await
         .inspect_err(|error| rejected(audit, Some(&location), error))?;
@@ -104,6 +100,44 @@ pub async fn load_manifest(
     Ok(manifest)
 }
 
+/// The bytes of the manifest `source` names, read as a desk reads them, from where `policies` let
+/// a desk open, for diagnostics: nothing is recorded, and no signature is checked.
+///
+/// # Errors
+///
+/// [`LoadError`] when the manifest cannot be read or fetched, is too large, or policy does not
+/// let it open.
+pub async fn manifest_bytes(
+    source: &ManifestSource,
+    policies: &Policies,
+    fetch: &impl Fetch,
+) -> Result<Vec<u8>, LoadError> {
+    let location = location(source, policies)?;
+    let read = read_manifest(&location, policies, fetch).await?;
+    Ok(read.body)
+}
+
+/// Where the manifest `source` names is: a local one on its real path, as policy sees it.
+fn location(source: &ManifestSource, policies: &Policies) -> Result<Url, LoadError> {
+    match source {
+        ManifestSource::File(path) => local_url(path, policies),
+        ManifestSource::Url { url, .. } => Ok(url.clone()),
+    }
+}
+
+/// The bytes of the manifest at `location`, and where they came from after any redirect, from
+/// where `policies` let a desk open.
+async fn read_manifest(
+    location: &Url,
+    policies: &Policies,
+    fetch: &impl Fetch,
+) -> Result<Fetched, LoadError> {
+    policies.may_open(location)?;
+    let loaded = load_bytes(location, Limit::ManifestBytes.max(), fetch).await?;
+    policies.may_open(&loaded.url)?;
+    Ok(loaded)
+}
+
 /// The manifest at `location`, as `policies` allow it, and the `kid` of the key that signed it, if
 /// policy checked a signature.
 async fn open_manifest(
@@ -111,9 +145,7 @@ async fn open_manifest(
     policies: &Policies,
     fetch: &impl Fetch,
 ) -> Result<(Manifest, Option<String>), LoadError> {
-    policies.may_open(location)?;
-    let loaded = load_bytes(location, Limit::ManifestBytes.max(), fetch).await?;
-    policies.may_open(&loaded.url)?;
+    let loaded = read_manifest(location, policies, fetch).await?;
     let signature = if policies.wants_signature(&loaded.url) {
         signature(&loaded.url, fetch).await?
     } else {

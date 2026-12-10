@@ -15,6 +15,7 @@ mod event;
 mod metrics;
 mod record;
 mod repeats;
+mod shown;
 mod telemetry;
 
 #[cfg(any(test, feature = "fakes"))]
@@ -27,4 +28,5 @@ pub use crash::{Crashed, Minidump};
 pub use event::{Caller, Event, Failure, Place};
 pub use metrics::{Heartbeat, Measure, Metric, ROUND, Rounds, Sample, Value};
 pub use record::{Context, Identity, Origin, bare, record};
+pub use shown::{shown, shown_manifest};
 pub use telemetry::{Span, SpanId, SpanKind, Telemetry, TraceId};

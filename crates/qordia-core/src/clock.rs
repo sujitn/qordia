@@ -51,6 +51,14 @@ impl Timestamp {
         )
     }
 
+    /// The time as [`Self::to_iso8601`] writes it, without its separators, for names that sort by
+    /// it: `20261202T113045123Z`.
+    #[must_use]
+    pub fn to_compact(self) -> String {
+        let iso = self.to_iso8601();
+        iso.chars().filter(char::is_ascii_alphanumeric).collect()
+    }
+
     /// The time `iso` names, written as [`Self::to_iso8601`] writes it, from 1970 to 9999.
     #[must_use]
     pub fn from_iso8601(iso: &str) -> Option<Self> {
@@ -112,6 +120,12 @@ pub trait Clock: Send + Sync {
 mod tests {
     use super::*;
     use proptest::prelude::*;
+
+    #[test]
+    fn a_compact_time_has_no_separators() {
+        let time = Timestamp::from_iso8601("2026-12-02T11:30:45.123Z").unwrap();
+        assert_eq!(time.to_compact(), "20261202T113045123Z");
+    }
 
     #[test]
     fn adding_stops_at_the_last_timestamp() {
