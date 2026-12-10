@@ -52,6 +52,13 @@ pub(crate) struct Waiting {
 }
 
 impl Agent {
+    /// The answers that wait for an app to join or to listen, which [`Limit::PendingDeliveries`]
+    /// caps.
+    #[must_use]
+    pub fn deliveries_waiting(&self) -> usize {
+        self.waiting.len()
+    }
+
     /// Whether another answer can wait, on a new instance when `launching`.
     pub(crate) fn room_to_wait(&self, launching: bool) -> bool {
         let pending = Limit::PendingDeliveries

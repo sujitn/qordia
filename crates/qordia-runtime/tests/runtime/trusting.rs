@@ -9,11 +9,13 @@ use qordia_core::lock;
 use qordia_manifest::{LocalMode, Manifest};
 use qordia_policy::fakes::{FakeSource, Signer};
 use qordia_policy::{Level, Policies, PolicyError, Read};
-use qordia_runtime::{Fetch, FetchError, Fetched, ManifestSource, load_manifest, load_policy};
+use qordia_runtime::{
+    Fetch, FetchError, Fetched, ManifestSource, admit_runtime, load_manifest, read_policy,
+};
 use serde_json::{Value, json};
 use url::Url;
 
-use crate::loading::{VERSION, ids, load_desk, machine_policy, write_module};
+use crate::loading::{VERSION, ids, load_desk, machine_policy, overseen, unaudited, write_module};
 use crate::support::{CannedFetch, fixture_path, no_fetch, now, sign_in_settings};
 
 const DESK: &str = "https://desks.example/trading/qordia.json";
@@ -78,7 +80,7 @@ fn link(url: &str) -> ManifestSource {
 }
 
 fn open(source: &ManifestSource, policies: &Policies, served: &Served) -> Result<Manifest, String> {
-    now(load_manifest(source, policies, served)).map_err(|error| error.to_string())
+    now(load_manifest(source, overseen(policies), served)).map_err(|error| error.to_string())
 }
 
 fn desk_bytes() -> Vec<u8> {
@@ -91,13 +93,15 @@ fn policy_that_cannot_be_read_or_does_not_allow_this_runtime_stops_it() {
         level: Level::Machine,
         reason: "access denied".to_owned(),
     };
-    let error = load_policy(&FakeSource(Err(unreadable.clone())), &VERSION).unwrap_err();
+    let read = read_policy(&FakeSource(Err(unreadable.clone())));
+    let error = admit_runtime(read, &VERSION, unaudited()).unwrap_err();
     assert_eq!(error, unreadable);
     let read = Read {
         machine: Some(json!({"AllowedRuntimeVersions": ">=0.5", "DevToolsEnabled": "no"})),
         user: None,
     };
-    let error = load_policy(&FakeSource(Ok(read)), &VERSION).unwrap_err();
+    let read = read_policy(&FakeSource(Ok(read)));
+    let error = admit_runtime(read, &VERSION, unaudited()).unwrap_err();
     assert_eq!(
         error.to_string(),
         "machine policy, AllowedRuntimeVersions: it allows Qordia >=0.5, and this is 0.4.1\n  \

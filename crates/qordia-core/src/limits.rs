@@ -2,6 +2,7 @@
 
 use crate::error::CoreError;
 
+mod caps;
 mod name;
 
 /// A hard cap. Code that accepts external input checks the matching limit and returns
@@ -169,11 +170,45 @@ pub enum Limit {
     /// Most connections waiting at once for Windows to name a server's proxies. Past them, a
     /// connection takes the fixed proxies.
     ProxyLookups,
+    /// Most audit records of one type about one app or module in a minute. Past them, one record
+    /// at the end of the minute counts the rest.
+    AuditRepeats,
+    /// Most apps and modules whose audit records are being counted at once. Past them, records
+    /// about others are not held back.
+    AuditSubjects,
+    /// Largest audit file. Past it, a run's records go on in a new file.
+    AuditFileBytes,
+    /// Largest the audit folder grows. Past it, the oldest files go.
+    AuditFolderBytes,
+    /// Most files the audit folder holds. Past them, the oldest go.
+    AuditFiles,
+    /// Largest log file. Past it, a run's log goes on in a new file.
+    LogFileBytes,
+    /// Largest the logs folder grows. Past it, the oldest files go.
+    LogFolderBytes,
+    /// Most files the logs folder holds. Past them, the oldest go.
+    LogFiles,
+    /// Most bytes of log files, and of audit files, that diagnostics take: the last of the
+    /// latest runs.
+    DiagnosticsBytes,
+    /// Most places beside the audit file that audit records go to. Past them, policy's others
+    /// are left out.
+    AuditDestinations,
+    /// Most audit records, or spans, sent to a place in one request or write.
+    SendBatch,
+    /// Most times a batch of audit records, or spans, is sent again. Past them, it is dropped.
+    SendRetries,
+    /// Most crash dumps the runtime keeps. Past them, the oldest go.
+    CrashDumps,
+    /// Largest the runtime's crash dumps grow, in bytes. Past it, the oldest go.
+    CrashFolderBytes,
+    /// Largest crash dump sent, in bytes (64 MiB). A larger one is kept, and never sent.
+    CrashDumpBytes,
 }
 
 impl Limit {
     /// Every limit, so tests can hit each one.
-    pub const ALL: [Self; 75] = [
+    pub const ALL: [Self; 90] = [
         Self::ContextPayloadBytes,
         Self::ListenersPerChannel,
         Self::WindowsPerApp,
@@ -249,6 +284,21 @@ impl Limit {
         Self::ProxyBypassEntries,
         Self::CachedRoutes,
         Self::ProxyLookups,
+        Self::AuditRepeats,
+        Self::AuditSubjects,
+        Self::AuditFileBytes,
+        Self::AuditFolderBytes,
+        Self::AuditFiles,
+        Self::LogFileBytes,
+        Self::LogFolderBytes,
+        Self::LogFiles,
+        Self::DiagnosticsBytes,
+        Self::AuditDestinations,
+        Self::SendBatch,
+        Self::SendRetries,
+        Self::CrashDumps,
+        Self::CrashFolderBytes,
+        Self::CrashDumpBytes,
     ];
 
     /// The largest allowed value.
@@ -257,83 +307,6 @@ impl Limit {
         match self.size() {
             0 => self.count(),
             size => size,
-        }
-    }
-
-    /// The cap of a limit on a size, in bytes or characters, or 0 for one on a count.
-    const fn size(self) -> usize {
-        match self {
-            Self::ContextPayloadBytes
-            | Self::ChannelContextBytes
-            | Self::InspectedContextBytes
-            | Self::ManifestBytes
-            | Self::IconBytes
-            | Self::PolicyBytes
-            | Self::ProxyRefusalBytes => 1024 * 1024,
-            Self::BundleFileBytes | Self::ModuleBytes => 32 * 1024 * 1024,
-            Self::DocumentBytes => 4 * 1024 * 1024,
-            Self::StateBytes | Self::NotificationBytes | Self::DockIconBytes => 64 * 1024,
-            Self::MessageBytes => 1024 * 1024 + 64 * 1024,
-            Self::ProviderBytes => 256 * 1024,
-            Self::SignatureBytes | Self::ProxyHeadBytes => 16 * 1024,
-            Self::PolicyEntryBytes => 4096,
-            Self::BundlePathBytes | Self::ErrorMessageChars => 1024,
-            Self::IdLength | Self::DocumentKeyBytes => 256,
-            Self::DeskIdLength => 100,
-            Self::SettingNameLength => 64,
-            Self::AppKeyLength => 59,
-            Self::ModuleIdLength => 56,
-            _ => 0,
-        }
-    }
-
-    /// The cap of a limit on a count, or 0 for one on a size. Each limit is in one table, and a
-    /// test checks that each has a cap.
-    const fn count(self) -> usize {
-        match self {
-            Self::QueueDepth | Self::DocumentsPerPlace | Self::ProxyBypassEntries => 1024,
-            Self::PolicyEntries | Self::ModuleFiles => 1000,
-            Self::ListenersPerChannel
-            | Self::ListenersPerInstance
-            | Self::Apps
-            | Self::Windows
-            | Self::PendingResults
-            | Self::DocumentsPerPage
-            | Self::UnsyncedDocuments
-            | Self::Tunnels
-            | Self::CachedRoutes => 256,
-            Self::DocumentDepth => 120,
-            Self::StateDepth | Self::ClientCertificates => 100,
-            Self::Workspaces
-            | Self::AppChannels
-            | Self::PrivateChannels
-            | Self::Activity
-            | Self::ContextTypesPerChannel
-            | Self::IntentsPerApp
-            | Self::PendingDeliveries
-            | Self::Scopes
-            | Self::ValuesPerRole
-            | Self::KeysPerApp
-            | Self::CachedTokens
-            | Self::PendingTokens => 64,
-            Self::WindowsPerApp
-            | Self::ContextTypesPerIntent
-            | Self::ContextTypesPerListener
-            | Self::ContributionsPerModule
-            | Self::Roles => 32,
-            Self::ManifestIssues => 20,
-            Self::ImagesPerApp
-            | Self::Modules
-            | Self::CallsPerOpeningWindow
-            | Self::MessagesBehindBroadcast
-            | Self::PendingSaves
-            | Self::LiveStreamsPerUser
-            | Self::PendingNotifications
-            | Self::ProxyLookups => 16,
-            Self::InterceptorsPerChain | Self::ProxiesPerAnswer => 8,
-            Self::Redirects | Self::SystemNotifications | Self::ProxyRequests => 5,
-            Self::NotificationButtons => 4,
-            _ => 0,
         }
     }
 

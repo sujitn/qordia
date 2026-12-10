@@ -45,6 +45,12 @@ are all that a PAC file or the settings name, requests fail rather than go direc
 When no proxy lets a request through, the runtime reports the server as out of reach, as when the
 network is down. The runtime's log says why each tunnel failed.
 
+The runtime connects to each address of a server's name in turn, and tries the next one too when
+the last has not answered in 250 ms, as browsers do. So a proxy on `localhost` that listens on
+127.0.0.1 alone, or a server whose IPv6 address cannot be reached, costs a quarter of a second, not
+the 2 seconds Windows takes to refuse `::1` or the 10 seconds it waits for an address that never
+answers.
+
 ## Certificates the desk trusts
 
 The runtime asks the operating system whether a server's certificate is valid, as the webviews do.

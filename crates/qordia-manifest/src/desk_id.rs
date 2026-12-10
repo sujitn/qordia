@@ -1,7 +1,7 @@
 //! A desk's stable name: its `platform.id`, plus where its manifest came from when that is the
 //! network.
 
-use qordia_core::Limit;
+use qordia_core::{Limit, hex};
 
 use crate::location::Base;
 
@@ -40,16 +40,9 @@ fn escape(text: &str) -> String {
             continue;
         }
         escaped.push('-');
-        escaped.extend(hex(byte));
+        escaped.push_str(&hex(&[byte]));
     }
     escaped
-}
-
-/// The two lowercase hex digits of `byte`.
-pub(crate) fn hex(byte: u8) -> impl Iterator<Item = char> {
-    [byte >> 4, byte & 0xf]
-        .into_iter()
-        .filter_map(|nibble| char::from_digit(u32::from(nibble), 16))
 }
 
 #[cfg(test)]

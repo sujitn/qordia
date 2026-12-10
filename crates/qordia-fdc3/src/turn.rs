@@ -1,5 +1,6 @@
 //! One call of the agent, and the messages it sends.
 
+use core::cell::OnceCell;
 use std::sync::Arc;
 
 use qordia_core::{AppId, Id, IdGen, IdKind, InstanceId, Timestamp};
@@ -25,6 +26,8 @@ pub(crate) struct Turn<'a> {
     outbox: Outbox,
     /// Messages that must follow the response to the request being answered.
     after_response: Vec<(InstanceId, AgentMessage)>,
+    /// The FDC3 `traceId` of the first context stamped.
+    traced: OnceCell<String>,
 }
 
 impl<'a> Turn<'a> {
@@ -34,6 +37,7 @@ impl<'a> Turn<'a> {
             ids,
             outbox: Outbox::default(),
             after_response: Vec::new(),
+            traced: OnceCell::new(),
         }
     }
 
@@ -114,11 +118,19 @@ impl<'a> Turn<'a> {
             .push(to.clone(), AgentMessage::Event(Arc::clone(event)));
     }
 
+    /// Notes that a context was stamped with the FDC3 `trace_id`. The first is the trace of
+    /// what the input sent.
+    pub(crate) fn stamped(&self, trace_id: &str) {
+        let _first = self.traced.get_or_init(|| trace_id.to_owned());
+    }
+
     pub(crate) fn into_outbox(self) -> Outbox {
         debug_assert!(
             self.after_response.is_empty(),
             "messages queued for after a response that was never sent"
         );
-        self.outbox
+        let mut outbox = self.outbox;
+        outbox.trace = self.traced.into_inner();
+        outbox
     }
 }

@@ -5,47 +5,57 @@
 // Release builds are GUI apps on Windows: no console window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod audit;
+mod crashes;
+mod desk;
+mod diagnostics;
+mod folders;
 mod logs;
 
-use std::error::Error;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::sync::mpsc::sync_channel;
-use std::thread;
 
-use qordia_adapter_http::{
-    FETCH_TIMEOUT, HttpFetch, HttpIdp, HttpStateService, Network, SystemBrowser,
-};
+use qordia_adapter_audit::{run_crash_watcher, watch_for_crashes};
+use qordia_adapter_http::{FETCH_TIMEOUT, HttpFetch, Network};
 use qordia_adapter_keyring::OsKeyring;
 use qordia_adapter_policy::{Place, StoredPolicy};
-use qordia_adapter_sqlite::SqliteStore;
 use qordia_adapter_tauri::{
-    OsNotifier, OsPresence, OsRandom, SystemClock, TauriWindowHost, confirm_link, grant, hotkeys,
-    keep_running_in_tray, manage_pages, plugin, report_failure, serve_bundles, serve_modules, tray,
-    with_desk,
+    SystemClock, confirm_link, keep_running_in_tray, plugin, report_failure, serve_bundles,
+    serve_modules, with_desk,
 };
+use qordia_audit::Auditor;
 use qordia_auth::desk_of;
-use qordia_core::Limit;
-use qordia_manifest::{LocalMode, Manifest};
-use qordia_modules::Registry;
+use qordia_core::{Clock, Limit, Timestamp};
+use qordia_manifest::Manifest;
+use qordia_policy::{Policies, PolicyError};
 #[cfg(debug_assertions)]
 use qordia_policy::{PolicySource, Read};
 use qordia_runtime::{
-    ManifestSource, ModuleFolders, Ports, Runtime, StateSync, dev_flag, forget_unpinned,
-    load_bytes, load_manifest, load_modules, load_policy, manifest_source, sign_in_link,
+    AUDIT_WAIT, ManifestSource, ModuleFolders, Oversight, admit_runtime, dev_flag, forget_unpinned,
+    load_bytes, load_manifest, load_modules, manifest_source, read_policy, sign_in_link,
 };
 use tauri::image::Image;
 use tauri::plugin::TauriPlugin;
-use tauri::{App, Manager};
 use url::Url;
 
+use crate::desk::Desk;
+use crate::folders::Kept;
+
 fn main() -> ExitCode {
-    logs::start();
+    run_crash_watcher();
+    let context = context();
+    let kept = Kept::new(&context);
+    // The run's log and audit files are named by when it started.
+    let started = SystemClock.now();
+    logs::start(&kept, started);
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(done) = diagnostics::when_asked(&kept, &args) {
+        return done;
+    }
     let done = match sign_in_link(&args) {
-        Some(link) => hand_over(&link),
-        None => start(&args),
+        Some(link) => hand_over(context, &link),
+        None => start(context, kept, started, &args),
     };
     match done {
         Ok(()) => ExitCode::SUCCESS,
@@ -56,16 +66,53 @@ fn main() -> ExitCode {
     }
 }
 
-fn start(args: &[String]) -> Result<(), String> {
-    let context = context();
+fn start(
+    context: tauri::Context<tauri::Wry>,
+    kept: Kept,
+    started: Timestamp,
+    args: &[String],
+) -> Result<(), String> {
+    // Early, so that a crash from here on leaves a dump.
+    let crashes = kept.crashes();
+    let _watch = crashes.and_then(|crashes| watch_for_crashes(crashes.folder()));
+    let read = read_policy(&stored_policy());
+    // Before any flush, as the auditor sends where policy says, over the network policy sets up.
+    let network = read.as_ref().map_err(ToString::to_string).and_then(network);
+    let secrets = OsKeyring::new().map(Arc::new).map_err(|e| e.to_string());
+    let (policies, reach) = (read.as_ref().ok(), network.as_ref().ok());
+    let audit = audit::auditor(&kept, started, policies, reach, secrets.as_ref().ok());
+    let audit = Arc::new(audit);
+    let opened = open(context, args, read, network, kept, secrets, &audit);
+    // A desk that runs writes its records as it goes, and the rest as it exits.
+    if opened.is_err() {
+        audit.flush(AUDIT_WAIT);
+    }
+    opened
+}
+
+/// Opens the desk `args` name, as the machine policy `read` allows, over `network`, with what the
+/// runtime `kept` on this computer, and with the keyring `secrets`, with `audit` recording what
+/// happens: it runs until the user quits, or hands over to the same desk running already.
+fn open(
+    context: tauri::Context<tauri::Wry>,
+    args: &[String],
+    read: Result<Policies, PolicyError>,
+    network: Result<Network, String>,
+    kept: Kept,
+    secrets: Result<Arc<OsKeyring>, String>,
+    audit: &Arc<Auditor>,
+) -> Result<(), String> {
     let version = context.package_info().version.clone();
-    let policies = load_policy(&stored_policy(), &version).map_err(|e| e.to_string())?;
+    let policies = admit_runtime(read, &version, audit).map_err(|e| e.to_string())?;
+    let oversight = Oversight {
+        policies: &policies,
+        audit,
+    };
     let source = find_manifest(args)?;
     let dev = dev_flag(args, &policies);
-    let issuers = policies.client_certificate_issuers();
-    let network = Network::new(&policies.custom_cas(), &issuers).map_err(|e| e.to_string())?;
+    let network = network?;
     let fetch = HttpFetch::new(&network, FETCH_TIMEOUT).map_err(|e| e.to_string())?;
-    let loaded = tauri::async_runtime::block_on(load_manifest(&source, &policies, &fetch));
+    let loaded = tauri::async_runtime::block_on(load_manifest(&source, oversight, &fetch));
     let manifest = loaded.map_err(|e| e.to_string())?;
     if !confirmed(&source, &manifest) {
         return Ok(());
@@ -73,13 +120,13 @@ fn start(args: &[String]) -> Result<(), String> {
 
     let mut context = identify(context, manifest.desk_id());
     context.config_mut().product_name = Some(manifest.platform().name.clone());
-    let own = own_modules(&context);
-    let pinned = pinned_modules(&context);
+    let own = folders::own_modules(&context);
+    let pinned = folders::local_folder(&context, "modules", "no pinned module can run");
     let folders = ModuleFolders {
         own: own.as_deref(),
         pinned: pinned.as_deref(),
     };
-    let secrets = Arc::new(OsKeyring::new().map_err(|e| e.to_string())?);
+    let secrets = secrets?;
     // At once, so a slow server holds the desk up for two fetch timeouts at most: the modules'
     // manifests, then their icons. Only a large pinned module, loaded for the first time, takes
     // longer.
@@ -91,7 +138,7 @@ fn start(args: &[String]) -> Result<(), String> {
             &fetch,
             folders,
             dev,
-            &policies,
+            oversight,
             secrets.as_ref(),
         ),
     ));
@@ -110,8 +157,18 @@ fn start(args: &[String]) -> Result<(), String> {
         secrets,
         dev,
         unmanaged: !policies.is_managed(),
+        audit: Arc::clone(audit),
+        telemetry: policies.telemetry(),
+        kept,
+        crash_reports: policies.crash_report_url().cloned(),
     };
     run(context, desk, pinned)
+}
+
+/// The network of the computer, with the CAs and client certificates `policies` set.
+fn network(policies: &Policies) -> Result<Network, String> {
+    let issuers = policies.client_certificate_issuers();
+    Network::new(&policies.custom_cas(), &issuers).map_err(|e| e.to_string())
 }
 
 /// Runs `desk` until the user quits, and forgets the modules in `pinned` it no longer pins.
@@ -126,6 +183,7 @@ fn run(
         .plugin(tauri_plugin_deep_link::init())
         .plugin(plugin());
     let builder = serve_bundles(builder, desk.manifest.apps()).map_err(|e| e.to_string())?;
+    let audit = Arc::clone(&desk.audit);
     let app = serve_modules(builder, desk.modules.modules())
         .map_err(|e| e.to_string())?
         .setup(move |app| {
@@ -134,7 +192,8 @@ fn run(
                 tauri::async_runtime::spawn_blocking(forget_unpinned(&desk.manifest, pinned));
             }
             // Tauri panics on a setup error, so failures are reported and end the run here.
-            if let Err(error) = setup(app, desk) {
+            if let Err(error) = desk::setup(app, desk) {
+                audit.flush(AUDIT_WAIT);
                 report_failure(&error.to_string());
                 app.handle().exit(1);
             }
@@ -192,29 +251,6 @@ fn confirmed(source: &ManifestSource, manifest: &Manifest) -> bool {
     confirm_link(&origin, &manifest.platform().name)
 }
 
-/// The folder of the modules that come with the runtime, among its bundled resources, if it can
-/// be found.
-fn own_modules<R: tauri::Runtime>(context: &tauri::Context<R>) -> Option<PathBuf> {
-    let env = tauri::Env::default();
-    match tauri::utils::platform::resource_dir(context.package_info(), &env) {
-        Ok(resources) => Some(resources.join("modules")),
-        Err(error) => {
-            tracing::warn!(%error, "cannot find the runtime's own modules");
-            None
-        }
-    }
-}
-
-/// The desk's folder for the modules it pins, among its local data, where Tauri keeps the rest,
-/// if it can be found.
-fn pinned_modules<R: tauri::Runtime>(context: &tauri::Context<R>) -> Option<PathBuf> {
-    let local = dirs::data_local_dir();
-    if local.is_none() {
-        tracing::warn!("cannot find the folder for local data, so no pinned module can run");
-    }
-    local.map(|local| local.join(&context.config().identifier).join("modules"))
-}
-
 /// Hands what the desk is started again with to the desk that runs.
 fn single_instance<R: tauri::Runtime>() -> TauriPlugin<R> {
     tauri_plugin_single_instance::init(|app, args, _cwd| {
@@ -223,11 +259,11 @@ fn single_instance<R: tauri::Runtime>() -> TauriPlugin<R> {
 }
 
 /// Hands a sign-in link to the desk it is for, which ends this process.
-fn hand_over(link: &Url) -> Result<(), String> {
+fn hand_over(context: tauri::Context<tauri::Wry>, link: &Url) -> Result<(), String> {
     let desk = desk_of(link).ok_or("the sign-in link names no desk")?;
     let plugin = tauri_plugin_single_instance::init(|_app, _args, _cwd| {});
     let builder = tauri::Builder::default().plugin(plugin);
-    let app = builder.build(identify(context(), &desk));
+    let app = builder.build(identify(context, &desk));
     let app = app.map_err(|error| error.to_string())?;
     // The user may start the desk before they have closed the message.
     tauri_plugin_single_instance::destroy(&app);
@@ -256,93 +292,6 @@ async fn desk_icon(manifest: &Manifest, fetch: &HttpFetch) -> Option<Image<'stat
         .inspect_err(|error| tracing::warn!(%error, "cannot load the desk icon"))
         .ok()?;
     qordia_adapter_tauri::icon(&bytes.body)
-}
-
-/// A desk with its manifest and modules loaded, ready to start.
-struct Desk {
-    manifest: Manifest,
-    modules: Registry,
-    /// The modules left out, to tell the user of.
-    left_out: Vec<String>,
-    icon: Option<Image<'static>>,
-    network: Network,
-    /// The keyring, which keeps the user's tokens and the tokens of module registries.
-    secrets: Arc<OsKeyring>,
-    /// Started by a developer, with dev tools.
-    dev: bool,
-    /// No policy manages the computer, which the tray says.
-    unmanaged: bool,
-}
-
-fn setup(app: &mut App, desk: Desk) -> Result<(), Box<dyn Error>> {
-    let pages = manage_pages(app);
-    let (reports, reported) = sync_channel(Limit::QueueDepth.max());
-    let tasks = tauri::async_runtime::handle().inner().clone();
-    let random = Arc::new(OsRandom::default());
-    let state = match desk.manifest.state().local {
-        // Not the roaming folder, as Windows copies that to the user's other computers.
-        LocalMode::Cache => SqliteStore::open(&app.path().app_local_data_dir()?.join("state.db"))?,
-        LocalMode::Memory => SqliteStore::in_memory()?,
-    };
-    let remote = desk.manifest.state().remote.as_ref();
-    let service = remote
-        .map(|remote| HttpStateService::new(&desk.network, remote.url.clone(), tasks.clone()));
-    let service = service.transpose()?;
-    let (due, dues) = sync_channel(1);
-    let ports = Ports {
-        host: Arc::new(TauriWindowHost::new(app.handle().clone())),
-        ids: random.clone(),
-        events: pages.clone(),
-        notifier: Arc::new(OsNotifier::new(&app.config().identifier)),
-        hotkeys: hotkeys(app.handle()),
-        transport: pages,
-        clock: Arc::new(SystemClock),
-        idp: Arc::new(HttpIdp::new(&desk.network, tasks.clone(), reports.clone())?),
-        browser: Arc::new(SystemBrowser::new(tasks, reports)),
-        secrets: desk.secrets,
-        presence: Arc::new(OsPresence),
-        entropy: random,
-        state: Arc::new(state),
-        sync: service.map(|service| StateSync {
-            service: Arc::new(service),
-            due,
-        }),
-    };
-    let runtime = Arc::new(Runtime::new(desk.manifest, desk.modules, ports).with_dev(desk.dev));
-    grant(app, &runtime.access(), &runtime.module_access())?;
-    app.manage(Arc::clone(&runtime));
-    tray(
-        app,
-        runtime.manifest(),
-        &runtime.tray_commands(),
-        desk.icon,
-        desk.unmanaged,
-    )?;
-    #[cfg(any(windows, target_os = "linux"))]
-    register_link_scheme(app);
-    runtime.left_out(&desk.left_out);
-    runtime.start();
-    let syncing = Arc::clone(&runtime);
-    let thread = thread::Builder::new().name("qordia-sync".to_owned());
-    thread.spawn(move || syncing.keep_synced(&dues))?;
-    let hearing = move || {
-        for report in reported {
-            runtime.on_auth_report(report);
-        }
-    };
-    let thread = thread::Builder::new().name("qordia-sign-in".to_owned());
-    thread.spawn(hearing)?;
-    Ok(())
-}
-
-/// Points `qordia://` links at this binary. macOS registers schemes when the app is
-/// installed (M9), not at run time.
-#[cfg(any(windows, target_os = "linux"))]
-fn register_link_scheme(app: &App) {
-    use tauri_plugin_deep_link::DeepLinkExt;
-    if let Err(error) = app.deep_link().register_all() {
-        tracing::warn!(%error, "cannot register qordia:// links");
-    }
 }
 
 #[cfg(test)]

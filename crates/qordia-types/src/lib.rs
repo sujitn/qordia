@@ -6,6 +6,7 @@
 
 pub mod generated;
 
+pub use generated::audit_event_v1;
 pub use generated::error_v1::{ErrorCode, PlatformError};
 pub use generated::fdc3;
 pub use generated::ipc_qordia_choice_cancelled_v1 as choice_cancelled_v1;
@@ -31,5 +32,6 @@ pub use generated::ipc_qordia_workspace_info_v1::WorkspaceInfo;
 pub use generated::module_manifest_v1;
 pub use generated::platform_manifest_v1 as manifest_v1;
 pub use generated::policy_settings;
+pub use generated::policy_v1;
 pub use generated::state_v1;
 pub use generated::workspace_v1;

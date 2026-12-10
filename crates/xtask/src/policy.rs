@@ -323,13 +323,20 @@ mod tests {
         for (name, class) in [
             ("CustomCAs", "Machine"),
             ("ClientCertificateIssuers", "Machine"),
+            ("TelemetryEndpoint", "Machine"),
+            ("AuditSinks", "Machine"),
+            ("CrashReportUrl", "Machine"),
             ("OfflineGraceMinutes", "Both"),
+            ("TelemetryMode", "Both"),
         ] {
             let policy = format!(r#"<policy name="{name}" class="{class}""#);
             assert!(definitions.contains(&policy), "{name}");
         }
         let (_, rust) = render(&repo::root().unwrap()).unwrap();
-        let expected = r#"MACHINE_ONLY: [&str; 2] = ["ClientCertificateIssuers", "CustomCAs"];"#;
-        assert!(rust.contains(expected));
+        let only = r#"["AuditSinks", "ClientCertificateIssuers", "CrashReportUrl", "CustomCAs", "TelemetryEndpoint"]"#;
+        assert!(
+            rust.contains(&format!("MACHINE_ONLY: [&str; 5] = {only};")),
+            "{rust}"
+        );
     }
 }

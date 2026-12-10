@@ -10,3 +10,5 @@ packages/protocol/src/generated/** linguist-generated=true
 
 # Signed bytes, kept exactly as they were signed.
 crates/qordia-policy/tests/fixtures/node-signed/** -text
+# Hashed bytes, which the runtime and `qordia audit verify` check byte for byte.
+crates/qordia-audit/tests/fixtures/chain/** -text

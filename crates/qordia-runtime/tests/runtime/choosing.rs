@@ -45,7 +45,7 @@ pub(crate) fn registry_of(manifest: &Manifest, modules: &[Value]) -> Registry {
     let apps: Vec<AppId> = manifest.apps().iter().map(|app| app.id.clone()).collect();
     let (registry, problems) = Registry::build(listed.collect(), &apps, &Version::new(0, 1, 0));
     assert!(
-        problems.iter().all(|problem| !problem.left_out),
+        problems.iter().all(|problem| problem.left_out.is_none()),
         "{problems:?}"
     );
     registry

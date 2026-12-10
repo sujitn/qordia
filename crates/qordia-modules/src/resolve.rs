@@ -2,7 +2,7 @@
 //! runs, which key runs each command, and the order of dock items and interceptors.
 
 use qordia_core::{AppId, Limit, without_directory};
-use qordia_manifest::{ModuleEntry, Permission};
+use qordia_manifest::{ModuleEntry, ModuleSource, Permission};
 use qordia_types::module_manifest_v1::InterceptionPoint;
 use semver::{Version, VersionReq};
 
@@ -22,7 +22,7 @@ pub(crate) fn accept(
 ) -> Vec<Loaded> {
     let mut modules: Vec<Loaded> = Vec::with_capacity(listed.len());
     for Listed { entry, module } in listed {
-        if let Some(refusal) = refusal(&module, &modules, apps, runtime) {
+        if let Some(refusal) = refusal(&module, &entry.source, &modules, apps, runtime) {
             problems.push(refusal);
             continue;
         }
@@ -47,10 +47,11 @@ pub fn admits(range: &VersionReq, version: &Version) -> bool {
     range.matches(&Version::new(version.major, version.minor, version.patch))
 }
 
-/// Why the desk cannot run `module`, if it cannot: its `engine` leaves out the runtime, or its id
-/// clashes with an accepted module's or an app's.
+/// Why the desk cannot run `module`, listed at `from`, if it cannot: its `engine` leaves out the
+/// runtime, or its id clashes with an accepted module's or an app's.
 fn refusal(
     module: &Module,
+    from: &ModuleSource,
     accepted: &[Loaded],
     apps: &[AppId],
     runtime: &Version,
@@ -63,6 +64,7 @@ fn refusal(
         );
         return Some(Problem::leaving_out(
             id,
+            from,
             problem,
             "use a version of the module made for this runtime",
         ));
@@ -77,6 +79,7 @@ fn refusal(
         );
         return Some(Problem::leaving_out(
             id,
+            from,
             problem,
             "list only one of them, or rename one",
         ));
@@ -86,6 +89,7 @@ fn refusal(
     if let Some(app) = apps.iter().find(named) {
         return Some(Problem::leaving_out(
             id,
+            from,
             format!("the app `{app}` has the same id, or the same id before its `@`"),
             "rename the module or the app",
         ));

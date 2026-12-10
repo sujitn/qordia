@@ -9,7 +9,7 @@
 // checks with a client certificate do not run, and it says so. Windows only, with Python on the
 // PATH for the proxies (`proxies.mjs`).
 import { deepEqual, ok } from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { MemoryProvider } from '@qordia/storage-provider-kit';
@@ -22,6 +22,7 @@ import {
   powershell,
   stopAll,
   testApp,
+  testPolicy,
   writeDesk,
 } from '../runtime/launch.mjs';
 import { SIGN_IN_PAGE, clickSignIn, serveSignIn } from '../sign-in/serve.mjs';
@@ -33,7 +34,6 @@ import { serveInspector, serveWindowsProxy } from './proxies.mjs';
 
 const DIR = 'target/network';
 const LOG = `${DIR}/runtime.log`;
-const POLICY = resolve(DIR, 'policy.json');
 const ID = 'network-test';
 /** How long a desk that cannot reach the service is given to try, in ms. */
 const TRIED = 15_000;
@@ -71,13 +71,13 @@ try {
    * @param {(port: number) => Promise<unknown>} test
    */
   const attempt = async ({ desk, env }, policy, test) => {
-    writeFileSync(POLICY, JSON.stringify(policy));
+    const policed = testPolicy(DIR, 'network', policy);
     forget(ID);
     const clicked = async (/** @type {number} */ port) => {
       await clickSignIn(await page(port, SIGN_IN_PAGE, 60_000));
       await test(port);
     };
-    await drive(desk, LOG, clicked, { ...env, QORDIA_TEST_POLICY: POLICY });
+    await drive(desk, LOG, clicked, { ...env, ...policed });
   };
   /**
    * Runs `desk` as `attempt` does, and saves `value` to its service.

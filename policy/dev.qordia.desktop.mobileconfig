@@ -35,10 +35,17 @@
 								<array>
 									<string>https://state.acme.example/</string>
 								</array>
+								<key>AuditSinks</key>
+								<array>
+									<string>syslog+tls://siem.acme.example:6514</string>
+									<string>splunk+https://splunk.acme.example:8088/</string>
+								</array>
 								<key>ClientCertificateIssuers</key>
 								<array>
 									<string>Acme Issuing CA</string>
 								</array>
+								<key>CrashReportUrl</key>
+								<string>https://sentry.acme.example/api/12/minidump/?sentry_key=0a1b2c3d</string>
 								<key>CustomCAs</key>
 								<array>
 									<string>MIIBgTCCASegAwIBAgIU (the rest of the certificate)</string>
@@ -57,6 +64,10 @@
 								<true/>
 								<key>StateLocalMode</key>
 								<string>memory</string>
+								<key>TelemetryEndpoint</key>
+								<string>https://otel.acme.example:4318/</string>
+								<key>TelemetryMode</key>
+								<string>metrics</string>
 							</dict>
 						</dict>
 					</array>

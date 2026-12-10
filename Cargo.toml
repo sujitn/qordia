@@ -12,12 +12,14 @@ publish = false
 
 # One place for every external version. Crates use `dep = { workspace = true }`.
 [workspace.dependencies]
+qordia-adapter-audit = { path = "crates/qordia-adapter-audit" }
 qordia-adapter-http = { path = "crates/qordia-adapter-http" }
 qordia-adapter-keyring = { path = "crates/qordia-adapter-keyring" }
 qordia-adapter-policy = { path = "crates/qordia-adapter-policy" }
 qordia-adapter-postgres = { path = "crates/qordia-adapter-postgres" }
 qordia-adapter-sqlite = { path = "crates/qordia-adapter-sqlite" }
 qordia-adapter-tauri = { path = "crates/qordia-adapter-tauri" }
+qordia-audit = { path = "crates/qordia-audit" }
 qordia-auth = { path = "crates/qordia-auth" }
 qordia-core = { path = "crates/qordia-core" }
 qordia-fdc3 = { path = "crates/qordia-fdc3" }
@@ -62,7 +64,7 @@ r2d2_postgres = "0.18"
 # rustls with aws-lc-rs, which `Network` in qordia-adapter-http configures for every client. Its
 # system proxies only on macOS: on Windows the tunnel of `Network` finds them, and elsewhere there
 # are only the variables.
-reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+reqwest = { version = "0.13", default-features = false, features = ["multipart", "rustls"] }
 rfd = { version = "0.18", default-features = false, features = ["common-controls-v6"] }
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
 rusqlite = { version = "0.43", features = ["bundled"] }
@@ -91,7 +93,11 @@ tauri-plugin-global-shortcut = "2.4"
 tauri-plugin-single-instance = "2.5"
 tempfile = "3"
 thiserror = "2"
+# Reads back the syslog messages the audit sink sends, in its tests.
+syslog_rfc5424 = "0.11"
 tokio = "1"
+# Syslog over TLS, with the TLS of `Network` (ADR 0012).
+tokio-rustls = { version = "0.26", default-features = false }
 toml = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter"] }
@@ -102,17 +108,34 @@ url = { version = "2.5", features = ["serde"] }
 # Pinned: wasm-pack fetches the matching wasm-bindgen CLI, and the two must agree.
 wasm-bindgen = "=0.2.130"
 webbrowser = "1.2"
+# The WebView2 environment qordia-sys-windows makes for a desk, at the version Tauri uses.
+webview2-com = "0.39"
+windows-core = "0.62"
 windows-native-keyring-store = { version = "1.1", default-features = false }
 windows-registry = "0.6"
 windows-result = "0.4"
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
+    "Win32_Globalization",
     "Win32_Networking_WinHttp",
     "Win32_Security_Authentication_Identity",
     "Win32_Security_Credentials",
+    "Win32_System_Com",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_SystemServices",
     "Win32_UI_Shell",
 ] }
-winsafe = { version = "0.0.29", features = ["user"] }
+# OTLP's protobuf messages, which the runtime sends itself (ADR 0013).
+opentelemetry-proto = { version = "0.33", default-features = false, features = ["gen-tonic-messages", "logs", "metrics", "trace"] }
+prost = "0.14"
+# Writes the diagnostics zip: deflate only, by the zlib-rs that flate2 already uses (ADR 0013).
+zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+# Runs the runtime under a process of its own that writes a minidump if it crashes (ADR 0013).
+minidumper-child = "0.7"
+# Names the computer and its system in audit records; on Windows the account comes from the token.
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
+whoami = "2"
+winsafe = { version = "0.0.29", features = ["advapi", "user"] }
 # Reads certificates: that a CA in policy is one, and a client certificate's validity and usage.
 x509-cert = { version = "0.3", default-features = false, features = ["std"] }
 

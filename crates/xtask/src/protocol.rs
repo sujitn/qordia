@@ -1,6 +1,6 @@
 //! The Storage Protocol's limits, read from `qordia_core::Limit`, written for TypeScript, and
-//! checked against what `schemas/state-api.yaml` says of them. xtask reads `limits.rs` rather
-//! than linking `qordia-core`, which links the code that codegen writes.
+//! checked against what `schemas/state-api.yaml` says of them. xtask reads the caps in
+//! `limits/caps.rs` rather than linking `qordia-core`, which links the code that codegen writes.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -10,7 +10,7 @@ use syn::{BinOp, Expr, ImplItem, Item, Lit, Pat, Stmt, Type};
 use crate::failure::{Context, Failure, Result};
 use crate::repo;
 
-const LIMITS: &str = "crates/qordia-core/src/limits.rs";
+const LIMITS: &str = "crates/qordia-core/src/limits/caps.rs";
 const SPEC: &str = "schemas/state-api.yaml";
 
 /// A limit of the protocol: its name in TypeScript, its `Limit`, and what the spec says of it,
@@ -177,7 +177,8 @@ fn variants(pattern: &Pat) -> Vec<String> {
     cases.into_iter().filter_map(name).collect()
 }
 
-/// The value of an integer expression such as `1024 * 1024 + 64 * 1024`.
+/// The value of an integer expression such as `1024 * 1024 + 64 * 1024`, or of a block of one, as
+/// rustfmt writes a long arm.
 fn evaluate(expression: &Expr) -> Option<usize> {
     enum Step<'a> {
         Visit(&'a Expr),
@@ -193,6 +194,10 @@ fn evaluate(expression: &Expr) -> Option<usize> {
                 _ => return None,
             },
             Step::Visit(Expr::Paren(inner)) => steps.push(Step::Visit(&inner.expr)),
+            Step::Visit(Expr::Block(block)) => match block.block.stmts.as_slice() {
+                [Stmt::Expr(inner, None)] => steps.push(Step::Visit(inner)),
+                _ => return None,
+            },
             Step::Visit(Expr::Binary(binary)) => steps.extend([
                 Step::Apply(&binary.op),
                 Step::Visit(&binary.right),
@@ -218,7 +223,7 @@ mod tests {
 
     #[test]
     fn limits_are_read_from_core() {
-        let maxima = maxima(include_str!("../../qordia-core/src/limits.rs")).unwrap();
+        let maxima = maxima(include_str!("../../qordia-core/src/limits/caps.rs")).unwrap();
         assert_eq!(maxima["DocumentBytes"], 4 * 1024 * 1024);
         assert_eq!(maxima["MessageBytes"], 1024 * 1024 + 64 * 1024);
         assert_eq!(maxima["IdLength"], 256);
@@ -242,13 +247,15 @@ mod tests {
     fn only_sums_of_products_are_read() {
         let value = |source: &str| evaluate(&syn::parse_str(source).unwrap());
         assert_eq!(value("(2 + 3) * 4"), Some(20));
+        assert_eq!(value("{ 64 * 1024 }"), Some(65_536));
+        assert_eq!(value("{ let a = 1; a }"), None);
         assert_eq!(value("8 - 1"), None);
         assert_eq!(value("SIZE * 2"), None);
     }
 
     #[test]
     fn the_spec_states_each_limit_with_its_number() {
-        let maxima = maxima(include_str!("../../qordia-core/src/limits.rs")).unwrap();
+        let maxima = maxima(include_str!("../../qordia-core/src/limits/caps.rs")).unwrap();
         let statements = statements(&maxima).unwrap();
         assert!(statements.contains(&"A body is at most 4 MiB".to_owned()));
         assert!(statements.contains(&"A segment can be 342 characters long".to_owned()));

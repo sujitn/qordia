@@ -3,22 +3,24 @@
 use std::io::ErrorKind;
 use std::path::Path;
 
-use qordia_core::Limit;
+use qordia_audit::{Auditor, Event, Failure};
+use qordia_core::{Classify, Limit};
 use qordia_manifest::{LocalMode, Manifest, ModuleSource};
 use qordia_policy::{ModuleOrigin, Policies, PolicyError, PolicySource};
+use qordia_types::audit_event_v1::AuditPolicy;
 use semver::Version;
 use url::Url;
 
 use crate::files::{file_url, real_file_url};
 use crate::load::{Fetch, FetchError, LoadError, load_bytes};
 
-/// Machine policy from `source`, for a runtime at `version`. What cannot be read is logged, and
-/// so is a computer that no policy manages.
+/// Machine policy from `source`. What cannot be read is logged, and so is a computer that no
+/// policy manages. [`admit_runtime`] then decides whether the runtime may start.
 ///
 /// # Errors
 ///
-/// [`PolicyError`] when policy is there but cannot be read, or does not allow this version.
-pub fn load_policy(source: &impl PolicySource, version: &Version) -> Result<Policies, PolicyError> {
+/// [`PolicyError`] when policy is there but cannot be read.
+pub fn read_policy(source: &impl PolicySource) -> Result<Policies, PolicyError> {
     let policies = Policies::parse(&source.read()?)?;
     for issue in policies.issues() {
         tracing::warn!(%issue, "machine policy has a setting that cannot be read");
@@ -26,8 +28,38 @@ pub fn load_policy(source: &impl PolicySource, version: &Version) -> Result<Poli
     if !policies.is_managed() {
         tracing::info!("no machine policy manages this computer");
     }
-    policies.check_runtime(version)?;
     Ok(policies)
+}
+
+/// The machine policy [`read_policy`] gave, if it lets a runtime at `version` start. `audit`
+/// records the settings set, and why the runtime may not start if it may not.
+///
+/// # Errors
+///
+/// [`PolicyError`] when policy could not be read, or does not allow this version.
+pub fn admit_runtime(
+    read: Result<Policies, PolicyError>,
+    version: &Version,
+    audit: &Auditor,
+) -> Result<Policies, PolicyError> {
+    // No setting of policy that cannot be read applies.
+    let none = || AuditPolicy {
+        levels: Vec::new(),
+        settings: Vec::new(),
+        issues: None,
+    };
+    let policy = read.as_ref().map_or_else(|_| none(), Policies::audit);
+    let admitted = read.and_then(|policies| policies.check_runtime(version).map(|()| policies));
+    let refused = admitted.as_ref().err().map(|e| (e.code(), e.to_string()));
+    let refused = refused.as_ref().map(|(code, reason)| Failure {
+        code: *code,
+        reason,
+    });
+    audit.record(&Event::PolicyApplied {
+        policy: &policy,
+        refused,
+    });
+    admitted
 }
 
 /// The `file:` URL of the manifest at `path`: its real path, with links followed, which policy

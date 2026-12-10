@@ -7,7 +7,7 @@ use std::time::Duration;
 use axum::body::{Body, to_bytes};
 use axum::extract::{FromRequestParts, Path, Query, State};
 use axum::http::request::Parts;
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, HeaderName, StatusCode, header};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -22,10 +22,12 @@ use qordia_workspace::{
     put,
 };
 use serde::Deserialize;
+use tokio::sync::Semaphore;
 use tokio::sync::broadcast::{Receiver, Sender};
 use tokio::time::{Instant, timeout_at};
 
 use crate::access::Access;
+use crate::audit::{Asked, Change, Records};
 use crate::refusal::Refusal;
 
 /// How long one stream of changes lasts at most.
@@ -41,17 +43,28 @@ struct Service {
     access: Arc<Access>,
     /// Who listens for changes to the documents of one user on one desk.
     listeners: Mutex<HashMap<(PlatformId, Owner), Sender<DocumentChanged>>>,
+    records: Records,
+    /// A permit for each write and delete under way.
+    changing: Arc<Semaphore>,
 }
 
 type Shared = State<Arc<Service>>;
 
-/// The service for the documents in `store`, which are named `id`.
-pub(crate) fn router(id: String, store: Arc<dyn StateStore>, access: Access) -> Router {
+/// The service for the documents in `store`, which are named `id`, with `records` of what is
+/// written and deleted.
+pub(crate) fn router(
+    id: String,
+    store: Arc<dyn StateStore>,
+    access: Access,
+    records: Records,
+) -> Router {
     let service = Service {
         id,
         store,
         access: Arc::new(access),
         listeners: Mutex::default(),
+        records,
+        changing: Arc::new(Semaphore::new(Limit::QueueDepth.max())),
     };
     let document = get(read).put(write).delete(remove);
     Router::new()
@@ -103,6 +116,8 @@ impl Service {
 /// Who sent a request, by their access token.
 struct User {
     key: UserKey,
+    /// Their id at the sign-in provider (`sub`), as audit records name them.
+    id: String,
     /// How much longer the token is good.
     lasts: Duration,
 }
@@ -120,6 +135,7 @@ impl FromRequestParts<Arc<Service>> for User {
         let bearer = access.check(token.ok_or(Refusal::NoToken)?).await?;
         Ok(Self {
             key: UserKey::of(&access.issuer, &bearer.user),
+            id: bearer.user,
             lasts: bearer.lasts,
         })
     }
@@ -184,12 +200,9 @@ async fn list(
 async fn read(
     State(service): Shared,
     user: User,
-    Path([desk, scope, kind, key]): Path<[String; 4]>,
+    Path(path): Path<[String; 4]>,
 ) -> Result<Response, Refusal> {
-    let (place, key) = (
-        user.place(&desk, &scope, &kind)?,
-        parsed("the key", &key, Key::parse)?,
-    );
+    let (place, key) = document(user, &path)?;
     let answer = service.with(move |store| {
         let stored = store.read(&place, &key)?.ok_or(Refusal::NotFound)?;
         let etag = [(header::ETAG, quoted(&stored.etag))];
@@ -198,17 +211,84 @@ async fn read(
     answer.await
 }
 
+/// The document that `user` names at `path`.
+fn document(user: User, [desk, scope, kind, key]: &[String; 4]) -> Result<(Place, Key), Refusal> {
+    Ok((
+        user.place(desk, scope, kind)?,
+        parsed("the key", key, Key::parse)?,
+    ))
+}
+
+/// Who sent a write or delete to `path`, once their token is verified, and the document it names,
+/// or why there is none.
+fn target(
+    user: Result<User, Refusal>,
+    path: &[String; 4],
+) -> (Asked, Result<(Place, Key), Refusal>) {
+    let id = user.as_ref().ok().map(|user| user.id.clone());
+    let document = user.and_then(|user| document(user, path));
+    let asked = Asked {
+        user: id,
+        document: document.as_ref().ok().cloned(),
+    };
+    (asked, document)
+}
+
+/// Does `work` on the document that `user` names at `path`, to its end even if the client goes
+/// away, and records the `change` it made or was refused. A slow reader of the records holds up the
+/// writes and deletes under way, and past [`Limit::QueueDepth`] of them, more are refused.
+async fn recorded<T, F>(
+    service: Arc<Service>,
+    user: Result<User, Refusal>,
+    path: [String; 4],
+    change: Change,
+    work: impl FnOnce(Arc<Service>, Result<(Place, Key), Refusal>) -> F + Send + 'static,
+) -> Result<T, Refusal>
+where
+    T: Send + 'static,
+    F: Future<Output = Result<T, Refusal>> + Send + 'static,
+{
+    let busy = |_| StoreError::Unavailable("too many writes and deletes are under way".to_owned());
+    let permit = Arc::clone(&service.changing)
+        .try_acquire_owned()
+        .map_err(busy)?;
+    let done = tokio::spawn(async move {
+        let (asked, document) = target(user, &path);
+        let answer = work(Arc::clone(&service), document).await;
+        service
+            .records
+            .record(asked, change, answer.as_ref().err())
+            .await;
+        drop(permit);
+        answer
+    });
+    done.await
+        .map_err(|error| StoreError::unavailable(&error))?
+}
+
+/// The answer to a write: no content, and the document's new `ETag`.
+type Written = (StatusCode, [(HeaderName, String); 1]);
+
 async fn write(
     State(service): Shared,
-    user: User,
-    Path([desk, scope, kind, key]): Path<[String; 4]>,
+    user: Result<User, Refusal>,
+    Path(path): Path<[String; 4]>,
     headers: HeaderMap,
     body: Body,
-) -> Result<impl IntoResponse, Refusal> {
-    let (place, key) = (
-        user.place(&desk, &scope, &kind)?,
-        parsed("the key", &key, Key::parse)?,
-    );
+) -> Result<Written, Refusal> {
+    let work = move |service: Arc<Service>, document| async move {
+        put_document(&service, document, headers, body).await
+    };
+    recorded(service, user, path, Change::Write, work).await
+}
+
+async fn put_document(
+    service: &Service,
+    document: Result<(Place, Key), Refusal>,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Written, Refusal> {
+    let (place, key) = document?;
     place.check_writable()?;
     let expected = expected(&headers)?;
     let body = to_bytes(body, Limit::DocumentBytes.max()).await;
@@ -226,14 +306,22 @@ async fn write(
 
 async fn remove(
     State(service): Shared,
-    user: User,
-    Path([desk, scope, kind, key]): Path<[String; 4]>,
+    user: Result<User, Refusal>,
+    Path(path): Path<[String; 4]>,
     headers: HeaderMap,
 ) -> Result<StatusCode, Refusal> {
-    let (place, key) = (
-        user.place(&desk, &scope, &kind)?,
-        parsed("the key", &key, Key::parse)?,
-    );
+    let work = move |service: Arc<Service>, document| async move {
+        delete_document(&service, document, headers).await
+    };
+    recorded(service, user, path, Change::Delete, work).await
+}
+
+async fn delete_document(
+    service: &Service,
+    document: Result<(Place, Key), Refusal>,
+    headers: HeaderMap,
+) -> Result<StatusCode, Refusal> {
+    let (place, key) = document?;
     place.check_writable()?;
     let Expected::Is(etag) = expected(&headers)? else {
         return Err(Refusal::Unconditional);

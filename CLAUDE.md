@@ -42,14 +42,16 @@ Rust (`crates/`):
   - `qordia-workspace`: snapshots, schema migrations, conflict policy, with a `StateStore` port
   - `qordia-modules`: module manifests (`qordia-module.json`), the module registry, contribution resolution, interceptor chain
   - `qordia-policy`: machine policy (`schemas/policy.v1.json`): the levels and their precedence, the decisions they make (which desks open, signed desks, which modules run, what a desk keeps on disk, which CAs and client certificates the runtime trusts and presents, how long a desk works offline), with a `PolicySource` port
+  - `qordia-audit`: audit records (`schemas/audit-event.v1.json`): the events and what a record says of each, the hash chain that seals them, holding back repeats, and what records, telemetry and diagnostics may show, with `AuditSink` and `Telemetry` ports
 - `qordia-runtime`: the application layer. It holds use cases (launch app, save workspace, sign in) and the internal event bus. It depends only on domain crates and their ports.
 - Adapters. Each implements ports and holds no business rules:
   - `qordia-adapter-tauri`: `WindowHost` and `Transport` over Tauri IPC
   - `qordia-adapter-sqlite`: `StateStore`
-  - `qordia-adapter-http`: remote `StateStore` and `IdpClient`, and `Network`, which makes every HTTP client of the runtime so each follows the computer's certificates and proxies (ADR 0012)
+  - `qordia-adapter-http`: remote `StateStore` and `IdpClient`, and `Network`, which makes every HTTP client of the runtime so each follows the computer's certificates and proxies (ADR 0012); `AuditSink` to syslog, OTLP, Splunk and HTTP, `Telemetry` and metrics over OTLP, and the crash upload
   - `qordia-adapter-postgres`: `StateStore` for the state service
   - `qordia-adapter-keyring`: `SecretStore`
   - `qordia-adapter-policy`: `PolicySource` from the Windows registry, macOS managed preferences and `/etc/qordia/policy.json`
+  - `qordia-adapter-audit`: `AuditSink` to the rotating audit files, the runtime's log files, who and where a desk's records come from, what its processes use, its crash dumps, and the diagnostics zip
   - `qordia-adapter-bridge`: `Transport` over a local authenticated WebSocket (FDC3 Desktop Agent Communication Protocol), used by `@qordia/node` and out-of-process extensions
 - `qordia-sys-*`: system calls that no safe crate wraps, and nothing else, behind a safe API. These are the only crates where `unsafe` code may appear: each call allows it per function and documents each block with `// SAFETY:` (ADR 0010).
   - `qordia-sys-windows`: app bars over `SHAppBarMessage`, so the dock can keep an edge of the screen; the proxies WinHTTP names for a URL; and signing in to a proxy as the logged-on user through SSPI
@@ -59,7 +61,7 @@ Rust (`crates/`):
 Apps and services:
 - `apps/shell`: the Tauri 2 app, shipped as the signed prebuilt **Qordia runtime**. It is a composition root only: it builds adapters, injects them into the runtime and registers commands. It holds no logic and no customer-specific configuration. It reads the manifest at start-up (`--manifest <path|url>` or `qordia://launch?manifest=<url>`).
 - `apps/launcher`: a tiny launcher that installs and selects side-by-side runtime versions, so each desk can pin `runtime.version` in its manifest.
-- `services/state-server`: the reference central state service (axum plus Postgres). It reuses `qordia-types` and `qordia-workspace`, and leaves conflicts to the desk (ADR 0007). It is one implementation of the Storage Protocol v1 (ADR 0008).
+- `services/state-server`: the reference central state service (axum plus Postgres). It reuses `qordia-types`, `qordia-workspace` and `qordia-audit`, and leaves conflicts to the desk (ADR 0007). It is one implementation of the Storage Protocol v1 (ADR 0008).
 
 TypeScript (`packages/`):
 - `protocol`: types generated from `schemas/`, plus the single IPC client (request/response, events, errors). Every other package uses it, and none talks to Tauri directly.

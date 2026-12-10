@@ -11,6 +11,8 @@ use qordia_core::fakes::FakeClock;
 use qordia_core::{Clock, Limit, Timestamp};
 use qordia_runtime::StateService;
 use qordia_types::PlatformError;
+use qordia_types::audit_event_v1::{AuditRecord, AuditServiceName, AuditType};
+use qordia_types::state_v1::{DocumentKind, DocumentScope, StateDocument};
 use qordia_workspace::fakes::{MemoryStore, check_store, document, place};
 use qordia_workspace::{Expected, Key, PlatformId, StateStore, StoreError, SyncedKind, to_segment};
 use serde::Deserialize;
@@ -21,6 +23,7 @@ use url::Url;
 
 use crate::access::{Access, Keys};
 use crate::api::router;
+use crate::audit::Records;
 
 /// Keys of a provider and tokens it signed, in their three parts, made with Node.js. Nobody has the
 /// private key.
@@ -38,6 +41,8 @@ struct Service {
     url: Url,
     clock: Arc<FakeClock>,
     tokens: BTreeMap<String, [String; 3]>,
+    /// The audit records it wrote.
+    records: Arc<Mutex<Vec<AuditRecord>>>,
 }
 
 impl Service {
@@ -56,8 +61,23 @@ impl Service {
                 document: Some(keys.to_string().into_bytes().into()),
             }),
         };
-        let service = router("one".to_owned(), Arc::new(MemoryStore::new()), access);
+        let records = Arc::new(Mutex::new(Vec::new()));
+        let (out, mut written) = tokio::sync::mpsc::channel(Limit::QueueDepth.max());
+        let issuer = access.issuer.clone();
+        let audit = Records::new(issuer, Arc::clone(&clock) as Arc<dyn Clock>, out);
+        let service = router(
+            "one".to_owned(),
+            Arc::new(MemoryStore::new()),
+            access,
+            audit,
+        );
         let tasks = Runtime::new().unwrap();
+        let kept = Arc::clone(&records);
+        tasks.spawn(async move {
+            while let Some(record) = written.recv().await {
+                kept.lock().unwrap().push(record);
+            }
+        });
         let listener = tasks.block_on(TcpListener::bind("127.0.0.1:0")).unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         tasks.spawn(async { axum::serve(listener, service).await });
@@ -66,6 +86,7 @@ impl Service {
             url: url.parse().unwrap(),
             clock,
             tokens,
+            records,
         }
     }
 
@@ -101,6 +122,11 @@ impl Service {
 
     /// Alice's request for `path` on the desk.
     fn request(&self, method: &str, path: &str) -> reqwest::RequestBuilder {
+        self.request_with(method, path, self.token("alice").expose())
+    }
+
+    /// A request for `path` on the desk with the access token `token`.
+    fn request_with(&self, method: &str, path: &str, token: &str) -> reqwest::RequestBuilder {
         let path = format!("v1/{}/{path}", to_segment(desk().as_str()));
         let url = self.url.join(&path).unwrap();
         #[expect(
@@ -108,7 +134,7 @@ impl Service {
             reason = "a caller of the service, not the desk"
         )]
         let request = reqwest::Client::new().request(method.parse().unwrap(), url);
-        request.bearer_auth(self.token("alice").expose())
+        request.bearer_auth(token)
     }
 }
 
@@ -238,4 +264,74 @@ fn a_user_has_few_streams_of_changes() {
         open().status().is_success()
     });
     assert!(reopened);
+}
+
+/// The records of what alice writes, deletes and is refused, and of a request with a forged token,
+/// with markers in the document and the token.
+fn recorded(service: &Service) -> Vec<AuditRecord> {
+    let alice = service.open(service.token("alice")).unwrap();
+    let (state, key) = (place(&desk(), SyncedKind::State), Key::parse("a").unwrap());
+    let secret = StateDocument {
+        value: serde_json::json!({ "note": "DOCSECRET" }),
+        ..document(0)
+    };
+    let etag = alice
+        .write(&state, &key, &secret, &Expected::Absent)
+        .unwrap();
+    alice.remove(&state, &key, &etag).unwrap();
+    let body = serde_json::to_string(&secret).unwrap();
+    let refused = service.refusal("PUT team/state/YQ", "if-none-match: *", body.clone());
+    assert_eq!(refused, "403 permission_denied");
+    service.refusal("PUT user/state/YQ==", "if-none-match: *", body.clone());
+    let forged = service.request_with("PUT", "user/state/YQ", "TOKENSECRET.a.b");
+    service.tasks.block_on(forged.body(body).send()).unwrap();
+    for _ in 0..500 {
+        let records = service.records.lock().unwrap().clone();
+        if records.len() >= 5 {
+            return records;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("the records did not come");
+}
+
+#[test]
+fn writes_and_deletes_are_recorded_by_place_never_by_document_or_token() {
+    let service = Service::start();
+    let records = recorded(&service);
+    let types: Vec<AuditType> = records.iter().map(|record| record.type_).collect();
+    let (refused, written) = (AuditType::StorageRefused, AuditType::StorageWritten);
+    let deleted = AuditType::StorageDeleted;
+    assert_eq!(types, [written, deleted, refused, refused, refused]);
+    let [write, _, team, malformed, unsigned] = &records[..] else {
+        unreachable!()
+    };
+    let user = write.user.as_ref().unwrap();
+    assert_eq!(user.issuer.as_deref(), Some("https://login.acme.example"));
+    assert!(user.id.is_some() && user.account.is_none());
+    assert_eq!(write.desk.as_ref().unwrap().id, "trading");
+    let storage = write.storage.as_ref().unwrap();
+    let (user_state, key) = ((DocumentScope::User, DocumentKind::State), Some("a"));
+    assert_eq!(
+        (storage.scope.zip(storage.kind), storage.key.as_deref()),
+        (Some(user_state), key)
+    );
+    assert_eq!(write.service.name, AuditServiceName::QordiaStateServer);
+    assert!(write.hash.is_none() && write.seq.is_none(), "not sealed");
+    assert_eq!(
+        team.storage.as_ref().unwrap().scope,
+        Some(DocumentScope::Team)
+    );
+    assert_eq!(team.code.unwrap().to_string(), "permission_denied");
+    assert!(
+        malformed.storage.is_none() && malformed.user.is_some(),
+        "a key spelled wrong"
+    );
+    assert!(unsigned.user.is_none() && unsigned.desk.is_none() && unsigned.storage.is_none());
+    assert_eq!(unsigned.code.unwrap().to_string(), "unauthenticated");
+    let all = serde_json::to_string(&records).unwrap();
+    let [_, _, signature] = &service.tokens["alice"];
+    for secret in ["DOCSECRET", "TOKENSECRET", signature] {
+        assert!(!all.contains(secret), "{secret} is in a record");
+    }
 }

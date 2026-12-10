@@ -163,6 +163,14 @@ fn a_full_manifest_becomes_typed_apps_and_workspaces() {
 }
 
 #[test]
+fn a_manifest_keeps_its_bytes_out_of_its_debug() {
+    let text = format!("\u{feff}{}", manifest(BLOTTER, "", ""));
+    let parsed = parse(text.as_bytes(), &local()).unwrap();
+    assert_eq!(parsed.source(), text.as_bytes());
+    assert!(format!("{parsed:?}").contains(&format!("source: {} bytes", text.len())));
+}
+
+#[test]
 fn a_manifest_from_the_network_is_named_after_its_host() {
     let remote = Url::parse("https://desks.acme.example/trading/qordia.json").unwrap();
     let parsed = parse(manifest(BLOTTER, "", "").as_bytes(), &remote).unwrap();

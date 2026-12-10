@@ -8,6 +8,8 @@ import { Refusal, unavailable } from './refusal';
 export interface Who {
   /** The user's key, as the Rust stores know them. */
   readonly user: string;
+  /** The user's id at the sign-in provider (`sub`), as audit records name them. */
+  readonly id: string;
   /** When the token stops being good, in milliseconds since 1970. */
   readonly until: number;
 }
@@ -62,7 +64,7 @@ export function access(issuer: string, audience: string, keys?: string) {
       if (iat > Date.now() / 1000 + SKEW) {
         throw new Refusal(401, 'unauthenticated', 'the token has the wrong issue time');
       }
-      return { user: userKey(issuer, sub), until: exp * 1000 };
+      return { user: userKey(issuer, sub), id: sub, until: exp * 1000 };
     } catch (error) {
       throw refusal(error, forget);
     }

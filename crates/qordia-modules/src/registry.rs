@@ -5,7 +5,7 @@ use core::fmt;
 use std::collections::{BTreeMap, BTreeSet};
 
 use qordia_core::{AppId, Limit};
-use qordia_manifest::{ModuleEntry, Permission};
+use qordia_manifest::{ModuleEntry, ModuleSource, Permission};
 use qordia_types::module_manifest_v1::{InterceptionPoint, NotificationAction, Setting};
 use semver::Version;
 use serde_json::Value;
@@ -59,8 +59,9 @@ pub struct Problem {
     pub problem: String,
     /// How to fix it.
     pub fix: String,
-    /// Whether the desk does without the module itself, not only without a contribution.
-    pub left_out: bool,
+    /// Where the desk lists the module, when it does without the module itself, not only without a
+    /// contribution.
+    pub left_out: Option<ModuleSource>,
 }
 
 impl Problem {
@@ -74,18 +75,19 @@ impl Problem {
             module: module.clone(),
             problem: problem.into(),
             fix: fix.into(),
-            left_out: false,
+            left_out: None,
         }
     }
 
-    /// A problem that leaves `module` out of the desk.
+    /// A problem that leaves `module`, listed at `from`, out of the desk.
     pub(crate) fn leaving_out(
         module: &ModuleId,
+        from: &ModuleSource,
         problem: impl Into<String>,
         fix: impl Into<String>,
     ) -> Self {
         Self {
-            left_out: true,
+            left_out: Some(from.clone()),
             ..Self::new(module, problem, fix)
         }
     }

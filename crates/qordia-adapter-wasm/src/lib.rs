@@ -9,6 +9,7 @@ mod sign_in;
 use std::cell::Cell;
 use std::sync::{Arc, Mutex};
 
+use qordia_audit::Auditor;
 use qordia_auth::fakes::{FakeEntropy, FakePresence, MemorySecrets};
 use qordia_core::fakes::{FakeClock, SequentialIdGen};
 use qordia_core::{AppId, Clock, InstanceId, Limit, Timestamp, lock};
@@ -140,6 +141,13 @@ impl Desk {
             sync: None,
             notifier: notifier.clone(),
             hotkeys: Arc::new(NoHotkeys),
+            // Nothing keeps the records of a desk in a test.
+            audit: Arc::new(Auditor::new(
+                qordia_audit::fakes::origin(),
+                clock.clone(),
+                Vec::new(),
+            )),
+            telemetry: None,
         };
         let desk = Self {
             runtime: Runtime::new(manifest, modules, ports).with_dev(dev),
@@ -349,7 +357,7 @@ fn registry(manifest: &Manifest, modules: &str, location: &Url) -> Result<Regist
     let (registry, problems) = Registry::build(list, &apps, &version);
     let left_out: Vec<String> = problems
         .iter()
-        .filter(|problem| problem.left_out)
+        .filter(|problem| problem.left_out.is_some())
         .map(ToString::to_string)
         .collect();
     if left_out.is_empty() {

@@ -26,7 +26,8 @@ pub use claims::{Bearer, Claims};
 pub use error::AuthError;
 pub use ports::{
     Browser, BrowserError, Entropy, ExchangeId, IdpAnswer, IdpClient, IdpError, IdpRequest,
-    NoEntropy, Presence, Report, SecretStore, StoreError, TokenError, registry_entry,
+    NoEntropy, Presence, Report, SecretStore, StoreError, TokenError, authorization,
+    endpoint_entry, registry_entry,
 };
 pub use provider::Provider;
 pub use roles::Missing;

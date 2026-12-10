@@ -4,9 +4,8 @@ use core::fmt;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use qordia_core::hex;
 use sha2::{Digest, Sha512};
-
-use crate::desk_id::hex;
 
 const PREFIX: &str = "sha512-";
 
@@ -39,7 +38,7 @@ impl Integrity {
     /// hash in hex. Two files with the same name are told apart by [`Integrity::matches`].
     #[must_use]
     pub fn key(&self) -> String {
-        self.0.iter().take(16).flat_map(|&byte| hex(byte)).collect()
+        hex(self.0.get(..16).unwrap_or(&self.0))
     }
 }
 

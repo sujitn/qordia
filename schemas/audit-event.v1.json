@@ -1,0 +1,356 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://qordia.dev/schemas/audit-event.v1.json",
+  "title": "AuditRecord",
+  "description": "Something Qordia did that IT may have to account for. A desk writes each record as one line of JSON that starts with {\"hash\":\"<hash>\", and gives every sink that same line. `hash` is the SHA-256, in lowercase hex, of the line's bytes after that prefix, up to and including its closing }, and `prev` is the hash of the record before it in the same run of the runtime, or 64 zeros for the run's first. A changed, removed or added line therefore breaks the chain where it is. A record never holds a token, a context, a document, a manifest or a policy value.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["time", "type", "outcome", "service", "machine"],
+  "properties": {
+    "hash": {
+      "description": "Desks only: the record's hash, as above. 64 lowercase hex digits.",
+      "type": "string"
+    },
+    "prev": {
+      "description": "Desks only: the hash of the record before it in the run, or 64 zeros for the run's first.",
+      "type": "string"
+    },
+    "seq": {
+      "description": "Desks only: the record's place in its run, from 0. A gap means records were lost on the way.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "time": {
+      "description": "When it happened, in UTC to the millisecond, such as 2026-12-10T09:30:00.123Z. For a record with `count`, when the last of them happened.",
+      "type": "string"
+    },
+    "type": {
+      "description": "What happened.",
+      "$ref": "#/definitions/AuditType"
+    },
+    "outcome": {
+      "description": "Whether it succeeded.",
+      "$ref": "#/definitions/AuditOutcome"
+    },
+    "count": {
+      "description": "How many times it happened, when more than once: the same thing, for the same app or module, more often than a desk records it in a minute. Left out, it happened once.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "code": {
+      "description": "On a failure: what kind, from a closed set that SIEM rules can match.",
+      "$ref": "error.v1.json#/definitions/ErrorCode"
+    },
+    "reason": {
+      "description": "Why, as Qordia explains it, with anything that looks like a secret replaced by [redacted]. At most 1024 characters. A storage service gives only the code.",
+      "type": "string"
+    },
+    "service": {
+      "description": "The program that recorded it.",
+      "$ref": "#/definitions/AuditService"
+    },
+    "machine": {
+      "description": "The computer it ran on.",
+      "$ref": "#/definitions/AuditMachine"
+    },
+    "user": {
+      "description": "Who did it, or who it was done for, as far as is known.",
+      "$ref": "#/definitions/AuditUser"
+    },
+    "desk": {
+      "description": "The desk, once its manifest is known.",
+      "$ref": "#/definitions/AuditDesk"
+    },
+    "app": {
+      "description": "The app it is about.",
+      "$ref": "#/definitions/AuditApp"
+    },
+    "module": {
+      "description": "The module it is about.",
+      "$ref": "#/definitions/AuditModule"
+    },
+    "manifest": {
+      "description": "The desk manifest it is about.",
+      "$ref": "#/definitions/AuditManifest"
+    },
+    "permission": {
+      "description": "What was refused.",
+      "$ref": "#/definitions/AuditPermission"
+    },
+    "policy": {
+      "description": "What machine policy sets.",
+      "$ref": "#/definitions/AuditPolicy"
+    },
+    "workspace": {
+      "description": "The workspace it is about.",
+      "$ref": "#/definitions/AuditWorkspace"
+    },
+    "update": {
+      "description": "The runtime update it is about.",
+      "$ref": "#/definitions/AuditUpdate"
+    },
+    "storage": {
+      "description": "Where in a storage service.",
+      "$ref": "#/definitions/AuditStorage"
+    }
+  },
+  "definitions": {
+    "AuditType": {
+      "title": "AuditType",
+      "description": "What happened. `bridge.*` come with the local bridge (M7), `update.*` with updates (M9 and E7), and `workspace.published` with team layouts that admins publish; until then nothing records them.",
+      "type": "string",
+      "enum": [
+        "policy.applied",
+        "manifest.loaded",
+        "manifest.rejected",
+        "module.loaded",
+        "module.rejected",
+        "auth.signIn",
+        "auth.signOut",
+        "auth.sessionLocked",
+        "auth.sessionExpired",
+        "permission.denied",
+        "app.launched",
+        "app.closed",
+        "bridge.connected",
+        "bridge.rejected",
+        "workspace.published",
+        "update.applied",
+        "update.rejected",
+        "storage.written",
+        "storage.deleted",
+        "storage.refused"
+      ]
+    },
+    "AuditOutcome": {
+      "title": "AuditOutcome",
+      "description": "Whether it succeeded. A refusal, such as a denied permission, is a `failure`.",
+      "type": "string",
+      "enum": ["success", "failure"]
+    },
+    "AuditService": {
+      "title": "AuditService",
+      "description": "The program that recorded it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version"],
+      "properties": {
+        "name": {
+          "description": "The desk's runtime, the Rust state service or the Node storage service.",
+          "type": "string",
+          "enum": ["qordia-runtime", "qordia-state-server", "@qordia/storage-server"]
+        },
+        "version": {
+          "description": "Its version, such as 0.4.1.",
+          "type": "string"
+        }
+      }
+    },
+    "AuditMachine": {
+      "title": "AuditMachine",
+      "description": "The computer it ran on.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "description": "Its host name.",
+          "type": "string"
+        },
+        "os": {
+          "description": "Its operating system and version, such as Windows 11 Pro 26300.",
+          "type": "string"
+        }
+      }
+    },
+    "AuditUser": {
+      "title": "AuditUser",
+      "description": "Who it was done by or for.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "account": {
+          "description": "Desks: the operating system account the runtime runs as, such as ACME\\jdoe.",
+          "type": "string"
+        },
+        "id": {
+          "description": "The identity provider's id for the user (`sub`).",
+          "type": "string"
+        },
+        "issuer": {
+          "description": "The identity provider (`iss`).",
+          "type": "string"
+        }
+      }
+    },
+    "AuditDesk": {
+      "title": "AuditDesk",
+      "description": "The desk, once its manifest is known.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": {
+          "description": "Its id: `platform.id`, and the origin of a manifest from the network.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Its name, `platform.name`.",
+          "type": "string"
+        }
+      }
+    },
+    "AuditApp": {
+      "title": "AuditApp",
+      "description": "The app, or the app identity a bridge client connected as.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": {
+          "description": "Its `appId`.",
+          "type": "string"
+        },
+        "instance": {
+          "description": "The instance, when there is one.",
+          "type": "string"
+        }
+      }
+    },
+    "AuditModule": {
+      "title": "AuditModule",
+      "description": "The module.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "Its id, once its manifest is read.",
+          "type": "string"
+        },
+        "version": {
+          "description": "Its version, once its manifest is read.",
+          "type": "string"
+        },
+        "from": {
+          "description": "Where the desk lists it: an npm package name, a folder, or a URL whose user, query values and fragment are redacted.",
+          "type": "string"
+        }
+      }
+    },
+    "AuditManifest": {
+      "title": "AuditManifest",
+      "description": "The desk's manifest.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "description": "Where it was loaded from, without its user, query or fragment.",
+          "type": "string"
+        },
+        "signedBy": {
+          "description": "The `kid` of the key whose signature it had, when one was checked.",
+          "type": "string"
+        }
+      }
+    },
+    "AuditPermission": {
+      "title": "AuditPermission",
+      "description": "What was refused.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "description": "The call, such as `apps.launch`.",
+          "type": "string"
+        },
+        "needs": {
+          "description": "The permission it needs, which the app or module was not granted.",
+          "type": "string"
+        }
+      }
+    },
+    "AuditPolicy": {
+      "title": "AuditPolicy",
+      "description": "The machine policy the runtime started with.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["levels", "settings"],
+      "properties": {
+        "levels": {
+          "description": "The levels that set any policy.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PolicyLevel"
+          }
+        },
+        "settings": {
+          "description": "The names of the settings set, never their values.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "issues": {
+          "description": "How many settings could not be read, and so count as their strictest.",
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "PolicyLevel": {
+      "title": "PolicyLevel",
+      "description": "Where a policy is set: for the computer, or for the user.",
+      "type": "string",
+      "enum": ["machine", "user"]
+    },
+    "AuditWorkspace": {
+      "title": "AuditWorkspace",
+      "description": "The workspace.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "description": "Its name.",
+          "type": "string"
+        }
+      }
+    },
+    "AuditUpdate": {
+      "title": "AuditUpdate",
+      "description": "The runtime update.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "description": "The version that ran.",
+          "type": "string"
+        },
+        "to": {
+          "description": "The version offered.",
+          "type": "string"
+        }
+      }
+    },
+    "AuditStorage": {
+      "title": "AuditStorage",
+      "description": "The place in a storage service: never the document.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "scope": {
+          "description": "Whose documents: the user's own, or their team's.",
+          "$ref": "state.v1.json#/definitions/DocumentScope"
+        },
+        "kind": {
+          "description": "What kind of document.",
+          "$ref": "state.v1.json#/definitions/DocumentKind"
+        },
+        "key": {
+          "description": "The document's key.",
+          "type": "string"
+        }
+      }
+    }
+  }
+}

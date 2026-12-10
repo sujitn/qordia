@@ -1,14 +1,22 @@
-//! HTTPS adapters: `Fetch` for manifests, `IdpClient` and `Browser` for signing in, and
-//! `StateService` for synced state.
+//! HTTPS adapters: `Fetch` for manifests, `IdpClient` and `Browser` for signing in,
+//! `StateService` for synced state, and `AuditSink`s for the places audit records go.
 //!
 //! Adapter crate: implements ports and holds no business rules. Which URLs may be loaded is
 //! decided by `qordia_manifest::check_network`; this crate only applies it on every hop.
 #![forbid(unsafe_code)]
 
+mod audit;
 mod browser;
+mod crashes;
+mod endpoint;
 mod idp;
+mod metrics;
 mod network;
+mod otlp;
+mod post;
+mod queue;
 mod state;
+mod telemetry;
 mod token;
 
 use std::sync::mpsc::SyncSender;
@@ -19,15 +27,23 @@ use qordia_auth::{ExposeSecret as _, Report, SecretString};
 use qordia_core::{Limit, causes, describe};
 use qordia_manifest::{NetworkRefusal, check_network};
 use qordia_runtime::{Fetch, FetchError, Fetched};
+use reqwest::RequestBuilder;
 use reqwest::header::{AUTHORIZATION, HeaderValue};
 use reqwest::redirect::{Action, Attempt, Policy};
 use url::Url;
 
+pub use audit::audit_sinks;
 pub use browser::SystemBrowser;
+pub use crashes::{CrashReporter, crash_reporter};
 pub use idp::HttpIdp;
+pub use metrics::{Exporting, Readings, metrics_exporter};
 pub use network::{Network, NetworkError};
 pub use state::HttpStateService;
+pub use telemetry::telemetry_exporter;
 pub use token::verify;
+
+/// The longest a place that audit records or spans go to may take to connect, or to answer at all.
+const SILENCE: Duration = Duration::from_secs(5);
 
 /// How long one fetch may take, redirects and body included, unless its body may be large: see
 /// [`HttpFetch::new`].
@@ -64,12 +80,13 @@ impl HttpFetch {
             .map_err(|error| FetchError::Failed(error.to_string()))?;
         Ok(Self { client, timeout })
     }
+}
 
-    /// How long a fetch that reads at most `max_bytes` may take.
-    fn allowed(&self, max_bytes: usize) -> Duration {
-        let bytes = u64::try_from(max_bytes).unwrap_or(u64::MAX);
-        self.timeout.max(Duration::from_secs(bytes / SLOWEST_LINK))
-    }
+/// How long a request that carries at most `bytes` may take, if a small one may take `timeout`:
+/// as long as the slowest link takes to carry them, if that is longer.
+fn allowed(timeout: Duration, bytes: usize) -> Duration {
+    let bytes = u64::try_from(bytes).unwrap_or(u64::MAX);
+    timeout.max(Duration::from_secs(bytes / SLOWEST_LINK))
 }
 
 /// What a failed fetch that was `allowed` its time says.
@@ -136,16 +153,13 @@ impl Fetch for HttpFetch {
         authorization: Option<&SecretString>,
     ) -> Result<Fetched, FetchError> {
         check_network(url)?;
-        let allowed = self.allowed(max_bytes);
+        let allowed = allowed(self.timeout, max_bytes);
         let mut request = self.client.get(url.clone()).timeout(allowed);
         if let Some(authorization) = authorization {
-            // reqwest drops it on a redirect to another origin, and never shows it.
-            let value = HeaderValue::from_str(authorization.expose_secret());
-            let mut value = value.map_err(|_| {
+            // reqwest drops it on a redirect to another origin.
+            request = authorized(request, authorization).ok_or_else(|| {
                 FetchError::Failed("the credentials hold what no header may".to_owned())
             })?;
-            value.set_sensitive(true);
-            request = request.header(AUTHORIZATION, value);
         }
         let response = request.send().await.map_err(|e| classify(&e, allowed))?;
         if !response.status().is_success() {
@@ -162,9 +176,54 @@ impl Fetch for HttpFetch {
     }
 }
 
+/// `base` with `segments` after its path, whether it ends in a slash or not, as a service's API
+/// goes under the URL it is given. With no segments, `base` as it is.
+fn under<'a>(base: &Url, segments: impl IntoIterator<Item = &'a str>) -> Url {
+    let mut segments = segments.into_iter().peekable();
+    let mut url = base.clone();
+    if segments.peek().is_some()
+        && let Ok(mut path) = url.path_segments_mut()
+    {
+        path.pop_if_empty().extend(segments);
+    }
+    url
+}
+
+/// `request`, sending `authorization`, which reqwest never shows. `None` when it holds what no
+/// header may.
+fn authorized(request: RequestBuilder, authorization: &SecretString) -> Option<RequestBuilder> {
+    let mut value = HeaderValue::from_str(authorization.expose_secret()).ok()?;
+    value.set_sensitive(true);
+    Some(request.header(AUTHORIZATION, value))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_path_goes_under_a_url_whatever_its_slashes() {
+        let cases = [
+            (
+                "https://otel.acme.example:4318",
+                "https://otel.acme.example:4318/v1/logs",
+            ),
+            (
+                "https://otel.acme.example/otlp/",
+                "https://otel.acme.example/otlp/v1/logs",
+            ),
+            (
+                "https://otel.acme.example/otlp",
+                "https://otel.acme.example/otlp/v1/logs",
+            ),
+        ];
+        for (base, url) in cases {
+            let base = Url::parse(base).unwrap();
+            assert_eq!(under(&base, ["v1", "logs"]).as_str(), url);
+        }
+        let lines = Url::parse("https://audit.acme.example/in/?team=desk").unwrap();
+        assert_eq!(under(&lines, []), lines);
+    }
 
     #[cfg(windows)]
     #[tokio::test]
@@ -190,11 +249,9 @@ mod tests {
 
     #[test]
     fn a_large_body_is_given_the_time_the_slowest_link_needs() {
-        let fetch = HttpFetch::new(&Network::new(&[], &[]).unwrap(), FETCH_TIMEOUT).unwrap();
-        assert_eq!(fetch.allowed(Limit::ManifestBytes.max()), FETCH_TIMEOUT);
-        assert_eq!(
-            fetch.allowed(Limit::ModuleBytes.max()),
-            Duration::from_secs(128)
-        );
+        let small = allowed(FETCH_TIMEOUT, Limit::ManifestBytes.max());
+        assert_eq!(small, FETCH_TIMEOUT);
+        let large = allowed(FETCH_TIMEOUT, Limit::ModuleBytes.max());
+        assert_eq!(large, Duration::from_secs(128));
     }
 }

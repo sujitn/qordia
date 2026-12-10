@@ -14,11 +14,8 @@ use super::TunnelError;
 use super::head::{self, Answer, Body};
 use super::hops::Hop;
 
-/// How long the desk waits for one address of a server to take a connection.
+/// How long the desk waits for a server to take a connection, at any of its addresses.
 const DIAL: Duration = Duration::from_secs(10);
-
-/// Most addresses of one name tried in turn.
-const ADDRESSES: usize = 4;
 
 /// The ways a proxy may ask the desk to sign in as the logged-on user, the desk's first choice
 /// first. Basic, with the credentials of the proxy's URL, goes with the first request instead.
@@ -79,22 +76,9 @@ fn offers(challenges: &[Vec<u8>]) -> Vec<(Scheme, Option<Vec<u8>>)> {
         .collect()
 }
 
-/// A connection to `host` at `port`, trying [`ADDRESSES`] of its addresses in turn.
+/// A connection to `host` at `port`, made within [`DIAL`].
 pub(super) async fn dial(host: &str, port: u16) -> Result<TcpStream, TunnelError> {
-    let found = tokio::time::timeout(DIAL, tokio::net::lookup_host((host, port))).await;
-    let found = found.map_err(|_| TunnelError::TimedOut)??;
-    let mut last = io::Error::from(io::ErrorKind::NotFound);
-    for address in found.take(ADDRESSES) {
-        match tokio::time::timeout(DIAL, TcpStream::connect(address)).await {
-            Ok(Ok(stream)) => {
-                stream.set_nodelay(true)?;
-                return Ok(stream);
-            }
-            Ok(Err(error)) => last = error,
-            Err(_) => last = io::ErrorKind::TimedOut.into(),
-        }
-    }
-    Err(last.into())
+    Ok(crate::network::dial::dial(host, port, DIAL).await?)
 }
 
 /// A tunnel to `target`, `host:port`, through the proxy `hop`, and what the proxy sent after its

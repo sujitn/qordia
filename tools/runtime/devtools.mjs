@@ -5,7 +5,10 @@ import { setTimeout as sleep } from 'node:timers/promises';
 /** @typedef {{ id: string, type: string, url: string, webSocketDebuggerUrl: string }} Page */
 /** @typedef {{ result?: { value?: unknown }, exceptionDetails?: unknown }} Evaluated */
 /** @typedef {{ instanceId: string, position: unknown, size: unknown }} WindowInfo */
-/** @typedef {{ id: number, error?: { message: string }, result?: Evaluated }} Reply */
+/**
+ * A message from a page: the reply to a command, with its `id`, or an event, with its `method`.
+ * @typedef {{ id?: number, method?: string, error?: { message: string }, result?: Evaluated }} Reply
+ */
 
 /**
  * Calls `check` four times a second until it returns something, for up to `timeout` ms.
@@ -98,20 +101,33 @@ export async function until(target, expression, timeout) {
  * @param {number} [timeout]
  */
 export async function evaluate(target, expression, timeout = 30_000) {
+  const params = { expression, awaitPromise: true, returnByValue: true };
+  return outcome(await command(target, 'Runtime.evaluate', params, timeout), expression);
+}
+
+/**
+ * Sends the page the command `method` with `params`, and returns the first message `answers`
+ * takes for its answer: by default, the reply to it. Throws if none comes within `timeout` ms.
+ * @param {Page} target
+ * @param {string} method
+ * @param {Record<string, unknown>} params
+ * @param {number} timeout
+ * @param {(message: Reply) => boolean} [answers]
+ * @returns {Promise<Reply>}
+ */
+export async function command(target, method, params, timeout, answers = (it) => it.id === 1) {
   const socket = new WebSocket(target.webSocketDebuggerUrl);
   /** @type {NodeJS.Timeout | undefined} */
   let timer;
   try {
-    /** @type {Promise<Reply>} */
-    const reply = new Promise((resolve, reject) => {
+    return await new Promise((resolve, reject) => {
       /** @param {string} why */
       const fail = (why) => {
-        reject(new Error(`${why}, evaluating ${expression.slice(0, 80)}`));
+        reject(new Error(`${why}, sending ${method} ${JSON.stringify(params).slice(0, 80)}`));
       };
       timer = setTimeout(fail, timeout, `no answer within ${String(timeout / 1000)} s`);
-      const params = { expression, awaitPromise: true, returnByValue: true };
       socket.onopen = () => {
-        socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params }));
+        socket.send(JSON.stringify({ id: 1, method, params }));
       };
       socket.onerror = () => {
         fail(`cannot reach the page at ${target.url}`);
@@ -123,12 +139,11 @@ export async function evaluate(target, expression, timeout = 30_000) {
         /** @type {unknown} */
         const parsed = JSON.parse(String(event.data));
         const message = /** @type {Reply} */ (parsed);
-        if (message.id === 1) {
+        if (answers(message)) {
           resolve(message);
         }
       };
     });
-    return outcome(await reply, expression);
   } finally {
     clearTimeout(timer);
     socket.onclose = null;

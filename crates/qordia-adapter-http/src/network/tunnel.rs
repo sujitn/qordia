@@ -27,6 +27,8 @@ mod upstream;
 use head::Connect;
 use route::{Routes, Upstream};
 
+use crate::network::dial::authority;
+
 /// The name clients give with the secret.
 const USER: &str = "qordia";
 
@@ -233,7 +235,7 @@ async fn open(connect: &Connect, routes: &Routes) -> Result<(TcpStream, Vec<u8>)
                 .await
                 .map(|server| (server, Vec::new())),
             Upstream::Proxy { hop, basic } => {
-                let target = route::authority(&connect.host, connect.port);
+                let target = authority(&connect.host, connect.port);
                 upstream::through(hop, basic.as_deref(), &target).await
             }
         };

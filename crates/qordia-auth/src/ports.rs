@@ -3,7 +3,7 @@
 use core::time::Duration;
 
 use qordia_manifest::Auth;
-use secrecy::SecretString;
+use secrecy::{ExposeSecret as _, SecretString};
 use url::Url;
 
 use crate::claims::Claims;
@@ -170,6 +170,29 @@ pub fn registry_entry(origin: &str) -> String {
     format!("registry:{origin}")
 }
 
+/// The entry of the token that audit records and telemetry go to `origin` with, such as
+/// `https://siem.acme.example`. It is never a desk's or a registry's.
+#[must_use]
+pub fn endpoint_entry(origin: &str) -> String {
+    format!("endpoint:{origin}")
+}
+
+/// The `Authorization` that sends `token`, as kept in an entry: a token alone goes after `scheme`,
+/// such as `Bearer`, and a value with a space in it, which a token never has, is a whole one,
+/// such as `Basic …` or `Api-Token …`, sent as it is. `None` for a blank one.
+#[must_use]
+pub fn authorization(token: &SecretString, scheme: &str) -> Option<SecretString> {
+    let token = token.expose_secret().trim();
+    if token.is_empty() {
+        return None;
+    }
+    Some(if token.contains(char::is_whitespace) {
+        token.into()
+    } else {
+        format!("{scheme} {token}").into()
+    })
+}
+
 /// Why the secret store failed.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("the secret store failed: {0}")]
@@ -206,10 +229,11 @@ mod tests {
     use super::*;
 
     proptest! {
-        /// A registry's token never takes the place of a desk's session, nor the other way round.
+        /// A registry's or an endpoint's token never takes the place of a desk's session, nor of
+        /// each other's.
         #[test]
-        fn no_registry_entry_is_a_desk_entry(
-            desk in "(registry)?[a-z0-9.-]{0,16}",
+        fn no_registry_or_endpoint_entry_is_a_desk_entry(
+            desk in "(registry|endpoint)?[a-z0-9.-]{0,16}",
             origin in "[ -~]{0,24}",
             client in "[ -~]{0,8}",
         ) {
@@ -223,7 +247,28 @@ mod tests {
                 offline: None,
                 roles: None,
             };
-            prop_assert_ne!(desk_entry(&desk, &auth), registry_entry(&origin));
+            let desk = desk_entry(&desk, &auth);
+            prop_assert_ne!(&desk, &registry_entry(&origin));
+            prop_assert_ne!(&desk, &endpoint_entry(&origin));
+            prop_assert_ne!(registry_entry(&origin), endpoint_entry(&origin));
+        }
+    }
+
+    #[test]
+    fn a_token_alone_goes_after_the_scheme_and_a_whole_value_as_it_is() {
+        let cases = [
+            ("abc", "Bearer", Some("Bearer abc")),
+            (" abc\n", "Splunk", Some("Splunk abc")),
+            ("Basic dXNlcjpwdw==", "Bearer", Some("Basic dXNlcjpwdw==")),
+            ("bearer abc", "Splunk", Some("bearer abc")),
+            ("splunk abc", "Splunk", Some("splunk abc")),
+            ("Api-Token dt0c01.x", "Bearer", Some("Api-Token dt0c01.x")),
+            ("  ", "Bearer", None),
+        ];
+        for (kept, scheme, sent) in cases {
+            let sent_as = authorization(&kept.into(), scheme);
+            let sent_as = sent_as.as_ref().map(secrecy::ExposeSecret::expose_secret);
+            assert_eq!(sent_as, sent, "{kept}");
         }
     }
 }

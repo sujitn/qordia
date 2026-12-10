@@ -1,6 +1,7 @@
 //! The checked manifest: typed ids, resolved locations and validated sizes. Every value
 //! here passed the checks in `check`, so consumers need not check again.
 
+use core::fmt;
 use core::time::Duration;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -26,6 +27,7 @@ pub type WorkspaceId = Id<WorkspaceKind>;
 #[derive(Debug)]
 pub struct Manifest {
     pub(crate) location: Url,
+    pub(crate) source: Source,
     pub(crate) desk_id: String,
     pub(crate) platform: Platform,
     pub(crate) apps: Vec<App>,
@@ -36,11 +38,27 @@ pub struct Manifest {
     pub(crate) modules: Vec<ModuleEntry>,
 }
 
+/// The bytes a manifest was parsed from, of which `Debug` shows only how many there are, as
+/// they may hold what the desk keeps secret.
+pub(crate) struct Source(pub(crate) Vec<u8>);
+
+impl fmt::Debug for Source {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} bytes", self.0.len())
+    }
+}
+
 impl Manifest {
     /// Where the manifest was loaded from, after any redirects.
     #[must_use]
     pub fn location(&self) -> &Url {
         &self.location
+    }
+
+    /// The bytes it was parsed from, as they were loaded.
+    #[must_use]
+    pub fn source(&self) -> &[u8] {
+        &self.source.0
     }
 
     /// A stable name for this desk: `platform.id`, plus the host when the manifest came from

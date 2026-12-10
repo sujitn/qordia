@@ -34,12 +34,24 @@ pub struct Policy {
         skip_serializing_if = "::std::option::Option::is_none"
     )]
     pub allowed_state_services: ::std::option::Option<Strings>,
+    ///Where Qordia sends its audit records, beside the audit file it always keeps: each a URL. syslog+tls://host:6514 sends syslog over TLS (RFC 5424 and 5425), and syslog+tcp://host:514 sends it unencrypted. otlp+https://host:4318/ sends OpenTelemetry logs. splunk+https://host:8088/ sends to a Splunk HTTP Event Collector. https://host/path posts the records as JSON, one per line. http in place of https is allowed on localhost only. If one wants a token, store it in the Windows Credential Manager under endpoint:<origin>.Qordia, as docs/telemetry.md shows. Telemetry Qordia sends does not apply to them. Computer policy only: a user's value is ignored.
+    #[serde(
+        rename = "AuditSinks",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub audit_sinks: ::std::option::Option<Strings>,
     ///The certificate authorities whose client certificates Qordia may present when a server asks for one, each a part of the issuer's name, such as Acme Issuing CA. Qordia takes a certificate from the user's personal store that is valid, has its private key, and may authenticate a client, and of those the one that expires last. Not set: Qordia presents none. Windows only for now. Computer policy only: a user's value is ignored.
     #[serde(
         rename = "ClientCertificateIssuers",
         skip_serializing_if = "::std::option::Option::is_none"
     )]
     pub client_certificate_issuers: ::std::option::Option<Strings>,
+    ///Where Qordia uploads its crash reports: a URL that takes minidumps as Crashpad sends them, in a multipart form, such as a Sentry project's minidump endpoint. A minidump holds the stacks of the process that crashed, which may hold a token, and the paths of its files, which name the user's folder; a webview's also holds memory of the page. Dumps are sent as a desk starts. Not set: crash reports stay on this computer, in the crashes folder, for qordia-shell --diagnostics. Every user of the computer can read the URL, so a key in it must be one meant to be public, as a Sentry DSN's is; a secret token goes in the Credential Manager, under endpoint:<origin>.Qordia. Telemetry Qordia sends does not apply to it. Computer policy only: a user's value is ignored.
+    #[serde(
+        rename = "CrashReportUrl",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub crash_report_url: ::std::option::Option<::std::string::String>,
     ///Certificate authorities that Qordia's own requests trust, beside those this computer trusts: each a certificate as the base64 of its DER, the body of a PEM file on one line. Pages in desks trust only the computer's certificate store, so put a CA that inspects TLS there as well. Computer policy only: a user's value is ignored.
     #[serde(
         rename = "CustomCAs",
@@ -82,6 +94,18 @@ pub struct Policy {
         skip_serializing_if = "::std::option::Option::is_none"
     )]
     pub state_local_mode: ::std::option::Option<super::platform_manifest_v1::LocalMode>,
+    ///The OpenTelemetry collector that telemetry goes to: the base URL of its OTLP/HTTP receiver, https, or http on localhost, such as https://otel.acme.example:4318/. Qordia posts protobuf to /v1/traces and /v1/metrics under it. If the collector wants a token, store it in the Windows Credential Manager under endpoint:<origin>.Qordia, as docs/telemetry.md shows. Not set: no telemetry is sent. Computer policy only: a user's value is ignored.
+    #[serde(
+        rename = "TelemetryEndpoint",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub telemetry_endpoint: ::std::option::Option<::std::string::String>,
+    ///What Qordia sends to the Telemetry collector. off: nothing. heartbeat: every 15 minutes, the versions of Qordia and WebView2, the operating system and the desk. metrics: the heartbeat and, every minute, the runtime's memory, processor time, windows and queues. full: the metrics, and a trace of each FDC3 call and platform call. Telemetry never names the user, and never holds a context, a token or a document. When the computer's policy and the user's both set it, the lower applies. Not set: off. It does not cover audit records or crash reports, which have settings of their own.
+    #[serde(
+        rename = "TelemetryMode",
+        skip_serializing_if = "::std::option::Option::is_none"
+    )]
+    pub telemetry_mode: ::std::option::Option<TelemetryMode>,
 }
 ///A list of strings. Once set, even empty, it applies: only what it names is allowed.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Eq, PartialEq)]
@@ -101,5 +125,90 @@ impl ::std::convert::From<Strings> for ::std::vec::Vec<::std::string::String> {
 impl ::std::convert::From<::std::vec::Vec<::std::string::String>> for Strings {
     fn from(value: ::std::vec::Vec<::std::string::String>) -> Self {
         Self(value)
+    }
+}
+///How much telemetry Qordia sends, from none to the most.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+)]
+pub enum TelemetryMode {
+    #[serde(rename = "off")]
+    Off,
+    #[serde(rename = "heartbeat")]
+    Heartbeat,
+    #[serde(rename = "metrics")]
+    Metrics,
+    #[serde(rename = "full")]
+    Full,
+}
+impl ::std::fmt::Display for TelemetryMode {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Off => f.write_str("off"),
+            Self::Heartbeat => f.write_str("heartbeat"),
+            Self::Metrics => f.write_str("metrics"),
+            Self::Full => f.write_str("full"),
+        }
+    }
+}
+impl ::std::str::FromStr for TelemetryMode {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "off" => Ok(Self::Off),
+            "heartbeat" => Ok(Self::Heartbeat),
+            "metrics" => Ok(Self::Metrics),
+            "full" => Ok(Self::Full),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for TelemetryMode {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for TelemetryMode {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+/// Error types.
+pub mod error {
+    /// Error from a `TryFrom` or `FromStr` implementation.
+    pub struct ConversionError(::std::borrow::Cow<'static, str>);
+    impl ::std::error::Error for ConversionError {}
+    impl ::std::fmt::Display for ConversionError {
+        fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> Result<(), ::std::fmt::Error> {
+            ::std::fmt::Display::fmt(&self.0, f)
+        }
+    }
+    impl ::std::fmt::Debug for ConversionError {
+        fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> Result<(), ::std::fmt::Error> {
+            ::std::fmt::Debug::fmt(&self.0, f)
+        }
+    }
+    impl From<&'static str> for ConversionError {
+        fn from(value: &'static str) -> Self {
+            Self(value.into())
+        }
+    }
+    impl From<String> for ConversionError {
+        fn from(value: String) -> Self {
+            Self(value.into())
+        }
     }
 }

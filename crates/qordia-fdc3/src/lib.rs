@@ -32,7 +32,7 @@ mod waiting;
 mod workspace;
 
 pub use agent::{Agent, Input, Rejection};
-pub use codec::{AgentMessage, summary};
+pub use codec::{AgentMessage, request_type, summary};
 pub use directory::{Directory, app_metadata};
 pub use holding::{Held, Ticket};
-pub use outbox::{Close, Launch, Outbox, Transport};
+pub use outbox::{Close, Delivered, Launch, Outbox, Transport};

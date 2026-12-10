@@ -1,6 +1,7 @@
 //! Where the runtime finds its manifest: `--manifest <path|url>`, then a
-//! `qordia://launch?manifest=<url>` link, then `qordia.json` next to the binary. And whether it
-//! starts for a developer, with `--dev`.
+//! `qordia://launch?manifest=<url>` link, then `qordia.json` next to the binary. Whether it
+//! starts for a developer, with `--dev`. And whether it only writes diagnostics, with
+//! `--diagnostics <file>`.
 
 use std::path::{Path, PathBuf};
 
@@ -17,6 +18,8 @@ const LINK_SCHEME: &str = "qordia";
 const FLAG: &str = "--manifest";
 
 const DEV_FLAG: &str = "--dev";
+
+const DIAGNOSTICS_FLAG: &str = "--diagnostics";
 
 /// Where to load the manifest from.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,9 +39,14 @@ pub enum ManifestSource {
 /// Why the runtime cannot tell where its manifest is.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum StartupError {
-    /// `--manifest` has no value.
-    #[error("`--manifest` needs a path or a URL")]
-    MissingValue,
+    /// A flag has no value.
+    #[error("`{flag}` needs {needs}")]
+    MissingValue {
+        /// The flag.
+        flag: &'static str,
+        /// What its value is.
+        needs: &'static str,
+    },
     /// A `qordia://` link that is not `qordia://launch?manifest=<url>`.
     #[error("`{link}` is not a launch link: use qordia://launch?manifest=<https URL>")]
     BadLink {
@@ -76,7 +84,7 @@ pub fn manifest_source(
     cwd: &Path,
     exe_dir: &Path,
 ) -> Result<ManifestSource, StartupError> {
-    if let Some(value) = flag_value(args)? {
+    if let Some(value) = flag_value(args, FLAG, "a path or a URL")? {
         return from_value(value, cwd);
     }
     let link_prefix = format!("{LINK_SCHEME}:");
@@ -99,6 +107,21 @@ pub fn dev_flag(args: &[String], policies: &Policies) -> bool {
     policies.dev(args.iter().any(|arg| arg == DEV_FLAG))
 }
 
+/// The file that `--diagnostics <file>` in `args` names: the zip of the runtime's diagnostics to
+/// write, instead of opening a desk.
+///
+/// # Errors
+///
+/// [`StartupError::MissingValue`] when the flag names no file.
+pub fn diagnostics_file(args: &[String]) -> Result<Option<PathBuf>, StartupError> {
+    let file = flag_value(
+        args,
+        DIAGNOSTICS_FLAG,
+        "the file to write the diagnostics to",
+    )?;
+    Ok(file.map(PathBuf::from))
+}
+
 /// The `qordia://auth` link in `args`, which brings the browser back from a sign-in.
 #[must_use]
 pub fn sign_in_link(args: &[String]) -> Option<Url> {
@@ -106,16 +129,21 @@ pub fn sign_in_link(args: &[String]) -> Option<Url> {
     urls.find(|url| url.scheme() == LINK_SCHEME && url.host_str() == Some("auth"))
 }
 
-/// The value of `--manifest <value>` or `--manifest=<value>`, if the flag is present.
-fn flag_value(args: &[String]) -> Result<Option<&str>, StartupError> {
+/// The value of `<flag> <value>` or `<flag>=<value>`, which `needs` describes, if the flag is
+/// present.
+fn flag_value<'a>(
+    args: &'a [String],
+    flag: &'static str,
+    needs: &'static str,
+) -> Result<Option<&'a str>, StartupError> {
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
-        if arg == FLAG {
+        if arg == flag {
             let value = rest.next().filter(|value| !value.starts_with("--"));
-            let value = value.ok_or(StartupError::MissingValue)?;
+            let value = value.ok_or(StartupError::MissingValue { flag, needs })?;
             return Ok(Some(value));
         }
-        if let Some(value) = arg.strip_prefix(FLAG).and_then(|v| v.strip_prefix('=')) {
+        if let Some(value) = arg.strip_prefix(flag).and_then(|v| v.strip_prefix('=')) {
             return Ok(Some(value));
         }
     }
@@ -178,6 +206,23 @@ mod tests {
     }
 
     #[test]
+    fn diagnostics_are_written_to_the_file_the_flag_names() {
+        let file = |args: &[&str]| {
+            let args: Vec<String> = args.iter().map(|&arg| arg.to_owned()).collect();
+            diagnostics_file(&args)
+        };
+        assert_eq!(file(&["--manifest", "q.json"]), Ok(None));
+        let named = PathBuf::from("d.zip");
+        assert_eq!(file(&["--diagnostics", "d.zip"]), Ok(Some(named.clone())));
+        assert_eq!(file(&["--diagnostics=d.zip", "--dev"]), Ok(Some(named)));
+        let missing = file(&["--diagnostics", "--manifest", "q.json"]).unwrap_err();
+        assert_eq!(
+            missing.to_string(),
+            "`--diagnostics` needs the file to write the diagnostics to"
+        );
+    }
+
+    #[test]
     fn the_flag_takes_a_path_or_a_url() {
         let file = ManifestSource::File(Path::new("/work").join("examples/qordia.json"));
         assert_eq!(source(&["--manifest", "examples/qordia.json"]), Ok(file));
@@ -185,9 +230,13 @@ mod tests {
             source(&["--manifest=https://desks.acme.example/q.json"]),
             Ok(url("https://desks.acme.example/q.json", false))
         );
-        assert_eq!(source(&["--manifest"]), Err(StartupError::MissingValue));
-        let flag = Err(StartupError::MissingValue);
-        assert_eq!(source(&["--manifest", "--dev"]), flag);
+        let missing = StartupError::MissingValue {
+            flag: FLAG,
+            needs: "a path or a URL",
+        };
+        assert_eq!(source(&["--manifest"]), Err(missing.clone()));
+        assert_eq!(source(&["--manifest", "--dev"]), Err(missing.clone()));
+        assert_eq!(missing.to_string(), "`--manifest` needs a path or a URL");
         let drive = source(&[r"--manifest=C:\desk\qordia.json"]);
         assert_eq!(
             drive,

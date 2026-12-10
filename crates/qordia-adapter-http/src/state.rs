@@ -1,5 +1,6 @@
 //! `StateService` over HTTPS. The protocol is in `schemas/state-api.yaml`.
 
+use std::iter;
 use std::sync::Mutex;
 use std::sync::mpsc::SyncSender;
 use std::time::{Duration, Instant};
@@ -22,7 +23,7 @@ use tokio::task::JoinHandle;
 use url::Url;
 
 use crate::network::{Connections, Network};
-use crate::read;
+use crate::{read, under};
 
 /// How long one request may take. A document can be large, and the connection slow.
 const TIMEOUT: Duration = Duration::from_secs(60);
@@ -186,11 +187,7 @@ fn path(place: &Place) -> Result<(String, String, String), StoreError> {
 }
 
 fn endpoint(service: &Url, path: &[&str]) -> Url {
-    let mut url = service.clone();
-    if let Ok(mut segments) = url.path_segments_mut() {
-        segments.pop_if_empty().push("v1").extend(path);
-    }
-    url
+    under(service, iter::once("v1").chain(path.iter().copied()))
 }
 
 /// What a successful request came back with.

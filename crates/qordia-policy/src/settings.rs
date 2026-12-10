@@ -8,13 +8,16 @@ use qordia_manifest::{Issue, Issues, LocalMode};
 use qordia_modules::ModuleId;
 use qordia_types::policy_settings::{Kind, MACHINE_ONLY, SETTINGS};
 use semver::VersionReq;
+use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
+use url::Url;
 use x509_cert::Certificate;
 use x509_cert::der::Decode;
 
 use crate::error::{Level, PolicyError};
 use crate::jws::SigningKey;
 use crate::prefix::Prefix;
+use crate::telemetry::{AuditDestination, TelemetryMode, web};
 
 const URL_FIX: &str =
     "give full URLs, such as https://desks.acme.example/, and end a folder with /";
@@ -75,6 +78,11 @@ pub(crate) struct Settings {
     pub(crate) client_issuers: Vec<String>,
     /// How long a desk keeps working without hearing from its identity provider, in minutes.
     pub(crate) offline_grace: Option<u32>,
+    pub(crate) telemetry_mode: Option<TelemetryMode>,
+    /// Only the computer's policy sets these three, as it does `custom_cas`.
+    pub(crate) telemetry_endpoint: Option<Url>,
+    pub(crate) audit_destinations: Vec<AuditDestination>,
+    pub(crate) crash_report_url: Option<Url>,
 }
 
 impl Settings {
@@ -93,6 +101,7 @@ impl Settings {
         let modules_fix = "give module ids, such as acme.audit, or prefixes, such as acme.*";
         let ca_fix = "paste the certificate's base64, the body of its PEM file, on one line";
         let issuer_fix = "give a part of the issuer's name, such as Acme Issuing CA";
+        let sink_fix = "give a URL such as syslog+tls://siem.acme.example:6514";
         let settings = Self {
             level,
             manifest_urls: reader.list("AllowedManifestUrls", Prefix::parse, URL_FIX),
@@ -105,13 +114,27 @@ impl Settings {
             modules: reader.list("AllowedModules", ModulePattern::parse, modules_fix),
             registries: reader.list("AllowedModuleRegistries", Prefix::parse, URL_FIX),
             require_integrity: reader.flag("RequireModuleIntegrity", true),
-            local_mode: reader.local_mode(),
+            local_mode: reader
+                .choice(
+                    "StateLocalMode",
+                    (LocalMode::Memory, "memory"),
+                    "cache or memory",
+                )
+                .unwrap_or(LocalMode::Cache),
             state_services: reader.list("AllowedStateServices", Prefix::parse, URL_FIX),
             custom_cas: reader.list("CustomCAs", der, ca_fix).unwrap_or_default(),
             client_issuers: reader
                 .list("ClientCertificateIssuers", issuer, issuer_fix)
                 .unwrap_or_default(),
             offline_grace: reader.minutes("OfflineGraceMinutes"),
+            telemetry_mode: reader.choice(
+                "TelemetryMode",
+                (TelemetryMode::Off, "off"),
+                "off, heartbeat, metrics or full",
+            ),
+            telemetry_endpoint: reader.web("TelemetryEndpoint"),
+            audit_destinations: reader.destinations(sink_fix),
+            crash_report_url: reader.web("CrashReportUrl"),
         };
         Ok(settings)
     }
@@ -132,6 +155,16 @@ struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
+    /// `AuditSinks`: as many as the runtime sends to.
+    fn destinations(&mut self, fix: &str) -> Vec<AuditDestination> {
+        let most = (
+            Limit::AuditDestinations,
+            "send to a collector that forwards to the rest",
+        );
+        self.list_of("AuditSinks", most, AuditDestination::parse, fix)
+            .unwrap_or_default()
+    }
+
     fn issue(&mut self, at: &str, problem: String, fix: &str) {
         let path = format!("{}: {at}", self.level);
         self.issues.push(Issue::new(path, problem, fix));
@@ -189,6 +222,22 @@ impl<'a> Reader<'a> {
         parse: impl Fn(&str) -> Result<T, String>,
         fix: &str,
     ) -> Option<Vec<T>> {
+        let most = (
+            Limit::PolicyEntries,
+            "shorten it, with folders in place of their files",
+        );
+        self.list_of(key, most, parse, fix)
+    }
+
+    /// A list as [`Self::list`] reads it, with at most the entries of `most`'s limit: those past
+    /// it are left out, which `most`'s fix says how to do without.
+    fn list_of<T>(
+        &mut self,
+        key: &str,
+        (most, shorten): (Limit, &str),
+        parse: impl Fn(&str) -> Result<T, String>,
+        fix: &str,
+    ) -> Option<Vec<T>> {
         let Value::Array(items) = self.get(key)? else {
             self.issue(
                 key,
@@ -197,14 +246,10 @@ impl<'a> Reader<'a> {
             );
             return Some(Vec::new());
         };
-        let max = Limit::PolicyEntries.max();
+        let max = most.max();
         if items.len() > max {
             let problem = format!("it has over {max} entries, and those past them are left out");
-            self.issue(
-                key,
-                problem,
-                "shorten it, with folders in place of their files",
-            );
+            self.issue(key, problem, shorten);
         }
         let mut kept = Vec::with_capacity(items.len().min(max));
         for (i, item) in items.iter().take(max).enumerate() {
@@ -260,21 +305,34 @@ impl<'a> Reader<'a> {
         Some(Versions::Unreadable)
     }
 
-    /// Left out, `cache`, which keeps the most.
-    fn local_mode(&mut self) -> LocalMode {
-        let key = "StateLocalMode";
-        let Some(raw) = self.get(key) else {
-            return LocalMode::Cache;
-        };
-        if let Ok(mode) = serde_json::from_value(raw.clone()) {
-            return mode;
+    /// One of the values of a choice, which `values` lists. One that cannot be read counts as
+    /// `strictest`, whose name comes with it.
+    fn choice<T: DeserializeOwned>(
+        &mut self,
+        key: &str,
+        (strictest, its_name): (T, &str),
+        values: &str,
+    ) -> Option<T> {
+        let raw = self.get(key)?;
+        if let Ok(value) = serde_json::from_value(raw.clone()) {
+            return Some(value);
         }
-        let problem = format!(
-            "{} is not cache or memory, so it counts as memory",
-            shown(raw)
-        );
-        self.issue(key, problem, "set it to cache or memory");
-        LocalMode::Memory
+        let problem = format!("{} is not {values}, so it counts as {its_name}", shown(raw));
+        self.issue(key, problem, &format!("set it to {values}"));
+        Some(strictest)
+    }
+
+    /// A URL the runtime posts to. One that cannot be read is left out, so nothing goes there.
+    fn web(&mut self, key: &str) -> Option<Url> {
+        let raw = self.get(key)?;
+        match entry(raw).and_then(web) {
+            Ok(url) => Some(url),
+            Err(why) => {
+                let fix = "give an https URL, such as https://otel.acme.example:4318/";
+                self.issue(key, format!("{why}, so nothing is sent there"), fix);
+                None
+            }
+        }
     }
 }
 

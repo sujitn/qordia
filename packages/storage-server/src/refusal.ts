@@ -18,8 +18,12 @@ export const malformed = (why: string) =>
 export const notFound = (what = 'there is no such document') => new Refusal(404, 'not_found', what);
 export const unavailable = (why: string) => new Refusal(503, 'unavailable', why);
 
-/** Answers `error` on `response`, and logs what users should not see. */
-export function refuse(response: ServerResponse, error: unknown, log: (line: string) => void) {
+/** Answers `error` on `response`, logs what users should not see, and returns the refusal. */
+export function refuse(
+  response: ServerResponse,
+  error: unknown,
+  log: (line: string) => void,
+): Refusal {
   const refusal = error instanceof Refusal ? error : unavailable(String(error));
   let { message } = refusal;
   if (refusal.status >= 500) {
@@ -29,10 +33,11 @@ export function refuse(response: ServerResponse, error: unknown, log: (line: str
   }
   if (response.headersSent) {
     response.destroy();
-    return;
+    return refusal;
   }
   const bearer = refusal.status === 401 ? { 'www-authenticate': 'Bearer' } : {};
   json(response, refusal.status, { code: refusal.code, message }, bearer);
+  return refusal;
 }
 
 /** Answers `body` as JSON. */

@@ -73,6 +73,19 @@
         <list id="AllowedStateServices" key="Software\Policies\Qordia\AllowedStateServices" valuePrefix="" />
       </elements>
     </policy>
+    <policy name="AuditSinks" class="Machine" displayName="$(string.AuditSinks)" explainText="$(string.AuditSinks_Explain)" key="Software\Policies\Qordia" valueName="AuditSinks" presentation="$(presentation.AuditSinks)">
+      <parentCategory ref="Qordia" />
+      <supportedOn ref="SUPPORTED_Qordia" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <delete />
+      </disabledValue>
+      <elements>
+        <list id="AuditSinks" key="Software\Policies\Qordia\AuditSinks" valuePrefix="" />
+      </elements>
+    </policy>
     <policy name="ClientCertificateIssuers" class="Machine" displayName="$(string.ClientCertificateIssuers)" explainText="$(string.ClientCertificateIssuers_Explain)" key="Software\Policies\Qordia" valueName="ClientCertificateIssuers" presentation="$(presentation.ClientCertificateIssuers)">
       <parentCategory ref="Qordia" />
       <supportedOn ref="SUPPORTED_Qordia" />
@@ -84,6 +97,13 @@
       </disabledValue>
       <elements>
         <list id="ClientCertificateIssuers" key="Software\Policies\Qordia\ClientCertificateIssuers" valuePrefix="" />
+      </elements>
+    </policy>
+    <policy name="CrashReportUrl" class="Machine" displayName="$(string.CrashReportUrl)" explainText="$(string.CrashReportUrl_Explain)" key="Software\Policies\Qordia" presentation="$(presentation.CrashReportUrl)">
+      <parentCategory ref="Qordia" />
+      <supportedOn ref="SUPPORTED_Qordia" />
+      <elements>
+        <text id="CrashReportUrl" valueName="CrashReportUrl" required="true" />
       </elements>
     </policy>
     <policy name="CustomCAs" class="Machine" displayName="$(string.CustomCAs)" explainText="$(string.CustomCAs_Explain)" key="Software\Policies\Qordia" valueName="CustomCAs" presentation="$(presentation.CustomCAs)">
@@ -162,6 +182,41 @@
           <item displayName="$(string.StateLocalMode_memory)">
             <value>
               <string>memory</string>
+            </value>
+          </item>
+        </enum>
+      </elements>
+    </policy>
+    <policy name="TelemetryEndpoint" class="Machine" displayName="$(string.TelemetryEndpoint)" explainText="$(string.TelemetryEndpoint_Explain)" key="Software\Policies\Qordia" presentation="$(presentation.TelemetryEndpoint)">
+      <parentCategory ref="Qordia" />
+      <supportedOn ref="SUPPORTED_Qordia" />
+      <elements>
+        <text id="TelemetryEndpoint" valueName="TelemetryEndpoint" required="true" />
+      </elements>
+    </policy>
+    <policy name="TelemetryMode" class="Both" displayName="$(string.TelemetryMode)" explainText="$(string.TelemetryMode_Explain)" key="Software\Policies\Qordia" presentation="$(presentation.TelemetryMode)">
+      <parentCategory ref="Qordia" />
+      <supportedOn ref="SUPPORTED_Qordia" />
+      <elements>
+        <enum id="TelemetryMode" valueName="TelemetryMode" required="true">
+          <item displayName="$(string.TelemetryMode_off)">
+            <value>
+              <string>off</string>
+            </value>
+          </item>
+          <item displayName="$(string.TelemetryMode_heartbeat)">
+            <value>
+              <string>heartbeat</string>
+            </value>
+          </item>
+          <item displayName="$(string.TelemetryMode_metrics)">
+            <value>
+              <string>metrics</string>
+            </value>
+          </item>
+          <item displayName="$(string.TelemetryMode_full)">
+            <value>
+              <string>full</string>
             </value>
           </item>
         </enum>

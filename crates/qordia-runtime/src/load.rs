@@ -4,15 +4,14 @@
 use std::collections::BTreeSet;
 use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
+use qordia_audit::{Auditor, Event, Failure};
 use qordia_auth::{SecretStore, SecretString};
-use qordia_core::{AppId, Limit};
-use qordia_manifest::{
-    INSPECTOR, Manifest, ManifestError, ModuleEntry, ModuleSource, NetworkRefusal, Permission,
-};
+use qordia_core::{AppId, Classify, ErrorCode, Limit};
+use qordia_manifest::{INSPECTOR, Manifest, ManifestError, ModuleEntry, ModuleSource, Permission};
 use qordia_modules::{Listed, Module, Registry};
-use qordia_policy::{Policies, PolicyError};
+use qordia_policy::Policies;
+use qordia_types::audit_event_v1::AuditDesk;
 use semver::Version;
 use url::Url;
 
@@ -22,6 +21,10 @@ use crate::pinned::unpack_pinned;
 use crate::policy::{admit, local_url, signature};
 use crate::startup::ManifestSource;
 
+mod error;
+
+pub use error::{FetchError, LoadError};
+
 /// A fetched response.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Fetched {
@@ -29,29 +32,6 @@ pub struct Fetched {
     pub url: Url,
     /// The body, at most the `max_bytes` asked for.
     pub body: Vec<u8>,
-}
-
-/// Why a fetch failed.
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-pub enum FetchError {
-    /// The connection or request failed.
-    #[error("the request failed: {0}")]
-    Failed(String),
-    /// The server answered with an error status.
-    #[error("the server answered with status {0}")]
-    Status(u16),
-    /// No complete answer in time.
-    #[error("no answer within {0:?}")]
-    Timeout(Duration),
-    /// The body is larger than allowed.
-    #[error("the response is larger than {0} bytes")]
-    TooLarge(usize),
-    /// The URL may not be loaded.
-    #[error(transparent)]
-    NotAllowed(#[from] NetworkRefusal),
-    /// A redirect to a URL that may not be loaded, or too many redirects.
-    #[error("refused redirect: {0}")]
-    Redirect(String),
 }
 
 /// The `Fetch` port: an HTTP GET. `qordia-adapter-http` implements it.
@@ -78,83 +58,22 @@ pub struct ModuleFolders<'a> {
     pub pinned: Option<&'a Path>,
 }
 
-/// Why the manifest could not be loaded.
-#[derive(Debug, thiserror::Error)]
-pub enum LoadError {
-    /// The file could not be read.
-    #[error("cannot read {}: {source}", path.display())]
-    Read {
-        /// The file.
-        path: PathBuf,
-        /// The I/O error.
-        source: std::io::Error,
-    },
-    /// The URL could not be fetched.
-    #[error("cannot fetch {url}: {source}")]
-    Fetch {
-        /// The URL.
-        url: Url,
-        /// Why.
-        source: FetchError,
-    },
-    /// The file or response is larger than allowed.
-    #[error("{location} is larger than {max} bytes")]
-    TooLarge {
-        /// Where it came from.
-        location: Url,
-        /// The cap.
-        max: usize,
-    },
-    /// A module's npm package is not installed where the desk can find it, nor one of the
-    /// runtime's own.
-    #[error(
-        "`{name}` is not in a node_modules folder above the desk's manifest, nor one of the runtime's own modules; a desk from a URL lists its other modules by URL"
-    )]
-    NoPackage {
-        /// The package.
-        name: String,
-    },
-    /// The manifest was read but is not valid.
-    #[error("invalid manifest {location}\n{source}")]
-    Invalid {
-        /// Where it came from.
-        location: String,
-        /// Every problem found.
-        source: ManifestError,
-    },
-    /// Machine policy does not let the desk open.
-    #[error(transparent)]
-    Refused(#[from] PolicyError),
-    /// Machine policy does not let a module run.
-    #[error("the module at {location} may not run: {source}")]
-    ModuleRefused {
-        /// Its folder.
-        location: String,
-        /// Why.
-        source: PolicyError,
-    },
-    /// A module's `.tgz` does not match the integrity that pins it.
-    #[error("{location} is not the module the desk pins: it does not match its integrity")]
-    Tampered {
-        /// The `.tgz`.
-        location: Url,
-    },
-    /// A module's `.tgz` could not be unpacked.
-    #[error("cannot unpack the module {location}: {reason}")]
-    Unpack {
-        /// The `.tgz`.
-        location: Url,
-        /// Why.
-        reason: String,
-    },
+/// What a desk answers to as it loads: machine policy, which may refuse what it lists, and the
+/// auditor, which records what loads and what does not.
+#[derive(Clone, Copy)]
+pub struct Oversight<'a> {
+    /// Machine policy.
+    pub policies: &'a Policies,
+    /// The run's auditor.
+    pub audit: &'a Auditor,
 }
 
-/// Loads and checks the manifest from `source`, as `policies` allow. Nothing is fetched from a
-/// place where the desk could not open; its signature is fetched when policy wants one; and the
-/// desk is judged by the URL it loaded from, after any redirect. A local manifest is matched on
-/// its real path, with links followed, and its relative paths resolve against that. Encoding and
-/// content are checked by `qordia_manifest::parse`, and the desk is narrowed to what policy
-/// allows it to keep.
+/// Loads and checks the manifest from `source`, as policy allows, and has the auditor record
+/// whether it loaded, naming the desk from then on. Nothing is fetched from a place where the
+/// desk could not open; its signature is fetched when policy wants one; and the desk is judged by
+/// the URL it loaded from, after any redirect. A local manifest is matched on its real path, with
+/// links followed, and its relative paths resolve against that. Encoding and content are checked
+/// by `qordia_manifest::parse`, and the desk is narrowed to what policy allows it to keep.
 ///
 /// # Errors
 ///
@@ -162,25 +81,90 @@ pub enum LoadError {
 /// policy does not let it open.
 pub async fn load_manifest(
     source: &ManifestSource,
-    policies: &Policies,
+    oversight: Oversight<'_>,
     fetch: &impl Fetch,
 ) -> Result<Manifest, LoadError> {
-    let location = match source {
-        ManifestSource::File(path) => local_url(path, policies)?,
-        ManifestSource::Url { url, .. } => url.clone(),
-    };
-    policies.may_open(&location)?;
-    let loaded = load_bytes(&location, Limit::ManifestBytes.max(), fetch).await?;
+    let (policies, audit) = (oversight.policies, oversight.audit);
+    let location = location(source, policies).inspect_err(|error| rejected(audit, None, error))?;
+    let (manifest, signed_by) = open_manifest(&location, policies, fetch)
+        .await
+        .inspect_err(|error| rejected(audit, Some(&location), error))?;
+    audit.set_desk(AuditDesk {
+        id: manifest.desk_id().to_owned(),
+        name: Some(manifest.platform().name.clone()),
+    });
+    audit.record(&Event::ManifestLoaded {
+        url: manifest.location(),
+        signed_by: signed_by.as_deref(),
+    });
+    Ok(manifest)
+}
+
+/// The bytes of the manifest `source` names, read as a desk reads them, from where `policies` let
+/// a desk open, for diagnostics: nothing is recorded, and no signature is checked.
+///
+/// # Errors
+///
+/// [`LoadError`] when the manifest cannot be read or fetched, is too large, or policy does not
+/// let it open.
+pub async fn manifest_bytes(
+    source: &ManifestSource,
+    policies: &Policies,
+    fetch: &impl Fetch,
+) -> Result<Vec<u8>, LoadError> {
+    let location = location(source, policies)?;
+    let read = read_manifest(&location, policies, fetch).await?;
+    Ok(read.body)
+}
+
+/// Where the manifest `source` names is: a local one on its real path, as policy sees it.
+fn location(source: &ManifestSource, policies: &Policies) -> Result<Url, LoadError> {
+    match source {
+        ManifestSource::File(path) => local_url(path, policies),
+        ManifestSource::Url { url, .. } => Ok(url.clone()),
+    }
+}
+
+/// The bytes of the manifest at `location`, and where they came from after any redirect, from
+/// where `policies` let a desk open.
+async fn read_manifest(
+    location: &Url,
+    policies: &Policies,
+    fetch: &impl Fetch,
+) -> Result<Fetched, LoadError> {
+    policies.may_open(location)?;
+    let loaded = load_bytes(location, Limit::ManifestBytes.max(), fetch).await?;
     policies.may_open(&loaded.url)?;
+    Ok(loaded)
+}
+
+/// The manifest at `location`, as `policies` allow it, and the `kid` of the key that signed it, if
+/// policy checked a signature.
+async fn open_manifest(
+    location: &Url,
+    policies: &Policies,
+    fetch: &impl Fetch,
+) -> Result<(Manifest, Option<String>), LoadError> {
+    let loaded = read_manifest(location, policies, fetch).await?;
     let signature = if policies.wants_signature(&loaded.url) {
         signature(&loaded.url, fetch).await?
     } else {
         None
     };
-    policies.check_manifest(&loaded.url, &loaded.body, signature.as_deref())?;
+    let signed_by = policies.check_manifest(&loaded.url, &loaded.body, signature.as_deref())?;
     let mut manifest = parsed(&loaded, qordia_manifest::parse)?;
     admit(&mut manifest, policies)?;
-    Ok(manifest)
+    Ok((manifest, signed_by))
+}
+
+/// Has `audit` record that the manifest at `url` did not load, as `error` says.
+fn rejected(audit: &Auditor, url: Option<&Url>, error: &LoadError) {
+    let reason = error.to_string();
+    let why = Failure {
+        code: error.code(),
+        reason: &reason,
+    };
+    audit.record(&Event::ManifestRejected { url, why });
 }
 
 fn parsed<T>(
@@ -197,20 +181,21 @@ fn parsed<T>(
 /// started with `--dev`, Qordia's inspector after them: each one's `qordia-module.json`, from
 /// its package, folder, URL or pinned `.tgz`, then the desk's registry of them. A package
 /// installed beside the manifest comes first, then one of the runtime's own, in `folders`: the
-/// first that `policies` let it come from. A pinned module is kept and unpacked in the desk's own
+/// first that policy lets it come from. A pinned module is kept and unpacked in the desk's own
 /// folder for them, if it has one, and its `.tgz` is fetched with the token `secrets` keep for its
-/// registry, if any. A module that cannot be loaded, that `policies` do not allow, or that the
-/// registry refuses, is left out, and the reasons are returned. A contribution the registry
-/// refuses is only logged.
+/// registry, if any. A module that cannot be loaded, that policy does not allow, or that the
+/// registry refuses, is left out, and the reasons are returned. The auditor records each module
+/// loaded or left out. A contribution the registry refuses is only logged.
 pub async fn load_modules(
     manifest: &Manifest,
     version: &Version,
     fetch: &impl Fetch,
     folders: ModuleFolders<'_>,
     dev: bool,
-    policies: &Policies,
+    oversight: Oversight<'_>,
     secrets: &dyn SecretStore,
 ) -> (Registry, Vec<String>) {
+    let (policies, audit) = (oversight.policies, oversight.audit);
     let inspector = if dev {
         inspector(manifest, folders.own)
     } else {
@@ -234,20 +219,49 @@ pub async fn load_modules(
                 entry: entry.clone(),
                 module,
             }),
-            Err(error) => left_out.push(error.to_string()),
+            Err(error) => {
+                let (code, reason) = (error.code(), error.to_string());
+                left_out.push(rejected_module(audit, None, &entry.source, code, reason));
+            }
         }
     }
     let apps: Vec<AppId> = manifest.apps().iter().map(|app| app.id.clone()).collect();
     let (mut registry, problems) = Registry::build(listed, &apps, version);
     registry.set_icons(crate::icons::read_icons(&registry, fetch).await);
     for problem in problems {
-        if problem.left_out {
-            left_out.push(problem.to_string());
-        } else {
+        let Some(from) = &problem.left_out else {
             tracing::warn!(%problem, "the desk does without a module's contribution");
-        }
+            continue;
+        };
+        let (id, reason) = (Some(problem.module.as_str()), problem.to_string());
+        let code = ErrorCode::InvalidInput;
+        left_out.push(rejected_module(audit, id, from, code, reason));
+    }
+    for loaded in registry.modules() {
+        audit.record(&Event::ModuleLoaded {
+            id: loaded.module.id.as_str(),
+            version: &loaded.module.version.to_string(),
+            from: &loaded.entry.source,
+        });
     }
     (registry, left_out)
+}
+
+/// Has `audit` record that the module `id`, if its manifest was read, listed at `from`, was left
+/// out, with the error's `code` and `reason`. Returns the reason.
+fn rejected_module(
+    audit: &Auditor,
+    id: Option<&str>,
+    from: &ModuleSource,
+    code: ErrorCode,
+    reason: String,
+) -> String {
+    let why = Failure {
+        code,
+        reason: &reason,
+    };
+    audit.record(&Event::ModuleRejected { id, from, why });
+    reason
 }
 
 /// The inspector a desk started with `--dev` gets after the modules `manifest` lists: the

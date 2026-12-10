@@ -14,11 +14,13 @@ tauri-build = { workspace = true }
 [dependencies]
 dirs = { workspace = true }
 futures-util = { workspace = true }
+qordia-adapter-audit = { workspace = true }
 qordia-adapter-http = { workspace = true }
 qordia-adapter-tauri = { workspace = true }
 qordia-adapter-keyring = { workspace = true }
 qordia-adapter-policy = { workspace = true }
 qordia-adapter-sqlite = { workspace = true }
+qordia-audit = { workspace = true }
 qordia-auth = { workspace = true }
 qordia-core = { workspace = true }
 qordia-manifest = { workspace = true }
@@ -35,6 +37,7 @@ tracing-subscriber = { workspace = true }
 url = { workspace = true }
 
 [dev-dependencies]
+qordia-audit = { workspace = true, features = ["fakes"] }
 qordia-auth = { workspace = true, features = ["fakes"] }
 qordia-core = { workspace = true, features = ["fakes"] }
 qordia-modules = { workspace = true, features = ["fakes"] }

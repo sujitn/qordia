@@ -5,6 +5,7 @@ use core::time::Duration;
 use std::collections::BTreeSet;
 use std::sync::MutexGuard;
 
+use qordia_audit::Event as Audited;
 use qordia_core::{AppId, InstanceId, Limit, Timestamp, lock};
 use qordia_manifest::{App, AppSource};
 use qordia_permissions::{Principal, check_window};
@@ -38,6 +39,8 @@ pub(super) struct Owned {
     pub(super) user: UserKey,
     /// What its app keeps for when it is restored.
     pub(super) state: Option<Value>,
+    /// When the desk asked for it, until its page first joins the agent.
+    pub(super) asked: Option<Timestamp>,
 }
 
 /// A call to describe a window that is still opening.
@@ -82,7 +85,12 @@ impl Runtime {
                 return Err(RuntimeError::Unsettled);
             }
             let state = start.state;
-            lock(&self.owned).insert(instance.clone(), Owned { user, state });
+            let owned = Owned {
+                user,
+                state,
+                asked: Some(self.ports.clock.now()),
+            };
+            lock(&self.owned).insert(instance.clone(), owned);
             Ok(self.ports.host.open(spec)?)
         });
         if asked.is_err() {
@@ -229,8 +237,18 @@ impl Runtime {
         let change = self.registry().apply(event)?;
         match change {
             Change::Event(what, window) => {
-                if what == WindowEventType::AppClosed {
-                    self.gone(&window.instance);
+                let (app, instance) = (&window.app, &window.instance);
+                match what {
+                    WindowEventType::AppLaunched => {
+                        self.ports
+                            .audit
+                            .record(&Audited::AppLaunched(app, instance));
+                    }
+                    WindowEventType::AppClosed => {
+                        self.ports.audit.record(&Audited::AppClosed(app, instance));
+                        self.gone(instance);
+                    }
+                    _ => {}
                 }
                 self.publish(what, &window)?;
                 if what == WindowEventType::AppLaunched {

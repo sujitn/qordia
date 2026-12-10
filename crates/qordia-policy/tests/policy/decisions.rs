@@ -51,15 +51,13 @@ fn a_desk_opens_from_an_allowed_place_or_with_a_trusted_signature() {
     let inside = url("https://desks.acme.example/trading/qordia.json");
     let outside = url("https://desks.acme.example/sales/qordia.json");
     assert!(!policies.wants_signature(&inside));
-    assert!(policies.check_manifest(&inside, MANIFEST, None).is_ok());
+    let unchecked = policies.check_manifest(&inside, MANIFEST, None);
+    assert_eq!(unchecked.unwrap(), None);
     assert!(policies.wants_signature(&outside));
     assert!(policies.may_open(&outside).is_ok());
     let signed = key.sign(MANIFEST, "https://desks.acme.example/sales/");
-    assert!(
-        policies
-            .check_manifest(&outside, MANIFEST, Some(&signed))
-            .is_ok()
-    );
+    let checked = policies.check_manifest(&outside, MANIFEST, Some(&signed));
+    assert_eq!(checked.unwrap().as_deref(), Some("acme-2026"));
     let refused = refusal(policies.check_manifest(&outside, MANIFEST, None));
     assert_eq!(refused.key, "AllowedManifestUrls");
     assert!(

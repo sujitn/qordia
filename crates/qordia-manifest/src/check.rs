@@ -9,14 +9,16 @@ use qordia_workspace::PlatformId;
 
 use crate::error::{Issue, Issues, ManifestError};
 use crate::location::Base;
-use crate::model::{Manifest, Platform, Workspace, WorkspaceId};
+use crate::model::{Manifest, Platform, Source, Workspace, WorkspaceId};
 use crate::{apps, auth, modules, state};
 
 pub(crate) const SPLIT: &str = "split the desk into several manifests";
 
+/// Checks `manifest`, which was parsed from `source`, loaded from `base`.
 pub(crate) fn check(
     manifest: &record::PlatformManifest,
     base: &Base,
+    source: &[u8],
 ) -> Result<Manifest, ManifestError> {
     let mut issues = Issues::default();
     let platform = platform(&manifest.platform, base, &mut issues);
@@ -38,6 +40,7 @@ pub(crate) fn check(
     let desk_id = desk_id(base, &manifest.platform.id, &mut issues);
     issues.finish(platform.map(|platform| Manifest {
         location: base.url().clone(),
+        source: Source(source.to_vec()),
         desk_id,
         platform,
         apps,

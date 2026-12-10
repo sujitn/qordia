@@ -14,9 +14,14 @@
   "AllowedStateServices": [
     "https://state.acme.example/"
   ],
+  "AuditSinks": [
+    "syslog+tls://siem.acme.example:6514",
+    "splunk+https://splunk.acme.example:8088/"
+  ],
   "ClientCertificateIssuers": [
     "Acme Issuing CA"
   ],
+  "CrashReportUrl": "https://sentry.acme.example/api/12/minidump/?sentry_key=0a1b2c3d",
   "CustomCAs": [
     "MIIBgTCCASegAwIBAgIU (the rest of the certificate)"
   ],
@@ -27,5 +32,7 @@
   "OfflineGraceMinutes": 480,
   "RequireModuleIntegrity": true,
   "RequireSignedManifest": true,
-  "StateLocalMode": "memory"
+  "StateLocalMode": "memory",
+  "TelemetryEndpoint": "https://otel.acme.example:4318/",
+  "TelemetryMode": "metrics"
 }

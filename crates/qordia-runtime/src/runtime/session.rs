@@ -6,6 +6,7 @@ use core::time::Duration;
 use std::sync::MutexGuard;
 use std::sync::atomic::Ordering;
 
+use qordia_audit::{Auditor, Event as Audited, Identity};
 use qordia_auth::{Action, AppScopes, AuthError, Broker, Input, Report, SecretString, Secrets};
 use qordia_core::{InstanceId, Timestamp, lock};
 use qordia_types::session_v1::{SessionEvent, SessionEventType, SessionState};
@@ -229,6 +230,7 @@ impl Runtime {
         if state == SessionState::Active {
             log_roles(broker);
         }
+        audit_session(&self.ports.audit, broker, state);
     }
 
     /// Keeps the session for the next start. If that fails, the one there goes too, as its token
@@ -314,6 +316,26 @@ impl Runtime {
     /// held, but not the other way round, and the agent never is.
     pub(super) fn broker(&self) -> Result<MutexGuard<'_, Broker<Reply>>, RuntimeError> {
         self.broker.as_ref().map(lock).ok_or(RuntimeError::NoSignIn)
+    }
+}
+
+/// Has `audit` record that the session of `broker` is now `state`. A session that becomes active
+/// is a sign-in, as a locked one needs one, and names its user in the records until sign-out.
+fn audit_session(audit: &Auditor, broker: &Broker<Reply>, state: SessionState) {
+    match state {
+        SessionState::Active => {
+            audit.set_user(broker.subject().map(|subject| Identity {
+                issuer: broker.auth().issuer.clone(),
+                id: subject.to_owned(),
+            }));
+            audit.record(&Audited::SignedIn);
+        }
+        SessionState::Locked => audit.record(&Audited::SessionLocked),
+        SessionState::Expired => audit.record(&Audited::SessionExpired),
+        SessionState::SignedOut => {
+            audit.record(&Audited::SignedOut);
+            audit.set_user(None);
+        }
     }
 }
 

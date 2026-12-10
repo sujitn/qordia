@@ -12,12 +12,15 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:net';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { join, resolve } from 'node:path';
 
 import { poll } from './devtools.mjs';
 
 /** The Tauri identifier of the runtime, which each desk's own one starts with. */
 export const IDENTIFIER = 'dev.qordia.desktop';
+/** Where the runtime keeps its logs, audit files and crash dumps, beside the desks' own folders. */
+export const KEPT = join(process.env['LOCALAPPDATA'] ?? '', IDENTIFIER);
 /** The runtime that `build` makes. */
 export const RUNTIME = `${process.env['CARGO_TARGET_DIR'] ?? 'target'}/debug/qordia-shell.exe`;
 const WEBVIEW2_POLICY =
@@ -73,17 +76,22 @@ async function launch(desk, log, env) {
     env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: args, ...env },
     stdio: ['ignore', out, out],
   });
-  /** @type {Promise<never>} */
-  const exited = new Promise((_, reject) => {
+  /** @type {Promise<number | null>} */
+  const ended = new Promise((resolve, reject) => {
     child.once('error', reject);
-    child.once('exit', (code) => {
-      // The runtime is single-instance: a second one hands its arguments over and quits.
-      reject(new Error(`the runtime quit (${String(code)}); is another one running? See ${log}`));
-    });
+    child.once('exit', resolve);
+  });
+  const exited = ended.then((code) => {
+    // The runtime is single-instance: a second one hands its arguments over and quits.
+    throw new Error(`the runtime quit (${String(code)}); is another one running? See ${log}`);
   });
   exited.catch(() => undefined);
   return {
     port,
+    pid: child.pid ?? 0,
+    /** Ends with its exit code once it ends. */
+    ended,
+    /** Fails once it ends. */
     exited,
     stop: async () => {
       child.removeAllListeners('exit');
@@ -113,12 +121,12 @@ async function webViewQuit(desk) {
 }
 
 /**
- * Runs `test` against the runtime on `desk`, with the port of its DevTools. Then ends the runtime, as
- * a power cut would.
+ * Runs `test` against the runtime on `desk`, with the port of its DevTools and its process id. Then
+ * ends the runtime, as a power cut would.
  * @template T
  * @param {string} desk
  * @param {string} log
- * @param {(port: number) => Promise<T>} test
+ * @param {(port: number, pid: number) => Promise<T>} test
  * @param {Record<string, string>} [env]
  * @returns {Promise<T>}
  */
@@ -126,7 +134,7 @@ export async function drive(desk, log, test, env) {
   const runtime = await launch(desk, log, env);
   let failed = false;
   try {
-    return await Promise.race([test(runtime.port), runtime.exited]);
+    return await Promise.race([test(runtime.port, runtime.pid), runtime.exited]);
   } catch (error) {
     failed = true;
     printEnd(log);
@@ -137,6 +145,71 @@ export async function drive(desk, log, test, env) {
       if (!failed) throw error;
       console.error(error);
     });
+  }
+}
+
+/**
+ * Runs `before` against the runtime on `desk`, as `drive` does, then waits up to a minute for the
+ * runtime to end by itself, as a crash ends it. Returns its exit code.
+ * @param {string} desk
+ * @param {string} log
+ * @param {(port: number) => Promise<unknown>} before
+ * @param {Record<string, string>} [env]
+ * @returns {Promise<number | null>}
+ */
+export async function crashed(desk, log, before, env) {
+  const runtime = await launch(desk, log, env);
+  try {
+    await Promise.race([before(runtime.port), runtime.exited]);
+    // Not a reason to wait, once the runtime has ended.
+    const late = sleep(60_000, undefined, { ref: false }).then(() => {
+      throw new Error('the runtime did not end');
+    });
+    const code = await Promise.race([runtime.ended, late]);
+    await webViewQuit(desk);
+    return code;
+  } catch (error) {
+    printEnd(log);
+    await runtime.stop();
+    throw error;
+  }
+}
+
+/**
+ * Writes `policy` into `dir` as the machine policy of the run `name`, and returns what the
+ * runtime's environment needs to read it.
+ * @param {string} dir
+ * @param {string} name
+ * @param {object} policy
+ */
+export function testPolicy(dir, name, policy) {
+  const file = resolve(dir, `${name}-policy.json`);
+  writeFileSync(file, JSON.stringify(policy));
+  return { QORDIA_TEST_POLICY: file };
+}
+
+/**
+ * Waits for `ready` while `child`, named `name`, runs: if it exits first, fails at once, saying
+ * `why`, rather than when `ready` gives up. Stops it when it fails.
+ * @param {import('node:child_process').ChildProcess} child
+ * @param {string} name
+ * @param {() => Promise<unknown>} ready
+ * @param {() => string} why
+ */
+export async function started(child, name, ready, why) {
+  /** @type {Promise<never>} */
+  const exited = new Promise((_, fail) => {
+    child.once('error', fail);
+    child.once('exit', (code) => {
+      fail(new Error(`${name} quit (${String(code)}):\n${why()}`));
+    });
+  });
+  exited.catch(() => undefined);
+  try {
+    await Promise.race([ready(), exited]);
+  } catch (error) {
+    child.kill();
+    throw error;
   }
 }
 
@@ -240,11 +313,12 @@ export function venv(dir, requirements) {
   const python = resolve(dir, windows ? 'Scripts/python.exe' : 'bin/python');
   const wanted = readFileSync(requirements, 'utf8');
   const installed = join(dir, 'requirements.txt');
-  if (existsSync(installed) && readFileSync(installed, 'utf8') === wanted) {
-    return python;
-  }
   if (!existsSync(python)) {
-    execFileSync(windows ? 'python' : 'python3', ['-m', 'venv', dir], { stdio: 'inherit' });
+    // Clears what CI's cache keeps of `target`, which is part of an environment without its Python.
+    const create = ['-m', 'venv', '--clear', dir];
+    execFileSync(windows ? 'python' : 'python3', create, { stdio: 'inherit' });
+  } else if (existsSync(installed) && readFileSync(installed, 'utf8') === wanted) {
+    return python;
   }
   const pip = ['-m', 'pip', 'install', '--quiet', '--disable-pip-version-check'];
   execFileSync(python, [...pip, '-r', requirements], { stdio: 'inherit' });

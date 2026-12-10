@@ -77,7 +77,7 @@ pub(crate) fn module(id: &str) -> ModuleId {
     ModuleId::parse(id).unwrap()
 }
 
-pub(crate) fn refusal(result: Result<(), PolicyError>) -> Refusal {
+pub(crate) fn refusal<T: core::fmt::Debug>(result: Result<T, PolicyError>) -> Refusal {
     match result {
         Err(PolicyError::Refused(refusal)) => refusal,
         other => panic!("not refused: {other:?}"),
