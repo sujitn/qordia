@@ -581,11 +581,13 @@ Design:
 - **From E3 (tracked TODO):** the HTTP audit sink, the OTLP exporter, the crash upload and the heartbeat make their requests through `Network` in `qordia-adapter-http` (ADR 0012), so they follow the computer's proxies, `CustomCAs` and client certificates. No second HTTP client.
 
 Acceptance:
-- [ ] Each audit event type is emitted by a test and appears in the file, syslog and OTLP sinks.
-- [ ] No token or context payload appears in any audit record or telemetry (test it).
-- [ ] Editing one line in the audit file is caught by `qordia audit verify`.
-- [ ] In Jaeger, a broadcast from the blotter to the chart shows as one trace across both apps.
-- [ ] With telemetry off by policy, nothing is sent to any telemetry endpoint.
+- [x] Each audit event type is emitted by a test and appears in the file, syslog and OTLP sinks.
+- [x] No token or context payload appears in any audit record or telemetry (test it).
+- [x] Editing one line in the audit file is caught by `qordia audit verify`.
+- [x] In Jaeger, a broadcast from the blotter to the chart shows as one trace across both apps.
+- [x] With telemetry off by policy, nothing is sent to any telemetry endpoint.
+
+Left open when E4 was done (10 Dec 2026): the emitters of `bridge.*` (M7), `workspace.published` (E6) and `update.*` (M9), whose events are in the schema and pass every sink's test already; memory and processor time per webview (E9); the heartbeat's update ring (E7); `qordia diagnostics` in the CLI (M8); and macOS (M9), each tracked there. Changed from the design: a failure's record has the platform's error `code` and a redacted, shortened `reason`. The storage services write unsealed records on stdout, so `qordia audit verify` is for the runtime's files only. They record no reads, and a refusal by the state service's router, before its handlers run (such as a path that is not UTF-8), is not recorded. Telemetry goes out through our own OTLP requests over `Network`, not the OpenTelemetry SDK. An `otlp+https` entry in `AuditSinks` gets audit records with telemetry off, as audit and telemetry are set apart. Crash dumps are sent as a desk next starts, in Crashpad's form, and WebView2 keeps its dumps for the desk rather than sending them to Microsoft; a panic leaves no dump. `--diagnostics` with no stderr says where the zip is in a dialog, which waits. The first check runs as two Rust tests, the file's in `qordia-adapter-audit` and syslog's and OTLP's in `qordia-adapter-http`, plus `pnpm test:audit` with the real runtime; the third, on the run the Rust tests seal, in `@qordia/cli`'s tests, while every tool verifies the runtime's own files.
 
 Prompt:
 ```
@@ -814,6 +816,7 @@ Tasks:
 - **From E2 (tracked TODO):** `DataProtection.*` policy keys for the capture, clipboard, print and download controls, and `StateLocalMode` `off`, with no local store at all.
 - **From E3 (tracked TODO):** roles come from `auth.roles` at sign-in, and a restarted desk takes them from the session in the user's keyring, which any program running as the user can change. So the desk's roles only decide what it shows; role checks on the state server read the verified token, never the desk's word. Work roles out again from the ID token a refresh returns, so a user moved between groups need not sign in again and a restored session's roles are replaced once the provider answers. Decide whether apps see the user's roles.
 - **From E2 (tracked TODO):** planted packages. A package is looked for in every `node_modules` folder above a local desk, and one found there wins over the runtime's own copy unless `RequireModuleIntegrity` is set. On a shared computer, another user can plant one in a folder any user may create, such as `C:\ProgramData\node_modules\@qordia\dock`, and every desk below it runs that code. Stop the search at folders the user owns, or let the runtime's own copy of an `@qordia/*` package win.
+- **From E4 (tracked TODO):** `workspace.published`, recorded through the `Auditor` when a desk publishes a team layout or workspace. The event is in `schemas/audit-event.v1.json` and `qordia-audit` already. The storage services record the write itself (`storage.written`).
 
 Acceptance:
 - [ ] Two apps without a shared `session` cannot read each other's cookies or storage (test it).
@@ -835,6 +838,7 @@ Tasks:
 - **Window management spike:** Tauri multi-webview for docking groups and tabs (Part D), since it is still unstable and trading users expect it.
 - **Accessibility:** first-party modules meet WCAG 2.2 AA, work with Narrator, NVDA and VoiceOver, and support high contrast (E5 provides the high-contrast theme mode). Add axe checks to CI. Prepare a VPAT.
 - **From E12 (tracked TODO):** the desk syncs once, for a few seconds at most, before it quits or signs out. Without it, the changes since the last sync wait for the next start on that computer, and a desk with `state.local.mode` `memory`, or on a non-persistent profile, loses them.
+- **From E4 (tracked TODO):** memory and processor time per webview. E4 measures the runtime's processes and WebView2's as two groups, as WebView2 shares its renderer processes between the desk's webviews and does not say which page each one serves.
 
 Acceptance:
 - [ ] Killing a webview process reloads the app within the retry budget.
@@ -858,6 +862,7 @@ Tasks:
 - Templates for out-of-process extensions in Node (no compile), Rust and .NET. Rust and .NET templates include a CI workflow that publishes prebuilt binaries as per-platform npm packages, so users of the extension never compile.
 - Headless mode: `qordia-runtime --headless --manifest ...` runs the agent and bridge without windows, for CI and backend integration tests.
 - **From E2 (tracked TODO):** the policy key `BridgeEnabled`: when 0, the runtime opens no bridge.
+- **From E4 (tracked TODO):** the bridge records `bridge.connected` and `bridge.rejected` through the desk's `Auditor`. Both are in `schemas/audit-event.v1.json` and `qordia-audit` already, with the app or extension they name; a rejection gives its `code` and never the token it was offered.
 
 Acceptance:
 - [ ] A Node script with only `npm i @qordia/node` broadcasts a context that a desktop app receives, and handles an intent raised from a desktop app.
@@ -893,6 +898,7 @@ Tasks:
 - **From E12 (tracked TODO):** `qordia storage serve --provider <package>` (local dev, over `@qordia/storage-server`), `qordia storage test <url>` (over `@qordia/storage-conformance`), and `qordia storage export` and `import`, which move documents between services as JSON lines.
 - **From E3 (tracked TODO):** the CLI's downloads (the runtime packages, the release URL and `QORDIA_RUNTIME_MIRROR`) work behind a proxy that wants a password and inspects TLS. Node.js uses the computer's CAs and the `HTTPS_PROXY` variables only when asked, with `NODE_USE_SYSTEM_CA=1` (from 22.19) and `NODE_USE_ENV_PROXY=1` (from 22.21), and the repo asks only for Node.js 22. So the CLI either needs those versions or handles both itself, and `qordia doctor` says which proxy and CAs it uses.
 - **From E2 (tracked TODO):** `qordia validate --policy <file>` checks a policy file against `schemas/policy.v1.json` and says what each setting would refuse. `qordia manifest keygen` and `sign` (E2) move into the command structure.
+- **From E4 (tracked TODO):** `qordia diagnostics [--manifest <path or URL>] [<file>]`, which runs the cached runtime with `--diagnostics`, its stderr piped, and prints where the zip is. A release build on Windows is no console program, so without it a script must redirect stderr itself (`docs/telemetry.md`).
 
 Acceptance:
 - [ ] CI job on clean Windows and macOS runners **with no Rust toolchain on PATH** (assert `cargo` is absent) runs `npx create-qordia`, `qordia dev` (smoke), and both `qordia package` modes successfully.
@@ -920,7 +926,9 @@ Tasks:
 - Shared runtime installer: a per-user and a machine-wide MSI on Windows and a PKG on macOS. It installs the launcher, registers `qordia://`, and supports Fixed Version WebView2 and admin config (registry or config file path).
 - Side-by-side runtimes: the launcher keeps several runtime versions and starts the one a manifest pins, with a fallback rule and a cleanup policy.
 - Updates: the runtime self-updates via the Tauri updater plugin (stable and beta channels, per-deployment pin, rollback). Desks update by changing the manifest and app bundles on the server, with no reinstall.
-- Logging to a rotating file, with a redacted "collect diagnostics" command.
+- Logging to a rotating file, with a redacted "collect diagnostics" command. Done in E4: the log files, the tray's **Collect diagnostics** and `--diagnostics` (`docs/telemetry.md`).
+- **From E4 (tracked TODO):** `update.applied` and `update.rejected`, recorded through the `Auditor` when the runtime updates itself or refuses an update. Both are in `schemas/audit-event.v1.json` and `qordia-audit` already.
+- **From E4 (tracked TODO):** macOS, which E4 wrote for but never built or ran: the log, audit and crash folders, the Crashpad monitor and its dumps, `--diagnostics`, and `pnpm test:audit`, `test:telemetry`, `test:crashes` and `test:diagnostics`. WKWebView's crashes are not gathered: WebView2's crash folder is Windows only.
 - **From E3 (tracked TODO):** the updater's requests go through `Network`, so updates follow the computer's proxies, `CustomCAs` and client certificates. Check whether the Tauri updater plugin can make its requests through `Network`'s client; if not, fetch the update through `Network` and hand the plugin the bytes.
 - **From E3 (tracked TODO):** macOS, which E3 wrote for but never built or ran: the proxies in System Settings, `CustomCAs` beside the system's trust, a proxy that wants a password, a registry token kept with `security add-generic-password` (and whether macOS asks the user before the desk reads it), and how WKWebView pages follow proxies and CAs. Signing in to a proxy as the user (Kerberos) and client certificates from the Keychain are Windows only for now.
 - A docs site (Docusaurus or VitePress):
@@ -956,6 +964,7 @@ Tasks:
 - **From E12 (tracked TODO):** build the `@qordia/storage-server` image from `pnpm-lock.yaml`, not from what npm resolves when it is built, and run the conformance suite against the image itself in CI.
 - **Group Policy and MDM files:** ship the E2 ADMX/ADML and `.mobileconfig` with the installers, with Intune, SCCM, GPO and Jamf guides.
 - **From E2 (tracked TODO):** the policy keys `UpdateMode`, `UpdateChannel` and `UpdateMirrorUrl`.
+- **From E4 (tracked TODO):** the heartbeat names the update ring, once `UpdateChannel` exists. It names the runtime's and WebView2's versions and the operating system now.
 
 Acceptance:
 - [ ] A crafted update manifest pointing at an older signed release is refused.

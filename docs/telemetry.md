@@ -260,7 +260,8 @@ the desk. There are two ways to collect them:
   says. A script waits for it and reads its answer with
   `Start-Process -Wait -PassThru -RedirectStandardError <file>` in PowerShell. Started with no
   stderr, as from Explorer, or by `Start-Process` or `start` without a redirect, it says the same in
-  a dialog.
+  a dialog, and waits until someone closes it. So a scheduled task or a remote-management tool must
+  redirect stderr as above.
 
 | File | What it holds |
 |---|---|
