@@ -1,12 +1,11 @@
 //! Telemetry, sent to the OpenTelemetry collector that machine policy names (`TelemetryEndpoint`),
-//! as much as `TelemetryMode` says: spans, posted as OTLP traces (ADR 0013).
+//! when `TelemetryMode` is `full`: spans, posted as OTLP traces (ADR 0013).
 
 use core::time::Duration;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use opentelemetry_proto::tonic::collector::trace::v1::ExportTraceServiceRequest;
-use opentelemetry_proto::tonic::resource::v1::Resource;
 use opentelemetry_proto::tonic::trace::v1::{self as proto, ResourceSpans, ScopeSpans, Status};
 use prost::Message as _;
 use qordia_audit::{Span, SpanKind, Telemetry};
@@ -14,7 +13,7 @@ use qordia_auth::SecretStore;
 use qordia_policy::TelemetryPolicy;
 
 use crate::network::Network;
-use crate::otlp::{PROTOBUF, attribute, nanos, scope};
+use crate::otlp::{PROTOBUF, attributes, nanos, scope, service};
 use crate::post::{self, Posting};
 use crate::queue::Queued;
 
@@ -66,11 +65,8 @@ fn otlp_traces(spans: &[Span]) -> Vec<u8> {
             .or_default()
             .push(encode(span));
     }
-    let resource_spans = services.into_iter().map(|(service, spans)| ResourceSpans {
-        resource: Some(Resource {
-            attributes: vec![attribute("service.name", service)],
-            ..Resource::default()
-        }),
+    let resource_spans = services.into_iter().map(|(name, spans)| ResourceSpans {
+        resource: Some(service(name)),
         scope_spans: vec![ScopeSpans {
             scope: Some(scope("qordia")),
             spans,
@@ -89,8 +85,6 @@ fn encode(span: &Span) -> proto::Span {
         SpanKind::Server => proto::span::SpanKind::Server,
         SpanKind::Consumer => proto::span::SpanKind::Consumer,
     };
-    let attributes = span.attributes.iter();
-    let attributes = attributes.map(|it| attribute(it.key(), it.value()));
     let status = span.error.map(|code| Status {
         code: proto::status::StatusCode::Error.into(),
         message: code.to_string(),
@@ -106,7 +100,7 @@ fn encode(span: &Span) -> proto::Span {
         kind: kind.into(),
         start_time_unix_nano: nanos(span.start),
         end_time_unix_nano: nanos(span.end),
-        attributes: attributes.collect(),
+        attributes: attributes(&span.attributes),
         status,
         ..proto::Span::default()
     }
@@ -118,6 +112,7 @@ mod tests {
     use qordia_core::{AppId, ErrorCode, InstanceId, Timestamp};
 
     use super::*;
+    use crate::otlp::attribute;
 
     fn span(service: &str, parent: Option<SpanId>) -> Span {
         Span {

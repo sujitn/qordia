@@ -2,13 +2,11 @@
 //! collector, a Splunk HTTP Event Collector and a server of JSON lines.
 #![cfg(test)]
 
-use core::time::Duration;
-use std::sync::{Arc, Mutex};
+mod support;
 
-use axum::Router;
-use axum::body::Bytes;
-use axum::http::HeaderMap;
-use axum::routing::post;
+use core::time::Duration;
+use std::sync::Arc;
+
 use opentelemetry_proto::tonic::collector::logs::v1::ExportLogsServiceRequest;
 use opentelemetry_proto::tonic::common::v1::any_value::Value;
 use prost::Message as _;
@@ -28,23 +26,9 @@ use rustls::ServerConfig;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use syslog_rfc5424::SyslogFacility;
 use tokio::io::AsyncReadExt as _;
-use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
-use url::Url;
 
-/// What a server was sent, each request or connection's bytes, and the `Authorization` of each.
-#[derive(Clone, Default)]
-struct Got {
-    bodies: Arc<Mutex<Vec<Vec<u8>>>>,
-    tokens: Arc<Mutex<Vec<String>>>,
-}
-
-/// A listener on a loopback port, its port, and where a server on it keeps what it is sent.
-async fn loopback() -> (TcpListener, u16, Got) {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    (listener, port, Got::default())
-}
+use crate::support::{Got, http_server, loopback};
 
 /// A syslog server on a loopback port, over TLS with `tls`, and what it was sent. It reads until
 /// the sink ends the connection.
@@ -63,25 +47,6 @@ async fn syslog_server(tls: Option<TlsAcceptor>) -> (u16, Got) {
         }
     });
     (port, got)
-}
-
-/// A server on a loopback port that takes posts to `path`, and what it was sent.
-async fn http_server(path: &'static str) -> (Url, Got) {
-    let (listener, port, got) = loopback().await;
-    let kept = got.clone();
-    let take = post(move |headers: HeaderMap, body: Bytes| async move {
-        let token = headers
-            .get("authorization")
-            .map(|v| v.to_str().unwrap().to_owned());
-        kept.tokens.lock().unwrap().extend(token);
-        kept.bodies.lock().unwrap().push(body.to_vec());
-    });
-    let router = Router::new().route(path, take);
-    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    (
-        Url::parse(&format!("http://127.0.0.1:{port}/")).unwrap(),
-        got,
-    )
 }
 
 /// Has an auditor with `sinks` record one event of each type, then end its run. Then, how many

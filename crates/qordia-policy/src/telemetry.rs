@@ -14,6 +14,12 @@ pub struct TelemetryPolicy {
 }
 
 impl TelemetryPolicy {
+    /// Whether it wants metrics every minute, beside the heartbeat: with `metrics` or more.
+    #[must_use]
+    pub fn metrics(&self) -> bool {
+        self.mode >= TelemetryMode::Metrics
+    }
+
     /// Whether it wants traces: with `full` only.
     #[must_use]
     pub fn traces(&self) -> bool {
@@ -109,6 +115,21 @@ mod tests {
             port,
             tls,
         }
+    }
+
+    #[test]
+    fn each_mode_adds_to_the_one_before() {
+        let endpoint = Url::parse("https://otel.acme.example:4318/").unwrap();
+        let wants = |mode| {
+            let policy = TelemetryPolicy {
+                mode,
+                endpoint: endpoint.clone(),
+            };
+            (policy.metrics(), policy.traces())
+        };
+        assert_eq!(wants(TelemetryMode::Heartbeat), (false, false));
+        assert_eq!(wants(TelemetryMode::Metrics), (true, false));
+        assert_eq!(wants(TelemetryMode::Full), (true, true));
     }
 
     #[test]

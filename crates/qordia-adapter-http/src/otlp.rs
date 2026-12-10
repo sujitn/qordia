@@ -3,6 +3,7 @@
 
 use opentelemetry_proto::tonic::common::v1::{AnyValue, InstrumentationScope, KeyValue, any_value};
 use opentelemetry_proto::tonic::resource::v1::Resource;
+use qordia_audit::Attribute;
 use qordia_core::Timestamp;
 
 /// The content type of an OTLP request.
@@ -26,6 +27,20 @@ pub(crate) fn attribute(key: &str, value: impl Into<String>) -> KeyValue {
         key: key.to_owned(),
         value: Some(text(value)),
         ..KeyValue::default()
+    }
+}
+
+/// The attributes of a span or a metric.
+pub(crate) fn attributes(attributes: &[Attribute]) -> Vec<KeyValue> {
+    let pairs = attributes.iter();
+    pairs.map(|it| attribute(it.key(), it.value())).collect()
+}
+
+/// What sends: `service`, and nothing more.
+pub(crate) fn service(service: &str) -> Resource {
+    Resource {
+        attributes: vec![attribute("service.name", service)],
+        ..Resource::default()
     }
 }
 

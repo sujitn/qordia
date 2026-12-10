@@ -41,6 +41,11 @@ pub(super) struct Notifying {
 }
 
 impl Notifying {
+    /// How many notifications wait for the center.
+    pub(super) fn waiting(&self) -> usize {
+        self.waiting.len()
+    }
+
     /// Has `notification`, made at `now`, wait for the center. Gives back the oldest waiting
     /// when there is no room for it.
     fn wait(&mut self, now: Timestamp, notification: Notification) -> Option<Notification> {

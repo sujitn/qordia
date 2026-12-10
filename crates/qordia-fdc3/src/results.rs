@@ -88,6 +88,12 @@ impl Agent {
         turn.send_response(from, response);
     }
 
+    /// The intent results owed to apps that raised intents, which [`Limit::PendingResults`] caps.
+    #[must_use]
+    pub fn results_owed(&self) -> usize {
+        self.results.len()
+    }
+
     /// Whether another result can be owed.
     pub(crate) fn room_for_result(&self) -> bool {
         Limit::PendingResults.check(self.results.len() + 1).is_ok()

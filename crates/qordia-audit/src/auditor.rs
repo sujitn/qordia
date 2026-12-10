@@ -62,6 +62,12 @@ impl Auditor {
         }
     }
 
+    /// Who and where its records come from.
+    #[must_use]
+    pub const fn origin(&self) -> &Origin {
+        &self.origin
+    }
+
     /// The run has begun: it is the desk that runs. What was recorded until now goes to the sinks,
     /// and the rest as it is recorded.
     pub fn begin(&self) {

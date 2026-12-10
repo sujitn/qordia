@@ -4,8 +4,10 @@
 
 use core::time::Duration;
 
-use qordia_core::{AppId, ErrorCode, InstanceId, Limit, Timestamp};
+use qordia_core::{AppId, ErrorCode, Timestamp};
 use sha2::{Digest, Sha256};
+
+use crate::Attribute;
 
 /// A trace: 16 bytes, never all zero, as OpenTelemetry has it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -106,61 +108,6 @@ pub enum SpanKind {
     Consumer,
 }
 
-/// What a span says of what it is about: one of a closed set of keys, and its value. Apps write
-/// channels, context types and intents, so those are cut to [`Limit::IdLength`] characters.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Attribute {
-    key: &'static str,
-    value: String,
-}
-
-impl Attribute {
-    /// The app instance it is of.
-    #[must_use]
-    pub fn instance(instance: &InstanceId) -> Self {
-        let value = instance.to_string();
-        Self {
-            key: "qordia.instance",
-            value,
-        }
-    }
-
-    /// The channel a context went on.
-    #[must_use]
-    pub fn channel(channel: &str) -> Self {
-        Self::written("fdc3.channel", channel)
-    }
-
-    /// The type of a context.
-    #[must_use]
-    pub fn context_type(kind: &str) -> Self {
-        Self::written("fdc3.context_type", kind)
-    }
-
-    /// The intent raised.
-    #[must_use]
-    pub fn intent(intent: &str) -> Self {
-        Self::written("fdc3.intent", intent)
-    }
-
-    fn written(key: &'static str, value: &str) -> Self {
-        let value = Limit::IdLength.cut(value);
-        Self { key, value }
-    }
-
-    /// Its key in OpenTelemetry.
-    #[must_use]
-    pub const fn key(&self) -> &'static str {
-        self.key
-    }
-
-    /// Its value.
-    #[must_use]
-    pub fn value(&self) -> &str {
-        &self.value
-    }
-}
-
 /// One timed thing an app did, or had done to it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Span {
@@ -230,12 +177,6 @@ mod tests {
         assert_eq!(TraceId::new(0).bytes()[15], 1);
         assert_eq!(SpanId::new(0).bytes()[7], 1);
         assert_eq!(SpanId::new(1 << 64).bytes()[7], 1, "its last 8 bytes");
-    }
-
-    #[test]
-    fn what_apps_write_is_cut() {
-        let long = Attribute::channel(&"c".repeat(Limit::IdLength.max() + 1));
-        assert_eq!(long.value().chars().count(), Limit::IdLength.max());
     }
 
     #[test]

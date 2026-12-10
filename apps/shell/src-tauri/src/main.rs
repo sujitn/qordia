@@ -10,10 +10,11 @@ mod folders;
 mod logs;
 
 use std::error::Error;
+use std::io;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::sync::mpsc::sync_channel;
+use std::sync::mpsc::{Receiver, sync_channel};
 use std::thread;
 
 use qordia_adapter_http::{
@@ -28,11 +29,11 @@ use qordia_adapter_tauri::{
     with_desk,
 };
 use qordia_audit::{Auditor, Telemetry};
-use qordia_auth::desk_of;
+use qordia_auth::{Report, desk_of};
 use qordia_core::Limit;
 use qordia_manifest::{LocalMode, Manifest};
 use qordia_modules::Registry;
-use qordia_policy::{Policies, PolicyError};
+use qordia_policy::{Policies, PolicyError, TelemetryPolicy};
 #[cfg(debug_assertions)]
 use qordia_policy::{PolicySource, Read};
 use qordia_runtime::{
@@ -114,7 +115,9 @@ fn open(
         pinned: pinned.as_deref(),
     };
     let secrets = secrets?;
-    let telemetry = audit::telemetry(&policies, &network, &secrets);
+    let telemetry = policies.telemetry();
+    let spans = telemetry.as_ref();
+    let spans = spans.and_then(|policy| audit::spans(policy, &network, &secrets));
     // At once, so a slow server holds the desk up for two fetch timeouts at most: the modules'
     // manifests, then their icons. Only a large pinned module, loaded for the first time, takes
     // longer.
@@ -146,6 +149,7 @@ fn open(
         dev,
         unmanaged: !policies.is_managed(),
         audit: Arc::clone(audit),
+        spans,
         telemetry,
     };
     run(context, desk, pinned)
@@ -297,7 +301,9 @@ struct Desk {
     /// Records what IT may have to account for.
     audit: Arc<Auditor>,
     /// Where spans go, if policy wants traces.
-    telemetry: Option<Arc<dyn Telemetry>>,
+    spans: Option<Arc<dyn Telemetry>>,
+    /// What telemetry policy wants, if any.
+    telemetry: Option<TelemetryPolicy>,
 }
 
 fn setup(app: &mut App, desk: Desk) -> Result<(), Box<dyn Error>> {
@@ -315,6 +321,8 @@ fn setup(app: &mut App, desk: Desk) -> Result<(), Box<dyn Error>> {
         .map(|remote| HttpStateService::new(&desk.network, remote.url.clone(), tasks.clone()));
     let service = service.transpose()?;
     let (due, dues) = sync_channel(1);
+    let origin = desk.audit.origin().clone();
+    let keyring = Arc::clone(&desk.secrets);
     let ports = Ports {
         host: Arc::new(TauriWindowHost::new(app.handle().clone())),
         ids: random.clone(),
@@ -334,11 +342,15 @@ fn setup(app: &mut App, desk: Desk) -> Result<(), Box<dyn Error>> {
             due,
         }),
         audit: desk.audit,
-        telemetry: desk.telemetry,
+        telemetry: desk.spans,
     };
     let runtime = Arc::new(Runtime::new(desk.manifest, desk.modules, ports).with_dev(desk.dev));
     grant(app, &runtime.access(), &runtime.module_access())?;
     app.manage(Arc::clone(&runtime));
+    let telemetry = desk.telemetry.as_ref();
+    let metrics =
+        telemetry.and_then(|it| audit::metrics(&runtime, it, &origin, &desk.network, &keyring));
+    app.manage(metrics);
     tray(
         app,
         runtime.manifest(),
@@ -350,9 +362,16 @@ fn setup(app: &mut App, desk: Desk) -> Result<(), Box<dyn Error>> {
     register_link_scheme(app);
     runtime.left_out(&desk.left_out);
     runtime.start();
+    keep_up(runtime, dues, reported)?;
+    Ok(())
+}
+
+/// Has `runtime` sync each time it is `due`, and hear what sign-in `reported`, on threads of
+/// their own.
+fn keep_up(runtime: Arc<Runtime>, due: Receiver<()>, reported: Receiver<Report>) -> io::Result<()> {
     let syncing = Arc::clone(&runtime);
     let thread = thread::Builder::new().name("qordia-sync".to_owned());
-    thread.spawn(move || syncing.keep_synced(&dues))?;
+    thread.spawn(move || syncing.keep_synced(&due))?;
     let hearing = move || {
         for report in reported {
             runtime.on_auth_report(report);

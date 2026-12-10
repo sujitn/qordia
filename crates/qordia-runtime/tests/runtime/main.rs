@@ -9,6 +9,7 @@ mod choosing;
 mod commands;
 mod edges;
 mod fdc3;
+mod gauges;
 mod granting;
 mod hotkeys;
 mod inspecting;

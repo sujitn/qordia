@@ -1,5 +1,5 @@
 //! Batches posted over HTTPS: audit records as OTLP logs, as a Splunk HTTP Event Collector's
-//! events or as lines of JSON, and spans as OTLP traces.
+//! events or as lines of JSON, spans as OTLP traces, and metrics as OTLP metrics.
 
 use core::time::Duration;
 use std::sync::Arc;

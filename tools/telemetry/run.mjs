@@ -1,11 +1,13 @@
 // `pnpm test:telemetry`: starts the real runtime with machine policy that sends telemetry, and
-// checks that a broadcast from the blotter to the chart is one trace across both apps in Jaeger,
-// and that with telemetry off by policy nothing reaches the collector. Windows only for now. See
-// docs/telemetry.md.
+// checks that a broadcast from the blotter to the chart is one trace across both apps in Jaeger;
+// that each `TelemetryMode` sends what it says, and with telemetry off by policy nothing reaches
+// the collector; and that nothing sent holds a context, the user's name or the computer's.
+// Windows only for now. See docs/telemetry.md.
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { hostname, userInfo } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { evaluate, openApp, poll } from '../runtime/devtools.mjs';
@@ -34,7 +36,7 @@ const manifest = {
 };
 const desk = writeDesk(DIR, manifest);
 await oneTrace();
-await off();
+await modes();
 console.log('Telemetry: all checks passed.');
 
 /**
@@ -73,39 +75,53 @@ async function oneTrace() {
 }
 
 /**
- * With telemetry off by policy, nothing reaches the collector, which a desk in full sends to.
+ * Each `TelemetryMode` sends what it says to the collector: `full` spans and the heartbeat,
+ * `heartbeat` the heartbeat alone, and `off` nothing at all.
  */
-async function off() {
-  const collector = await counting();
+async function modes() {
+  const collector = await collecting();
+  const sent = (/** @type {string} */ path) => () =>
+    Promise.resolve(collector.paths().includes(path) || undefined);
   try {
-    await counted(collector, 'full', () =>
-      poll(() => Promise.resolve(collector.requests() || undefined), 10_000, 'no span'),
-    );
-    // Longer than a span takes to arrive with telemetry full.
-    await counted(collector, 'off', () => sleep(3000));
-    deepEqual([collector.connections(), collector.requests()], [0, 0], 'nothing is sent');
+    await withMode(collector, 'full', () => poll(sent('/v1/traces'), 10_000, 'no span'));
+    ok(collector.paths().includes('/v1/metrics'), 'full sends the heartbeat');
+    // Each waits longer than a span takes to arrive with telemetry full.
+    await withMode(collector, 'heartbeat', async () => {
+      await poll(sent('/v1/metrics'), 10_000, 'no heartbeat');
+      await sleep(3000);
+    });
+    deepEqual(new Set(collector.paths()), new Set(['/v1/metrics']), 'a heartbeat alone');
+    await withMode(collector, 'off', () => sleep(3000));
+    deepEqual([collector.connections(), collector.paths()], [0, []], 'nothing is sent');
   } finally {
     collector.close();
   }
 }
 
 /**
- * Runs the desk with `mode` telemetry sent to `collector`, which counts afresh: the blotter
- * broadcasts, then `after` runs.
- * @param {Awaited<ReturnType<typeof counting>>} collector
+ * Runs the desk with `mode` telemetry sent to `collector`, which keeps afresh: the blotter
+ * broadcasts, then `after` runs. Nothing the collector gets holds the context, the user's name
+ * or the computer's.
+ * @param {Awaited<ReturnType<typeof collecting>>} collector
  * @param {string} mode
  * @param {() => Promise<unknown>} after
  */
-async function counted(collector, mode, after) {
+async function withMode(collector, mode, after) {
   collector.reset();
-  const run = policy(`counted-${mode}`, mode, collector.endpoint);
+  const ticker = `MARKER-${randomUUID()}`;
+  const run = policy(`mode-${mode}`, mode, collector.endpoint);
   const test = async (/** @type {number} */ port) => {
-    await broadcast(port, 'IBM', randomUUID());
+    await broadcast(port, ticker, randomUUID());
     await after();
   };
   await drive(desk, `${DIR}/runtime-${mode}.log`, test, run);
   forget(ID);
-  console.log(`${mode}: ${String(collector.connections())} connection(s) to the collector.`);
+  const sent = collector.bodies().toString('latin1').toLowerCase();
+  for (const secret of [ticker, userInfo().username, hostname()]) {
+    ok(!sent.includes(secret.toLowerCase()), `${mode} sends no ${secret}`);
+  }
+  const paths = [...new Set(collector.paths())].join(', ') || 'nothing';
+  console.log(`${mode}: ${String(collector.connections())} connection(s), to ${paths}.`);
 }
 
 /**
@@ -138,12 +154,16 @@ function policy(run, mode, endpoint) {
   return testPolicy(DIR, run, { TelemetryMode: mode, TelemetryEndpoint: endpoint });
 }
 
-/** A collector that takes anything, and counts the connections to it and the requests. */
-async function counting() {
-  let [connections, requests] = [0, 0];
+/** A collector that takes anything, and keeps the path and body of each request. */
+async function collecting() {
+  let connections = 0;
+  /** @type {string[]} */
+  let paths = [];
+  /** @type {Buffer[]} */
+  let bodies = [];
   const server = createServer((request, response) => {
-    requests += 1;
-    request.resume();
+    paths.push(request.url ?? '');
+    request.on('data', (/** @type {Buffer} */ chunk) => bodies.push(chunk));
     request.on('end', () => response.end());
   });
   server.on('connection', () => {
@@ -153,9 +173,10 @@ async function counting() {
   return {
     endpoint: `http://127.0.0.1:${String(port)}/`,
     connections: () => connections,
-    requests: () => requests,
+    paths: () => paths,
+    bodies: () => Buffer.concat(bodies),
     reset: () => {
-      [connections, requests] = [0, 0];
+      [connections, paths, bodies] = [0, [], []];
     },
     close: () => server.close(),
   };

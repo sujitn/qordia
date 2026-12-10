@@ -115,7 +115,7 @@ The machine policy `TelemetryMode` says how much the runtime sends to the collec
 | Mode | What is sent |
 |---|---|
 | `off` | Nothing. |
-| `heartbeat` | Every 15 minutes, the versions of Qordia and WebView2, the operating system and the desk. |
+| `heartbeat` | As the desk starts and every 15 minutes, the versions of Qordia and WebView2, the operating system and the desk. |
 | `metrics` | The heartbeat and, every minute, the runtime's memory, processor time, windows and queues. |
 | `full` | The metrics, and a trace of each FDC3 call and platform call. |
 
@@ -123,6 +123,35 @@ Telemetry names apps, never the user, and holds no context, token or document. W
 computer's policy and the user's set `TelemetryMode`, the lower applies. `TelemetryMode` does not
 cover audit records or crash reports. A collector that wants a token gets the one kept for its
 origin, as for [audit records](#sending-records-to-a-siem).
+
+### The heartbeat and metrics
+
+From `heartbeat` up, the runtime posts gauges to `/v1/metrics` under `TelemetryEndpoint`, as OTLP
+protobuf, from the service `qordia-runtime`. Each names its desk (`qordia.desk`), and none names
+the computer, whose name often names its user.
+
+| Metric | Unit | What it reads | Attributes |
+|---|---|---|---|
+| `qordia.heartbeat` | `1` | 1, as the desk starts and every 15 minutes | `qordia.version`, `qordia.webview.version`, `os.description` |
+| `qordia.windows` | `{window}` | The windows of an app, opening or open | `qordia.app` |
+| `qordia.queue.depth` | `{item}` | What waits in a queue | `qordia.queue` |
+| `qordia.queue.limit` | `{item}` | The most that queue holds | `qordia.queue` |
+| `qordia.process.memory` | `By` | The memory a group of processes uses | `qordia.processes` |
+| `qordia.process.cpu` | `%` | The processor time it used over the last minute, in percent of one core | `qordia.processes` |
+| `qordia.process.count` | `{process}` | The processes in the group | `qordia.processes` |
+
+All but the heartbeat come with `metrics` and `full`, as the desk starts and every minute, all of
+a minute in one request; processor time from the second minute on, as it is measured from one
+reading to the next. The queues are `windows` (the desk's app windows, beside the most it
+opens), `fdc3.deliveries` (contexts and answers that wait for an app to start or to listen),
+`fdc3.results` (intent results owed), `notifications` (those that wait for the notification
+center) and `saves` (workspaces being saved). The groups of processes are `runtime`, the runtime's own, and `webview`, the WebView2
+processes it started, told apart by their name and parents; the runtime never reads a process's
+command line. Memory and processor time for each webview's own page come with E9. Readings not
+yet sent as the desk ends are lost.
+
+A collector that takes traces only, as Jaeger does, refuses metrics: the runtime drops them, and
+says so in its log the 1st, 2nd, 4th, 8th time, and so on.
 
 ### Traces
 

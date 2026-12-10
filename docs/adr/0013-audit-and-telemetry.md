@@ -104,6 +104,24 @@ later turn: held by an interceptor, or waiting for an app the message opened or 
 the resolver. A `traceId` that is a UUID or 32 hex digits is the trace id as it is, so a
 developer finds it in the collector; any other is hashed. No other metadata is read.
 
+The heartbeat and metrics are gauges in OTLP metrics. `qordia-audit` owns what each round holds
+(`Rounds`): the heartbeat as the desk starts and every 15 rounds, and with `metrics` or more, the
+desk's readings in every round, each metric naming its desk. The exporter in
+`qordia-adapter-http` runs a round a minute on a thread of its own, posts each round as one
+request, and is the one place that checks the policy's mode. A round is the runtime's own
+(`Runtime::gauges()`: each app's windows, and its queues beside their limits, each lock taken
+alone) and its processes' (`sysinfo` in `qordia-adapter-audit`, which refreshes only memory and
+processor time).
+Metrics are not a port: the shell hands the exporter a closure that reads both. Processor time is
+the difference of each process's accumulated time from one round to the next, over a monotonic
+clock, not `sysinfo`'s percentage, which on Windows depends on the CPU list it was never asked to
+read. The first round has none. `sysinfo` lists every process to find the runtime's, and keeps a
+handle to each it lists, about 150 on a developer's computer; knowing WebView2's browser process
+from WebView2 itself (E9) would let it read only those. Nothing ends the exporter as the desk
+exits, so a round not yet sent is lost: metrics are a trend, unlike audit records and spans.
+WebView2's processes are grouped as one; telling one webview's renderer from another's needs WebView2's COM
+interfaces, which E9 adds to reload a crashed webview.
+
 Spans go out as audit records do, through one queue: a thread of its own, batches of up to 100,
 five tries, and the run's end. The queue and the post are generic over what they carry, so the
 audit sinks and the exporter share them.

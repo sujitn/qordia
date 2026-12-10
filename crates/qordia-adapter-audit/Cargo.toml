@@ -1,6 +1,6 @@
 [package]
 name = "qordia-adapter-audit"
-description = "AuditSink to the audit folder, and who and where a desk's records come from."
+description = "AuditSink to the audit folder, who and where a desk's records come from, and what its processes use."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,6 +12,7 @@ publish.workspace = true
 qordia-audit = { workspace = true }
 qordia-core = { workspace = true }
 qordia-types = { workspace = true }
+sysinfo = { workspace = true }
 tracing = { workspace = true }
 whoami = { workspace = true }
 
