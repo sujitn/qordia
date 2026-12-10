@@ -54,11 +54,14 @@ leaves out.
 - A computer where no level sets a setting Qordia knows is unmanaged. Its tray tooltip ends with
   "(unmanaged)".
 
-Two settings grant trust instead of narrowing it: `CustomCAs` and `ClientCertificateIssuers`. Under
-the rule above, a user could add a CA of their own, so they are read from machine policy only. A
-user's value is logged and ignored, and the ADMX offers them under Computer Configuration only.
-Left out, they grant nothing. `OfflineGraceMinutes` narrows, as the others do: the shortest any
-level sets wins, and one that cannot be read, or is out of range, counts as 0.
+Five settings grant trust or send data off the computer instead of narrowing:
+`CustomCAs`, `ClientCertificateIssuers`, `TelemetryEndpoint`, `AuditSinks` and `CrashReportUrl`.
+Under the rule above, a user could add a CA of their own or send records somewhere of their own, so
+they are read from machine policy only. A user's value is logged and ignored, and the ADMX offers
+them under Computer Configuration only. Left out, they grant nothing and send nothing.
+`OfflineGraceMinutes` narrows, as the others do: the shortest any level sets wins, and one that
+cannot be read, or is out of range, counts as 0. So does `TelemetryMode`: the lowest any level sets
+wins, and one that cannot be read counts as `off`.
 
 When policy refuses something, the error names the level and the setting, says what was refused,
 and says what would allow it:
@@ -85,6 +88,10 @@ machine policy, AllowedManifestUrls: it does not allow the desk at https://desks
 | `CustomCAs` | list of certificates | Machine only. CAs that the runtime's own requests trust beside the computer's, each the base64 of its DER: the body of a PEM file on one line. Pages trust only the computer's store. See [the network](network.md). |
 | `ClientCertificateIssuers` | list of names | Machine only. The CAs whose client certificates the runtime may present, each a part of the issuer's name. Left out, it presents none. Windows only for now. See [the network](network.md). |
 | `OfflineGraceMinutes` | number, 0 to 43200 | How long a desk keeps working when it cannot reach its identity provider, counted from when the provider last confirmed the session. Once this time is over and the provider has then been out of reach for a minute, the session expires, and the user signs in again once the provider answers. A desk that starts after this time asks the user to sign in too. A running desk that reaches its provider never locks for this. The desk checks 5 minutes before this time is over, and no more often than every 5 minutes: at 0, every restart asks the user to sign in, and under 10 a restart may; under 5, a session may last up to 6 minutes without the provider. Left out, there is no limit. |
+| `TelemetryMode` | `off`, `heartbeat`, `metrics` or `full` | What the runtime sends to `TelemetryEndpoint`: nothing; every 15 minutes the versions, the operating system and the desk; that and every minute the runtime's memory, processor time, windows and queues; that and a trace of each FDC3 call and platform call. Telemetry never names the user, and never holds a context, a token or a document. Left out, `off`. It does not cover audit records or crash reports. See [telemetry](telemetry.md). |
+| `TelemetryEndpoint` | URL | Machine only. The base URL of the OpenTelemetry collector's OTLP/HTTP receiver, https or http on localhost. Left out, no telemetry is sent. |
+| `AuditSinks` | list of URLs | Machine only. Where audit records go beside the audit file the runtime always keeps: `syslog+tls://host:6514`, `syslog+tcp://host:514`, `otlp+https://host:4318/`, `splunk+https://host:8088/`, or an `https://` URL that takes JSON lines. See [audit records](telemetry.md#audit-records). |
+| `CrashReportUrl` | URL | Machine only. Where crash reports are uploaded, as Crashpad sends minidumps, such as a Sentry project's minidump endpoint. Left out, they stay on the computer. See [crash reports](telemetry.md#crash-reports). |
 
 A certificate's base64 is usually 1,000 to 2,000 characters. The Group Policy editor's list box may
 not take an entry that long. If it does not, set `CustomCAs` with a Group Policy Preferences

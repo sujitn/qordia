@@ -18,13 +18,15 @@ pub enum Kind {
 }
 
 /// Every setting, by name.
-pub const SETTINGS: [(&str, Kind); 13] = [
+pub const SETTINGS: [(&str, Kind); 17] = [
     ("AllowedManifestUrls", Kind::List),
     ("AllowedModuleRegistries", Kind::List),
     ("AllowedModules", Kind::List),
     ("AllowedRuntimeVersions", Kind::Text),
     ("AllowedStateServices", Kind::List),
+    ("AuditSinks", Kind::List),
     ("ClientCertificateIssuers", Kind::List),
+    ("CrashReportUrl", Kind::Text),
     ("CustomCAs", Kind::List),
     ("DevToolsEnabled", Kind::Flag),
     ("ManifestSigningKeys", Kind::List),
@@ -32,10 +34,18 @@ pub const SETTINGS: [(&str, Kind); 13] = [
     ("RequireModuleIntegrity", Kind::Flag),
     ("RequireSignedManifest", Kind::Flag),
     ("StateLocalMode", Kind::Text),
+    ("TelemetryEndpoint", Kind::Text),
+    ("TelemetryMode", Kind::Text),
 ];
 
 /// The settings that grant trust, read from the computer's policy only.
-pub const MACHINE_ONLY: [&str; 2] = ["ClientCertificateIssuers", "CustomCAs"];
+pub const MACHINE_ONLY: [&str; 5] = [
+    "AuditSinks",
+    "ClientCertificateIssuers",
+    "CrashReportUrl",
+    "CustomCAs",
+    "TelemetryEndpoint",
+];
 
 /// Where Group Policy writes policy: under `HKLM` for the machine and `HKCU` for the user.
 pub const REGISTRY_KEY: &str = "Software\\Policies\\Qordia";

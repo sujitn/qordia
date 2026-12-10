@@ -1,0 +1,99 @@
+# Audit records, telemetry and crash reports
+
+What Qordia records about what it did, what it may send about how it runs, and what happens when
+it crashes. Nothing here leaves the computer unless machine policy says where it goes, and none of
+it ever holds a token, an FDC3 context or a document. See
+[ADR 0013](adr/0013-audit-and-telemetry.md) for why it works this way.
+
+## Audit records
+
+An audit record says what the runtime did that IT may have to account for: the policy it started
+with, the desk and modules it loaded or refused, who signed in and out, the apps that started and
+closed, and the calls it refused. Storage services record the documents they wrote and deleted,
+and the requests they refused, by place but never by content.
+[`schemas/audit-event.v1.json`](../schemas/audit-event.v1.json) is the record.
+
+| Type | When |
+|---|---|
+| `policy.applied` | The runtime read machine policy: the levels and the names of the settings set, never their values. A failure when policy stopped the runtime. |
+| `manifest.loaded`, `manifest.rejected` | The desk's manifest loaded, with the key that signed it, or was refused. |
+| `module.loaded`, `module.rejected` | A module loaded, or was left out. |
+| `auth.signIn`, `auth.signOut`, `auth.sessionLocked`, `auth.sessionExpired` | The user's session changed. |
+| `permission.denied` | An app or a module made a call it has no permission for. |
+| `app.launched`, `app.closed` | An app's instance started or closed. |
+| `bridge.connected`, `bridge.rejected` | A process connected to the local bridge, or was refused (from M7). |
+| `workspace.published` | A team workspace was published. |
+| `update.applied`, `update.rejected` | The runtime updated, or refused an update (from M9). |
+| `storage.written`, `storage.deleted`, `storage.refused` | A storage service wrote or deleted a document, or refused a request. |
+
+Each record names the program and its version, the computer, the Windows account and, once known,
+the desk and the user's id at their identity provider. The desk's URL in a record has no user,
+query or fragment. In the one free text, `reason`, and in where a module comes from, anything that
+looks like a secret, including a URL's user, the values of its query and its fragment, is replaced
+by `[redacted]`. Of the records of one type about one app or module, and for a refused call the same
+call, ten a minute go out as they happen; one record at the end of the minute counts the rest in
+`count`.
+
+### The audit file and its chain
+
+The runtime always writes its records to a file of its own in its audit folder:
+`%LOCALAPPDATA%\dev.qordia.desktop\audit` on Windows. Each run of the runtime is a chain: every line
+starts with the SHA-256 of the rest of the line, and holds the hash of the line before. So a line
+that was changed, removed, added or moved breaks the chain where it is. Check the files with:
+
+```sh
+npx @qordia/cli audit verify
+```
+
+It reads the audit folder, or the files and folders given, and exits with 1 if a chain is broken.
+Removing the last lines of a run, or a whole file, does not break a chain, so the copy in a SIEM is
+the one to rely on.
+
+### Sending records to a SIEM
+
+The machine policy `AuditSinks` lists where else the records go, each a URL. Each gets the same
+lines as the file.
+
+| URL | Where |
+|---|---|
+| `syslog+tls://host:6514` | A syslog server, over TLS, as RFC 5424 and RFC 5425 say. |
+| `syslog+tcp://host:514` | A syslog server, over plain TCP. |
+| `otlp+https://host:4318/` | An OpenTelemetry collector, as logs. |
+| `splunk+https://host:8088/` | A Splunk HTTP Event Collector. |
+| `https://host/path` | Any server that takes the records as JSON, one per line, posted. |
+
+`http` in place of `https` is allowed on localhost only. A destination that wants a token gets the
+one stored in the Windows Credential Manager under `endpoint:` and its origin, never in policy:
+
+```bat
+cmdkey /generic:endpoint:https://splunk.acme.example:8088 /user:qordia /pass:<token>
+```
+
+A token alone is sent as the scheme the destination uses (`Splunk <token>` to Splunk, `Bearer
+<token>` to others); a value that starts with a scheme, such as `Basic ...`, is sent as it is.
+
+## Telemetry
+
+The machine policy `TelemetryMode` says how much the runtime sends to the collector that
+`TelemetryEndpoint` names, as OpenTelemetry over HTTP. Left out, it sends nothing.
+
+| Mode | What is sent |
+|---|---|
+| `off` | Nothing. |
+| `heartbeat` | Every 15 minutes, the versions of Qordia and WebView2, the operating system and the desk. |
+| `metrics` | The heartbeat and, every minute, the runtime's memory, processor time, windows and queues. |
+| `full` | The metrics, and a trace of each FDC3 call and platform call. |
+
+Telemetry names apps, never the user, and holds no context, token or document. When both the
+computer's policy and the user's set `TelemetryMode`, the lower applies. `TelemetryMode` does not
+cover audit records or crash reports.
+
+## Crash reports
+
+When the runtime or one of its webviews crashes, a minidump is kept in the runtime's `crashes`
+folder. WebView2 keeps the dumps of its own processes on the computer too, rather than sending
+them to Microsoft. The machine policy `CrashReportUrl` uploads them, as Crashpad sends minidumps; left
+out, they stay on the computer. Every user of the computer can read the URL, so a key in it must be
+one meant to be public, as a Sentry DSN's is; a secret token goes in the Credential Manager under
+`endpoint:` and the URL's origin, as for audit records. A minidump holds memory of the process that crashed, which may hold
+what a page showed.

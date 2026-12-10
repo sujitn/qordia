@@ -2,6 +2,13 @@
 import type {LocalMode} from './platform-manifest-v1';
 
 /**
+ * How much telemetry Qordia sends, from none to the most.
+ *
+ * This interface was referenced by `Policy`'s JSON-Schema
+ * via the `definition` "TelemetryMode".
+ */
+export type TelemetryMode = 'off' | 'heartbeat' | 'metrics' | 'full';
+/**
  * A list of strings. Once set, even empty, it applies: only what it names is allowed.
  *
  * This interface was referenced by `Policy`'s JSON-Schema
@@ -65,4 +72,20 @@ export interface Policy {
    * How long, in minutes, a desk keeps working when it cannot reach its identity provider, as when the network or a proxy is down, counted from when the provider last confirmed the session. Once this time is over and the provider has then been out of reach for a minute, the session expires, and the user signs in again once the provider answers. A desk that starts after this time asks the user to sign in too. A running desk that reaches its provider never locks for this. The desk checks 5 minutes before this time is over, and no more often than every 5 minutes: at 0, every restart asks the user to sign in, and under 10 a restart may; under 5, a session may last up to 6 minutes without the provider. Not set: no limit.
    */
   OfflineGraceMinutes?: number;
+  /**
+   * What Qordia sends to the Telemetry collector. off: nothing. heartbeat: every 15 minutes, the versions of Qordia and WebView2, the operating system and the desk. metrics: the heartbeat and, every minute, the runtime's memory, processor time, windows and queues. full: the metrics, and a trace of each FDC3 call and platform call. Telemetry never names the user, and never holds a context, a token or a document. When the computer's policy and the user's both set it, the lower applies. Not set: off. It does not cover audit records or crash reports, which have settings of their own.
+   */
+  TelemetryMode?: TelemetryMode;
+  /**
+   * The OpenTelemetry collector that telemetry goes to: the base URL of its OTLP/HTTP receiver, https, or http on localhost, such as https://otel.acme.example:4318/. Qordia posts protobuf to /v1/traces and /v1/metrics under it. If the collector wants a token, store it in the Windows Credential Manager as endpoint:<origin>, as docs/telemetry.md shows. Not set: no telemetry is sent. Computer policy only: a user's value is ignored.
+   */
+  TelemetryEndpoint?: string;
+  /**
+   * Where Qordia sends its audit records, beside the audit file it always keeps: each a URL. syslog+tls://host:6514 sends syslog over TLS (RFC 5424 and 5425), and syslog+tcp://host:514 sends it unencrypted. otlp+https://host:4318/ sends OpenTelemetry logs. splunk+https://host:8088/ sends to a Splunk HTTP Event Collector. https://host/path posts the records as JSON, one per line. http in place of https is allowed on localhost only. If one wants a token, store it in the Windows Credential Manager as endpoint:<origin>, as docs/telemetry.md shows. Telemetry Qordia sends does not apply to them. Computer policy only: a user's value is ignored.
+   */
+  AuditSinks?: Strings;
+  /**
+   * Where Qordia uploads its crash reports: a URL that takes minidumps as Crashpad sends them, in a multipart form, such as a Sentry project's minidump endpoint. A minidump holds memory of the process that crashed, which may hold what a page showed. Not set: crash reports stay on this computer, in the crashes folder, for qordia-shell --diagnostics. Every user of the computer can read the URL, so a key in it must be one meant to be public, as a Sentry DSN's is; a secret token goes in the Credential Manager, under endpoint: and the URL's origin. Telemetry Qordia sends does not apply to it. Computer policy only: a user's value is ignored.
+   */
+  CrashReportUrl?: string;
 }

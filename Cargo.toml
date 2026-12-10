@@ -18,6 +18,7 @@ qordia-adapter-policy = { path = "crates/qordia-adapter-policy" }
 qordia-adapter-postgres = { path = "crates/qordia-adapter-postgres" }
 qordia-adapter-sqlite = { path = "crates/qordia-adapter-sqlite" }
 qordia-adapter-tauri = { path = "crates/qordia-adapter-tauri" }
+qordia-audit = { path = "crates/qordia-audit" }
 qordia-auth = { path = "crates/qordia-auth" }
 qordia-core = { path = "crates/qordia-core" }
 qordia-fdc3 = { path = "crates/qordia-fdc3" }

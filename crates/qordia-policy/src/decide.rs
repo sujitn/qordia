@@ -2,6 +2,7 @@
 
 use qordia_manifest::{Issue, Issues, LocalMode};
 use qordia_modules::{ModuleId, admits};
+use qordia_types::audit_event_v1::{AuditPolicy, PolicyLevel};
 use qordia_types::policy_settings::SETTINGS;
 use std::time::Duration;
 
@@ -12,6 +13,7 @@ use crate::Read;
 use crate::error::{Level, PolicyError, Refusal};
 use crate::jws::Signature;
 use crate::settings::{Settings, Versions};
+use crate::telemetry::{AuditDestination, TelemetryMode, TelemetryPolicy};
 
 const SIGN_FIX: &str = "sign it with a key in ManifestSigningKeys (`qordia manifest sign`)";
 
@@ -37,8 +39,8 @@ pub struct Policies {
     /// Highest first: the machine's, then the user's.
     levels: Vec<Settings>,
     issues: Vec<Issue>,
-    /// Whether any level sets a setting Qordia knows.
-    managed: bool,
+    /// The settings Qordia knows that each level sets.
+    set: Vec<(Level, &'static str)>,
 }
 
 impl Policies {
@@ -50,12 +52,17 @@ impl Policies {
     pub fn parse(read: &Read) -> Result<Self, PolicyError> {
         let mut issues = Issues::default();
         let mut levels = Vec::with_capacity(2);
-        let mut managed = false;
+        let mut set = Vec::new();
         let read = [(Level::Machine, &read.machine), (Level::User, &read.user)];
         let read = read.map(|(level, policy)| policy.as_ref().map(|policy| (level, policy)));
         for (level, policy) in read.into_iter().flatten() {
             levels.push(Settings::read(level, policy, &mut issues)?);
-            managed |= SETTINGS.iter().any(|(name, _)| policy.get(name).is_some());
+            let known = SETTINGS.iter().map(|(name, _)| *name);
+            set.extend(
+                known
+                    .filter(|name| policy.get(name).is_some())
+                    .map(|name| (level, name)),
+            );
         }
         // Last, so that misspelt names at one level cannot crowd out what is wrong at either.
         for (level, policy) in read.into_iter().flatten() {
@@ -65,7 +72,7 @@ impl Policies {
         Ok(Self {
             levels,
             issues: issues.into_vec(),
-            managed,
+            set,
         })
     }
 
@@ -78,7 +85,29 @@ impl Policies {
     /// Whether any level sets a setting Qordia knows: otherwise the computer is not managed.
     #[must_use]
     pub fn is_managed(&self) -> bool {
-        self.managed
+        !self.set.is_empty()
+    }
+
+    /// What the audit record of this policy holds: the levels that set settings Qordia knows,
+    /// their names, never their values, and how many could not be read.
+    #[must_use]
+    pub fn audit(&self) -> AuditPolicy {
+        let mut levels: Vec<PolicyLevel> = (self.set.iter())
+            .map(|(level, _)| match level {
+                Level::Machine => PolicyLevel::Machine,
+                Level::User => PolicyLevel::User,
+            })
+            .collect();
+        levels.dedup();
+        let mut settings: Vec<String> = self.set.iter().map(|(_, name)| (*name).into()).collect();
+        settings.sort_unstable();
+        settings.dedup();
+        let issues = u64::try_from(self.issues.len()).unwrap_or(u64::MAX);
+        AuditPolicy {
+            levels,
+            settings,
+            issues: (issues > 0).then_some(issues),
+        }
     }
 
     /// Whether this version of Qordia may run. A pre-release counts as its release.
@@ -246,6 +275,34 @@ impl Policies {
     pub fn client_certificate_issuers(&self) -> Vec<&str> {
         let issuers = self.levels.iter().flat_map(|s| &s.client_issuers);
         issuers.map(String::as_str).collect()
+    }
+
+    /// The telemetry the runtime sends, or `None` for none: as much as the lowest
+    /// `TelemetryMode` any level sets, to the computer's `TelemetryEndpoint`.
+    #[must_use]
+    pub fn telemetry(&self) -> Option<TelemetryPolicy> {
+        let mode = self.levels.iter().filter_map(|s| s.telemetry_mode).min()?;
+        let endpoint = self
+            .levels
+            .iter()
+            .find_map(|s| s.telemetry_endpoint.clone())?;
+        (mode != TelemetryMode::Off).then_some(TelemetryPolicy { mode, endpoint })
+    }
+
+    /// Where audit records go beside the audit file: `AuditSinks`, which only the computer's
+    /// policy sets.
+    #[must_use]
+    pub fn audit_destinations(&self) -> Vec<&AuditDestination> {
+        self.levels
+            .iter()
+            .flat_map(|s| &s.audit_destinations)
+            .collect()
+    }
+
+    /// Where crash reports go: `CrashReportUrl`, which only the computer's policy sets.
+    #[must_use]
+    pub fn crash_report_url(&self) -> Option<&Url> {
+        self.levels.iter().find_map(|s| s.crash_report_url.as_ref())
     }
 
     /// How long a desk keeps working when it cannot reach its identity provider: the

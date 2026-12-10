@@ -17,11 +17,13 @@ pub mod fakes;
 mod jws;
 mod prefix;
 mod settings;
+mod telemetry;
 
 use serde_json::Value;
 
 pub use decide::{ModuleOrigin, Policies};
 pub use error::{Level, PolicyError, Refusal};
+pub use telemetry::{AuditDestination, TelemetryMode, TelemetryPolicy};
 
 /// The policy each level sets: its settings as a JSON object in the shape of
 /// `schemas/policy.v1.json`, such as `{"DevToolsEnabled": false}`, or `None` when it sets none.

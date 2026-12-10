@@ -6,3 +6,4 @@ mod node_signed;
 mod properties;
 mod settings;
 mod support;
+mod telemetry;

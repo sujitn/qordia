@@ -169,11 +169,17 @@ pub enum Limit {
     /// Most connections waiting at once for Windows to name a server's proxies. Past them, a
     /// connection takes the fixed proxies.
     ProxyLookups,
+    /// Most audit records of one type about one app or module in a minute. Past them, one record
+    /// at the end of the minute counts the rest.
+    AuditRepeats,
+    /// Most apps and modules whose audit records are being counted at once. Past them, records
+    /// about others are not held back.
+    AuditSubjects,
 }
 
 impl Limit {
     /// Every limit, so tests can hit each one.
-    pub const ALL: [Self; 75] = [
+    pub const ALL: [Self; 77] = [
         Self::ContextPayloadBytes,
         Self::ListenersPerChannel,
         Self::WindowsPerApp,
@@ -249,6 +255,8 @@ impl Limit {
         Self::ProxyBypassEntries,
         Self::CachedRoutes,
         Self::ProxyLookups,
+        Self::AuditRepeats,
+        Self::AuditSubjects,
     ];
 
     /// The largest allowed value.
@@ -301,7 +309,8 @@ impl Limit {
             | Self::DocumentsPerPage
             | Self::UnsyncedDocuments
             | Self::Tunnels
-            | Self::CachedRoutes => 256,
+            | Self::CachedRoutes
+            | Self::AuditSubjects => 256,
             Self::DocumentDepth => 120,
             Self::StateDepth | Self::ClientCertificates => 100,
             Self::Workspaces
@@ -331,6 +340,7 @@ impl Limit {
             | Self::PendingNotifications
             | Self::ProxyLookups => 16,
             Self::InterceptorsPerChain | Self::ProxiesPerAnswer => 8,
+            Self::AuditRepeats => 10,
             Self::Redirects | Self::SystemNotifications | Self::ProxyRequests => 5,
             Self::NotificationButtons => 4,
             _ => 0,

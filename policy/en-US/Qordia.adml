@@ -17,8 +17,12 @@
       <string id="AllowedRuntimeVersions_Explain">The versions of Qordia that may run, as a semver range such as &gt;=0.4, &lt;0.6. Any other version refuses to start. A pre-release counts as its release.</string>
       <string id="AllowedStateServices">State services desks may use</string>
       <string id="AllowedStateServices_Explain">The URLs of the state services desks may keep layouts and state in. One ending in / allows its whole folder.</string>
+      <string id="AuditSinks">Where audit records go</string>
+      <string id="AuditSinks_Explain">Where Qordia sends its audit records, beside the audit file it always keeps: each a URL. syslog+tls://host:6514 sends syslog over TLS (RFC 5424 and 5425), and syslog+tcp://host:514 sends it unencrypted. otlp+https://host:4318/ sends OpenTelemetry logs. splunk+https://host:8088/ sends to a Splunk HTTP Event Collector. https://host/path posts the records as JSON, one per line. http in place of https is allowed on localhost only. If one wants a token, store it in the Windows Credential Manager as endpoint:&lt;origin&gt;, as docs/telemetry.md shows. Telemetry Qordia sends does not apply to them. Computer policy only: a user's value is ignored.</string>
       <string id="ClientCertificateIssuers">Client certificates Qordia may present</string>
       <string id="ClientCertificateIssuers_Explain">The certificate authorities whose client certificates Qordia may present when a server asks for one, each a part of the issuer's name, such as Acme Issuing CA. Qordia takes a certificate from the user's personal store that is valid, has its private key, and may authenticate a client, and of those the one that expires last. Not set: Qordia presents none. Windows only for now. Computer policy only: a user's value is ignored.</string>
+      <string id="CrashReportUrl">Where crash reports go</string>
+      <string id="CrashReportUrl_Explain">Where Qordia uploads its crash reports: a URL that takes minidumps as Crashpad sends them, in a multipart form, such as a Sentry project's minidump endpoint. A minidump holds memory of the process that crashed, which may hold what a page showed. Not set: crash reports stay on this computer, in the crashes folder, for qordia-shell --diagnostics. Every user of the computer can read the URL, so a key in it must be one meant to be public, as a Sentry DSN's is; a secret token goes in the Credential Manager, under endpoint: and the URL's origin. Telemetry Qordia sends does not apply to it. Computer policy only: a user's value is ignored.</string>
       <string id="CustomCAs">More certificate authorities Qordia trusts</string>
       <string id="CustomCAs_Explain">Certificate authorities that Qordia's own requests trust, beside those this computer trusts: each a certificate as the base64 of its DER, the body of a PEM file on one line. Pages in desks trust only the computer's certificate store, so put a CA that inspects TLS there as well. Computer policy only: a user's value is ignored.</string>
       <string id="DevToolsEnabled">Allow developer mode</string>
@@ -35,6 +39,14 @@
       <string id="StateLocalMode_Explain">How much of its layouts and state a desk may keep on this computer. With memory, they stay off the disk whatever the desk's manifest says, and come back only from the state service. What a desk kept on disk before is not removed.</string>
       <string id="StateLocalMode_cache">cache</string>
       <string id="StateLocalMode_memory">memory</string>
+      <string id="TelemetryEndpoint">Telemetry collector</string>
+      <string id="TelemetryEndpoint_Explain">The OpenTelemetry collector that telemetry goes to: the base URL of its OTLP/HTTP receiver, https, or http on localhost, such as https://otel.acme.example:4318/. Qordia posts protobuf to /v1/traces and /v1/metrics under it. If the collector wants a token, store it in the Windows Credential Manager as endpoint:&lt;origin&gt;, as docs/telemetry.md shows. Not set: no telemetry is sent. Computer policy only: a user's value is ignored.</string>
+      <string id="TelemetryMode">Telemetry Qordia sends</string>
+      <string id="TelemetryMode_Explain">What Qordia sends to the Telemetry collector. off: nothing. heartbeat: every 15 minutes, the versions of Qordia and WebView2, the operating system and the desk. metrics: the heartbeat and, every minute, the runtime's memory, processor time, windows and queues. full: the metrics, and a trace of each FDC3 call and platform call. Telemetry never names the user, and never holds a context, a token or a document. When the computer's policy and the user's both set it, the lower applies. Not set: off. It does not cover audit records or crash reports, which have settings of their own.</string>
+      <string id="TelemetryMode_off">off</string>
+      <string id="TelemetryMode_heartbeat">heartbeat</string>
+      <string id="TelemetryMode_metrics">metrics</string>
+      <string id="TelemetryMode_full">full</string>
     </stringTable>
     <presentationTable>
       <presentation id="AllowedManifestUrls"><listBox refId="AllowedManifestUrls">Desks Qordia may open</listBox></presentation>
@@ -42,11 +54,15 @@
       <presentation id="AllowedModules"><listBox refId="AllowedModules">Modules desks may run</listBox></presentation>
       <presentation id="AllowedRuntimeVersions"><textBox refId="AllowedRuntimeVersions"><label>Qordia versions allowed</label></textBox></presentation>
       <presentation id="AllowedStateServices"><listBox refId="AllowedStateServices">State services desks may use</listBox></presentation>
+      <presentation id="AuditSinks"><listBox refId="AuditSinks">Where audit records go</listBox></presentation>
       <presentation id="ClientCertificateIssuers"><listBox refId="ClientCertificateIssuers">Client certificates Qordia may present</listBox></presentation>
+      <presentation id="CrashReportUrl"><textBox refId="CrashReportUrl"><label>Where crash reports go</label></textBox></presentation>
       <presentation id="CustomCAs"><listBox refId="CustomCAs">More certificate authorities Qordia trusts</listBox></presentation>
       <presentation id="ManifestSigningKeys"><listBox refId="ManifestSigningKeys">Keys that sign desks</listBox></presentation>
       <presentation id="OfflineGraceMinutes"><decimalTextBox refId="OfflineGraceMinutes">Minutes a desk works offline</decimalTextBox></presentation>
       <presentation id="StateLocalMode"><dropdownList refId="StateLocalMode" noSort="true">What state desks may keep on disk</dropdownList></presentation>
+      <presentation id="TelemetryEndpoint"><textBox refId="TelemetryEndpoint"><label>Telemetry collector</label></textBox></presentation>
+      <presentation id="TelemetryMode"><dropdownList refId="TelemetryMode" noSort="true">Telemetry Qordia sends</dropdownList></presentation>
     </presentationTable>
   </resources>
 </policyDefinitionResources>

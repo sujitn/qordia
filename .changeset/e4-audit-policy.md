@@ -1,0 +1,22 @@
+---
+'@qordia/protocol': minor
+---
+
+`@qordia/protocol` has the audit record, `AuditRecord`, from `schemas/audit-event.v1.json`: what
+the runtime and storage services did that IT may have to account for, with no token, context or
+document in it (see `docs/telemetry.md`).
+
+`Policy` has four more settings (see `docs/policy.md`):
+- `TelemetryMode`: `off`, `heartbeat`, `metrics` or `full`. The lowest any level sets wins, and
+  left out, it is `off`.
+- `TelemetryEndpoint`: the OpenTelemetry collector telemetry goes to.
+- `AuditSinks`: where audit records go beside the runtime's audit file: syslog over TLS or TCP,
+  OpenTelemetry logs, a Splunk HTTP Event Collector, or JSON lines posted to a URL.
+- `CrashReportUrl`: where crash reports are uploaded.
+
+The last three send data off the computer, so only machine policy sets them: a user's value is
+ignored.
+
+The runtime's log hides the user, the query's values and the fragment of every URL in it, as audit
+records do. WebView2 no longer sends the crash dumps of a desk's webviews to Microsoft: they stay
+on the computer.

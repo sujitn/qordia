@@ -86,7 +86,13 @@ fn nothing_set_allows_everything() {
 
 #[test]
 fn settings_that_grant_come_from_the_computer_only() {
-    let user = json!({ "CustomCAs": [ca()], "ClientCertificateIssuers": ["Other CA"] });
+    let user = json!({
+        "CustomCAs": [ca()],
+        "ClientCertificateIssuers": ["Other CA"],
+        "TelemetryEndpoint": "https://otel.other.example/",
+        "AuditSinks": ["https://audit.other.example/"],
+        "CrashReportUrl": "https://crashes.other.example/",
+    });
     let both = levels(
         Some(json!({ "CustomCAs": [ca()], "ClientCertificateIssuers": ["Acme CA"] })),
         Some(user.clone()),

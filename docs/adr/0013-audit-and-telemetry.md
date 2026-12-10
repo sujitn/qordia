@@ -19,8 +19,10 @@ context or a document off the computer, and none of it may go anywhere IT did no
 ### Audit records
 
 `schemas/audit-event.v1.json` is the record. Its schema is closed: each field is a name, an id, a
-version or a URL without its user, query and fragment. The one free text, `reason`, goes through
-`qordia_core::redact`, the M4 redaction, and is cut to 1024 characters. The record has no field
+version or a URL without its user, query and fragment. The one free text, `reason`, and where a
+module comes from go through `qordia_core::redact`, the M4 redaction, which now also hides a URL's
+user, query values and fragment in any text, logs included; a reason is then cut to 1024
+characters. The record has no field
 for a context, a token, a document, a manifest or a policy value, so none can be put in one.
 
 The domain crate `qordia-audit` owns the record. An `Event` is typed; `Auditor::record` makes its

@@ -4110,6 +4110,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "qordia-audit"
+version = "0.0.0"
+dependencies = [
+ "proptest",
+ "qordia-audit",
+ "qordia-core",
+ "qordia-manifest",
+ "qordia-types",
+ "serde_json",
+ "sha2",
+ "url",
+]
+
+[[package]]
 name = "qordia-auth"
 version = "0.0.0"
 dependencies = [
@@ -4216,6 +4230,7 @@ dependencies = [
  "qordia-policy",
  "qordia-types",
  "semver",
+ "serde",
  "serde_json",
  "thiserror 2.0.21",
  "url",

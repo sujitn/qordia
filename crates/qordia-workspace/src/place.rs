@@ -2,7 +2,7 @@
 
 use core::fmt;
 
-use qordia_core::{Id, IdKind};
+use qordia_core::{Id, IdKind, hex};
 use qordia_types::state_v1::{DocumentKind, DocumentScope};
 use sha2::{Digest, Sha256};
 
@@ -34,7 +34,7 @@ impl UserKey {
         hash.update(issuer);
         hash.update(subject);
         let hash = hash.finalize();
-        Self(hash.iter().map(|byte| format!("{byte:02x}")).collect())
+        Self(hex(&hash).into())
     }
 
     /// Who uses a desk that nobody signs in to. No user of a provider has this key.
