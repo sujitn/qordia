@@ -8,3 +8,6 @@ place, never the document or the token. `createStorageServer` takes an `audit` o
 instead (see `docs/telemetry.md`). A request that the database takes too long over is now
 answered with the code `timeout`, not `unavailable`, still as 503: a write or delete may still be
 done.
+
+Its log, one line for each request, and the line that says where it listens, are now on stderr, so
+stdout holds only audit records.

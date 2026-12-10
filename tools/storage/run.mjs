@@ -6,6 +6,7 @@
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { createInterface } from 'node:readline';
 
 import { toSegment } from '@qordia/protocol/storage';
 import { testIssuer } from '@qordia/storage-conformance';
@@ -27,6 +28,7 @@ const ANSWER = 30_000;
 /** @typedef {{ name: string, url: string, stop: () => void, lines: string[] }} Service */
 /** @typedef {import('./databases.mjs').Env} Env */
 /** @typedef {import('./databases.mjs').Database} Database */
+/** @typedef {import('../runtime/audit.mjs').AuditRecord} AuditRecord */
 
 const named = process.argv.slice(2);
 const chosen = DATABASES.filter(({ provider }) => named.length === 0 || named.includes(provider));
@@ -129,13 +131,7 @@ async function start(name, command, args, env) {
   });
   /** @type {string[]} */
   const lines = [];
-  let rest = '';
-  child.stdout.setEncoding('utf8');
-  child.stdout.on('data', (/** @type {string} */ chunk) => {
-    const parts = (rest + chunk).split('\n');
-    rest = parts.pop() ?? '';
-    lines.push(...parts);
-  });
+  createInterface({ input: child.stdout }).on('line', (line) => lines.push(line));
   const url = `http://${listen}`;
   const stop = () => {
     child.kill();
@@ -178,22 +174,21 @@ async function conform(service) {
 
 /**
  * The audit records that `service` wrote on stdout as the suite ran: of writes, deletes and
- * refusals, and never with a token, which as a JWT starts with `eyJ`.
+ * refusals, nothing but records, and never a token, which as a JWT starts with `eyJ`.
  * @param {Service} service
  */
 async function audited(service) {
   const wanted = ['storage.written', 'storage.deleted', 'storage.refused'];
-  const types = () =>
-    new Set(
-      service.lines
-        .filter((line) => line.startsWith('{'))
-        .map((line) => {
-          /** @type {unknown} */
-          const record = JSON.parse(line);
-          return /** @type {{ type: string }} */ (record).type;
-        }),
+  const all = () => {
+    const types = new Set(
+      service.lines.map((line) => {
+        /** @type {unknown} */
+        const record = JSON.parse(line);
+        return /** @type {AuditRecord} */ (record).type;
+      }),
     );
-  const all = () => Promise.resolve(wanted.every((type) => types().has(type)) || undefined);
+    return Promise.resolve(wanted.every((type) => types.has(type)) || undefined);
+  };
   await poll(all, ANSWER, `records of ${wanted.join(', ')}`);
   ok(!service.lines.some((line) => line.includes('eyJ')), 'a token is on stdout');
 }

@@ -22,9 +22,12 @@ const ORIGIN = {
   machine: { name: hostname(), os: `${type()} ${release()}` },
 } as const;
 
-/** Writes `record` on stdout as one line of JSON. */
+/**
+ * Writes `record` on stdout as one line of JSON, through `console`, which goes on when stdout is
+ * closed.
+ */
 export function toStdout(record: AuditRecord): void {
-  process.stdout.write(`${JSON.stringify(record)}\n`);
+  console.log(JSON.stringify(record));
 }
 
 /**
@@ -56,17 +59,10 @@ export function recordOf(
 
 /** The desk and the place that the path `[v1, desk, scope, kind, key]` names, for a record. */
 function named([, desk, scope, kind, key]: string[]): Pick<AuditRecord, 'desk' | 'storage'> {
-  const id = spelled(() => deskOf(desk));
-  const document = spelled(() => keyOf('the key', key));
-  if (id === undefined || !isDocumentScope(scope) || !isDocumentKind(kind) || !document) return {};
-  return { desk: { id }, storage: { scope, kind, key: document } };
-}
-
-/** What `read` gives, or `undefined` if what it reads is not spelled as the protocol spells it. */
-function spelled(read: () => string): string | undefined {
+  if (!isDocumentScope(scope) || !isDocumentKind(kind)) return {};
   try {
-    return read();
+    return { desk: { id: deskOf(desk) }, storage: { scope, kind, key: keyOf('the key', key) } };
   } catch {
-    return undefined;
+    return {};
   }
 }

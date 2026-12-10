@@ -69,14 +69,9 @@ impl Records {
         }
     }
 
-    /// Records the `change` `asked`, done or refused as `answer` says. It waits while the records
-    /// before it are written.
-    pub(crate) async fn record<T>(
-        &self,
-        asked: Asked,
-        change: Change,
-        answer: &Result<T, Refusal>,
-    ) {
+    /// Records the `change` `asked`, done, or `refused`. It waits while the records before it are
+    /// written.
+    pub(crate) async fn record(&self, asked: Asked, change: Change, refused: Option<&Refusal>) {
         let place = asked.document.as_ref().and_then(|(place, key)| {
             let (scope, kind) = place.synced()?;
             let key = key.as_str();
@@ -86,15 +81,16 @@ impl Records {
                 key,
             })
         });
-        let event = match (answer, place, change) {
-            (Err(refusal), place, _) => Event::StorageRefused {
+        let named = "a request is done only at a synced place it names";
+        debug_assert!(refused.is_some() || place.is_some(), "{named}");
+        let event = match (refused, place, change) {
+            (Some(refusal), place, _) => Event::StorageRefused {
                 place,
                 code: refusal.code(),
             },
-            (Ok(_), Some(place), Change::Write) => Event::StorageWritten(place),
-            (Ok(_), Some(place), Change::Delete) => Event::StorageDeleted(place),
-            // A request is done only at a place it names, and every such place is synced.
-            (Ok(_), None, _) => return,
+            (None, Some(place), Change::Write) => Event::StorageWritten(place),
+            (None, Some(place), Change::Delete) => Event::StorageDeleted(place),
+            (None, None, _) => return tracing::error!("{named}, so it is not recorded"),
         };
         let desk = asked.document.as_ref().map(|(place, _)| AuditDesk {
             id: place.desk.as_str().to_owned(),

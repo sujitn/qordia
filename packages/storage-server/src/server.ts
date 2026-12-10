@@ -28,13 +28,13 @@ export interface StorageServerOptions {
   readonly keys?: string;
   /** A certificate and its key, in PEM, to serve HTTPS rather than HTTP. */
   readonly tls?: { readonly cert: string; readonly key: string };
-  /** Hears a line for each request, without tokens, keys or documents. */
+  /** Hears a line for each request, without tokens, keys or documents. By default, on stderr. */
   readonly log?: (line: string) => void;
   /**
    * Hears the audit record of each document written or deleted, and of each write or delete
    * refused, by place and never by document. By default, a line of JSON each on stdout.
    */
-  readonly audit?: (record: AuditRecord) => void;
+  readonly audit?: (record: AuditRecord) => void | Promise<void>;
 }
 
 /** What a log may say of a path. */
@@ -53,7 +53,7 @@ export function createStorageServer(options: StorageServerOptions): Server {
   const log =
     options.log ??
     ((line: string) => {
-      console.log(line);
+      console.error(line);
     });
   const audit = options.audit ?? toStdout;
   const service: Service = { provider: options.provider, streams: new Streams() };
@@ -75,7 +75,7 @@ export function createStorageServer(options: StorageServerOptions): Server {
     }
     try {
       const record = recordOf(issuer, request.method, url, who, code);
-      if (record !== undefined) audit(record);
+      if (record !== undefined) await audit(record);
     } catch (error) {
       log(`cannot record a request: ${String(error)}`);
     }

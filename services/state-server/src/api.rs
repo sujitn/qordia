@@ -22,6 +22,7 @@ use qordia_workspace::{
     put,
 };
 use serde::Deserialize;
+use tokio::sync::Semaphore;
 use tokio::sync::broadcast::{Receiver, Sender};
 use tokio::time::{Instant, timeout_at};
 
@@ -43,6 +44,8 @@ struct Service {
     /// Who listens for changes to the documents of one user on one desk.
     listeners: Mutex<HashMap<(PlatformId, Owner), Sender<DocumentChanged>>>,
     records: Records,
+    /// A permit for each write and delete under way.
+    changing: Arc<Semaphore>,
 }
 
 type Shared = State<Arc<Service>>;
@@ -61,6 +64,7 @@ pub(crate) fn router(
         access: Arc::new(access),
         listeners: Mutex::default(),
         records,
+        changing: Arc::new(Semaphore::new(Limit::QueueDepth.max())),
     };
     let document = get(read).put(write).delete(remove);
     Router::new()
@@ -196,12 +200,9 @@ async fn list(
 async fn read(
     State(service): Shared,
     user: User,
-    Path([desk, scope, kind, key]): Path<[String; 4]>,
+    Path(path): Path<[String; 4]>,
 ) -> Result<Response, Refusal> {
-    let (place, key) = (
-        user.place(&desk, &scope, &kind)?,
-        parsed("the key", &key, Key::parse)?,
-    );
+    let (place, key) = document(user, &path)?;
     let answer = service.with(move |store| {
         let stored = store.read(&place, &key)?.ok_or(Refusal::NotFound)?;
         let etag = [(header::ETAG, quoted(&stored.etag))];
@@ -210,38 +211,59 @@ async fn read(
     answer.await
 }
 
+/// The document that `user` names at `path`.
+fn document(user: User, [desk, scope, kind, key]: &[String; 4]) -> Result<(Place, Key), Refusal> {
+    Ok((
+        user.place(desk, scope, kind)?,
+        parsed("the key", key, Key::parse)?,
+    ))
+}
+
 /// Who sent a write or delete to `path`, once their token is verified, and the document it names,
 /// or why there is none.
 fn target(
     user: Result<User, Refusal>,
-    [desk, scope, kind, key]: &[String; 4],
+    path: &[String; 4],
 ) -> (Asked, Result<(Place, Key), Refusal>) {
-    let user = match user {
-        Ok(user) => user,
-        Err(refusal) => {
-            let asked = Asked {
-                user: None,
-                document: None,
-            };
-            return (asked, Err(refusal));
-        }
-    };
-    let id = user.id.clone();
-    let place = user.place(desk, scope, kind);
-    let document = place.and_then(|place| Ok((place, parsed("the key", key, Key::parse)?)));
+    let id = user.as_ref().ok().map(|user| user.id.clone());
+    let document = user.and_then(|user| document(user, path));
     let asked = Asked {
-        user: Some(id),
+        user: id,
         document: document.as_ref().ok().cloned(),
     };
     (asked, document)
 }
 
-/// Runs `work` to its end, even if the client goes away, so that what it does is on record.
-async fn to_the_end<T: Send + 'static>(
-    work: impl Future<Output = Result<T, Refusal>> + Send + 'static,
-) -> Result<T, Refusal> {
-    let done = tokio::spawn(work).await;
-    done.map_err(|error| Refusal::from(StoreError::unavailable(&error)))?
+/// Does `work` on the document that `user` names at `path`, to its end even if the client goes
+/// away, and records the `change` it made or was refused. A slow reader of the records holds up the
+/// writes and deletes under way, and past [`Limit::QueueDepth`] of them, more are refused.
+async fn recorded<T, F>(
+    service: Arc<Service>,
+    user: Result<User, Refusal>,
+    path: [String; 4],
+    change: Change,
+    work: impl FnOnce(Arc<Service>, Result<(Place, Key), Refusal>) -> F + Send + 'static,
+) -> Result<T, Refusal>
+where
+    T: Send + 'static,
+    F: Future<Output = Result<T, Refusal>> + Send + 'static,
+{
+    let busy = |_| StoreError::Unavailable("too many writes and deletes are under way".to_owned());
+    let permit = Arc::clone(&service.changing)
+        .try_acquire_owned()
+        .map_err(busy)?;
+    let done = tokio::spawn(async move {
+        let (asked, document) = target(user, &path);
+        let answer = work(Arc::clone(&service), document).await;
+        service
+            .records
+            .record(asked, change, answer.as_ref().err())
+            .await;
+        drop(permit);
+        answer
+    });
+    done.await
+        .map_err(|error| StoreError::unavailable(&error))?
 }
 
 /// The answer to a write: no content, and the document's new `ETag`.
@@ -254,24 +276,21 @@ async fn write(
     headers: HeaderMap,
     body: Body,
 ) -> Result<Written, Refusal> {
-    to_the_end(async move {
-        let (asked, document) = target(user, &path);
-        let answer = put_document(&service, document, &headers, body).await;
-        service.records.record(asked, Change::Write, &answer).await;
-        answer
-    })
-    .await
+    let work = move |service: Arc<Service>, document| async move {
+        put_document(&service, document, headers, body).await
+    };
+    recorded(service, user, path, Change::Write, work).await
 }
 
 async fn put_document(
     service: &Service,
     document: Result<(Place, Key), Refusal>,
-    headers: &HeaderMap,
+    headers: HeaderMap,
     body: Body,
 ) -> Result<Written, Refusal> {
     let (place, key) = document?;
     place.check_writable()?;
-    let expected = expected(headers)?;
+    let expected = expected(&headers)?;
     let body = to_bytes(body, Limit::DocumentBytes.max()).await;
     let body = body.map_err(|_| Refusal::TooLong)?;
     let at = place.clone();
@@ -291,23 +310,20 @@ async fn remove(
     Path(path): Path<[String; 4]>,
     headers: HeaderMap,
 ) -> Result<StatusCode, Refusal> {
-    to_the_end(async move {
-        let (asked, document) = target(user, &path);
-        let answer = delete_document(&service, document, &headers).await;
-        service.records.record(asked, Change::Delete, &answer).await;
-        answer
-    })
-    .await
+    let work = move |service: Arc<Service>, document| async move {
+        delete_document(&service, document, headers).await
+    };
+    recorded(service, user, path, Change::Delete, work).await
 }
 
 async fn delete_document(
     service: &Service,
     document: Result<(Place, Key), Refusal>,
-    headers: &HeaderMap,
+    headers: HeaderMap,
 ) -> Result<StatusCode, Refusal> {
     let (place, key) = document?;
     place.check_writable()?;
-    let Expected::Is(etag) = expected(headers)? else {
+    let Expected::Is(etag) = expected(&headers)? else {
         return Err(Refusal::Unconditional);
     };
     let at = place.clone();

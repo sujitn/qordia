@@ -56,7 +56,7 @@ fn serve() -> Result<(), Box<dyn Error>> {
         issuer,
         audience: setting("QORDIA_AUDIENCE")?,
         fetch: HttpFetch::new(&Network::new(&[], &[])?, FETCH_TIMEOUT)?,
-        clock: clock.clone(),
+        clock,
         keys: Mutex::new(Keys {
             asked: Timestamp::EPOCH,
             document: None,

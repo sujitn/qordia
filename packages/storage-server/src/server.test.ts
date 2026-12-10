@@ -35,7 +35,9 @@ async function serve(
     issuer: issuer.issuer,
     audience: AUDIENCE,
     log: (line) => lines.push(line),
-    audit: (record) => records.push(record),
+    audit: (record) => {
+      records.push(record);
+    },
     ...options,
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -221,9 +223,12 @@ describe("the storage server's audit records", () => {
 });
 
 describe('a storage server whose audit records fail', () => {
-  it('logs a record it cannot give, and goes on answering', async () => {
+  it('logs a record it cannot give, thrown or rejected, and goes on answering', async () => {
+    let calls = 0;
     const audit = () => {
-      throw new Error('the sink is full');
+      calls += 1;
+      if (calls === 1) throw new Error('the sink is full');
+      return Promise.reject(new Error('the sink is full'));
     };
     const { lines } = await serve(
       new MemoryProvider(),

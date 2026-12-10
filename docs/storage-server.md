@@ -54,15 +54,13 @@ A segment of a path can be 342 characters long, so a proxy on IIS or HTTP.sys ne
 A desk uses a connection again only within a second of its last request, so a proxy or load
 balancer in front must keep an idle connection open for longer than that.
 
-The server logs one line for each request: the method, the path with desks and keys as `*`, the
-status and the time it took. When something goes wrong in the database, desks hear only that the
-service has a problem, and the log says what it was.
+The server logs on standard error, one line for each request: the method, the path with desks and
+keys as `*`, the status and the time it took. When something goes wrong in the database, desks hear
+only that the service has a problem, and the log says what it was.
 
-On standard output too, the server writes an audit record, one line of JSON, for each document it
-writes or deletes, and for each write or delete it refuses: who, from the verified token, the desk
-and the place, never the document or the token (see `docs/telemetry.md`). `createStorageServer`
-hands them to its `audit` option instead, if one is given; if that option throws, the server logs
-it and goes on.
+On standard output, the server writes its audit records (see `docs/telemetry.md`).
+`createStorageServer` hands them to its `audit` option instead, if one is given; if that option
+throws or rejects, the server logs it and goes on.
 
 The server tells a desk of a change only if both are on the same replica. Desks on others see it
 within a minute.

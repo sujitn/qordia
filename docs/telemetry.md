@@ -68,7 +68,8 @@ is the one to rely on.
 
 `@qordia/storage-server` and the Rust state service write a record for each document they write or
 delete, and for each write or delete they refuse, as one line of JSON on standard output, where
-their platform collects it (`docker logs`, or the cluster's log collector). The records have no
+their platform collects it (`docker logs`, or the cluster's log collector). Nothing else goes there:
+they log on standard error. The records have no
 chain, so `qordia audit verify` is for the runtime's files only. The user is the token's issuer and
 subject, once the token is verified. A request refused before that names no user, desk or place, so
 whoever sends one cannot choose what its record says. Otherwise the desk and the place, its scope,
@@ -77,9 +78,10 @@ and no `reason`. Reads are not recorded, nor is the document or the token.
 
 A write or a delete that the database takes too long over is refused with the code `timeout`: the
 database may still finish it. The state service finishes a write or a delete and records it even if
-the desk goes away first. Its records wait in a queue of 1,024 for standard output; while the queue
-is full, writes and deletes wait for room, and reads go on. Records still in the queue when the
-service is stopped are lost.
+the desk goes away first. Its records wait in a queue of 1,024 for standard output. While the queue
+is full, writes and deletes wait for room and reads go on; once 1,024 writes and deletes are under
+way, it answers more with 503 until the queue drains. Records still in the queue when the service is
+stopped are lost.
 
 ### Sending records to a SIEM
 

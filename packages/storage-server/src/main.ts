@@ -51,7 +51,7 @@ const server = createStorageServer({
 const listen = process.env['QORDIA_LISTEN'] ?? '127.0.0.1:8787';
 const { host, port } = address(listen);
 server.listen(port, host, () => {
-  console.log(`listening on ${listen}`);
+  console.error(`listening on ${listen}`);
 });
 // Requests under way finish. Streams of changes never do, so they end after a while, and their desks
 // connect again, to another replica.
