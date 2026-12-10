@@ -5,7 +5,7 @@ import type { StorageProvider } from '@qordia/storage-provider-kit';
 
 import type { Who } from './access';
 import type { Streams } from './events';
-import { Refusal, json, notFound, unavailable } from './refusal';
+import { Refusal, json, notFound } from './refusal';
 import { deskOf, documentOf, expected, ifMatch, keyOf, placeOf } from './rules';
 
 /** How long a provider may take to answer, in ms. */
@@ -36,7 +36,7 @@ async function within<T>(work: Promise<T>): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
-      reject(unavailable('the database takes too long'));
+      reject(new Refusal(503, 'timeout', 'the database takes too long'));
     }, PATIENCE);
   });
   try {

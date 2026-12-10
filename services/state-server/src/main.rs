@@ -7,6 +7,7 @@
 
 mod access;
 mod api;
+mod audit;
 mod refusal;
 #[cfg(test)]
 mod tests;
@@ -24,6 +25,7 @@ use qordia_core::{Clean, Clock, Timestamp, describe};
 use tokio::net::TcpListener;
 
 use access::{Access, Keys};
+use audit::{Records, to_stdout};
 
 struct SystemClock;
 
@@ -47,17 +49,20 @@ fn serve() -> Result<(), Box<dyn Error>> {
     let setting = |name| env::var(name).map_err(|_| format!("{name} is not set"));
     // Opened and dropped outside the tasks, as the Postgres client may not block one.
     let store = Arc::new(PostgresStore::open(&setting("DATABASE_URL")?)?);
+    let clock = Arc::new(SystemClock);
+    let issuer = setting("QORDIA_ISSUER")?;
+    let records = Records::new(issuer.clone(), clock.clone(), to_stdout()?);
     let access = Access {
-        issuer: setting("QORDIA_ISSUER")?,
+        issuer,
         audience: setting("QORDIA_AUDIENCE")?,
         fetch: HttpFetch::new(&Network::new(&[], &[])?, FETCH_TIMEOUT)?,
-        clock: Arc::new(SystemClock),
+        clock: clock.clone(),
         keys: Mutex::new(Keys {
             asked: Timestamp::EPOCH,
             document: None,
         }),
     };
-    let service = api::router(store.id()?, store.clone(), access);
+    let service = api::router(store.id()?, store.clone(), access, records);
     let listen = setting("QORDIA_LISTEN")?;
     tokio::runtime::Runtime::new()?.block_on(async {
         let listener = TcpListener::bind(&listen).await?;

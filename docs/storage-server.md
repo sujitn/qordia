@@ -58,6 +58,12 @@ The server logs one line for each request: the method, the path with desks and k
 status and the time it took. When something goes wrong in the database, desks hear only that the
 service has a problem, and the log says what it was.
 
+On standard output too, the server writes an audit record, one line of JSON, for each document it
+writes or deletes, and for each write or delete it refuses: who, from the verified token, the desk
+and the place, never the document or the token (see `docs/telemetry.md`). `createStorageServer`
+hands them to its `audit` option instead, if one is given; if that option throws, the server logs
+it and goes on.
+
 The server tells a desk of a change only if both are on the same replica. Desks on others see it
 within a minute.
 

@@ -6,10 +6,12 @@ import {
 } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 
+import type { AuditRecord, ErrorCode } from '@qordia/protocol';
 import { documentKinds, documentScopes } from '@qordia/protocol/storage';
 import type { StorageProvider } from '@qordia/storage-provider-kit';
 
-import { access } from './access';
+import { type Who, access } from './access';
+import { recordOf, toStdout } from './audit';
 import { Streams } from './events';
 import { refuse } from './refusal';
 import { type Service, route } from './routes';
@@ -28,6 +30,11 @@ export interface StorageServerOptions {
   readonly tls?: { readonly cert: string; readonly key: string };
   /** Hears a line for each request, without tokens, keys or documents. */
   readonly log?: (line: string) => void;
+  /**
+   * Hears the audit record of each document written or deleted, and of each write or delete
+   * refused, by place and never by document. By default, a line of JSON each on stdout.
+   */
+  readonly audit?: (record: AuditRecord) => void;
 }
 
 /** What a log may say of a path. */
@@ -41,12 +48,14 @@ const NAMED = new Set<string>([
 
 /** A server that answers the Storage Protocol v1 with the documents of `options.provider`. */
 export function createStorageServer(options: StorageServerOptions): Server {
-  const check = access(options.issuer, options.audience, options.keys);
+  const { issuer } = options;
+  const check = access(issuer, options.audience, options.keys);
   const log =
     options.log ??
     ((line: string) => {
       console.log(line);
     });
+  const audit = options.audit ?? toStdout;
   const service: Service = { provider: options.provider, streams: new Streams() };
   const answer = async (request: IncomingMessage, response: ServerResponse) => {
     const started = Date.now();
@@ -56,10 +65,19 @@ export function createStorageServer(options: StorageServerOptions): Server {
       const took = `${String(Date.now() - started)}ms`;
       log(`${request.method ?? ''} ${path.join('/')} ${String(response.statusCode)} ${took}`);
     });
+    let who: Who | undefined;
+    let code: ErrorCode | undefined;
     try {
-      await route(service, await check(request.headers.authorization), url, request, response);
+      who = await check(request.headers.authorization);
+      await route(service, who, url, request, response);
     } catch (error) {
-      refuse(response, error, log);
+      code = refuse(response, error, log).code;
+    }
+    try {
+      const record = recordOf(issuer, request.method, url, who, code);
+      if (record !== undefined) audit(record);
+    } catch (error) {
+      log(`cannot record a request: ${String(error)}`);
     }
   };
   const listener = (request: IncomingMessage, response: ServerResponse) => {

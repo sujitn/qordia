@@ -237,7 +237,7 @@ fn the_rest<'a>(app: &'a AppId, instance: &'a InstanceId, refused: Failure<'a>) 
         Event::StorageWritten(place),
         Event::StorageDeleted(place),
         Event::StorageRefused {
-            place,
+            place: Some(place),
             code: ErrorCode::PermissionDenied,
         },
     ]

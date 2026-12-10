@@ -4651,6 +4651,7 @@ dependencies = [
  "futures-util",
  "qordia-adapter-http",
  "qordia-adapter-postgres",
+ "qordia-audit",
  "qordia-auth",
  "qordia-core",
  "qordia-runtime",
@@ -4664,6 +4665,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "url",
+ "whoami",
 ]
 
 [[package]]

@@ -22,7 +22,7 @@ and the requests they refused, by place but never by content.
 | `permission.denied` | An app or a module made a call it has no permission for. |
 | `app.launched`, `app.closed` | An app's instance started or closed. |
 | `bridge.connected`, `bridge.rejected` | A process connected to the local bridge, or was refused (from M7). |
-| `workspace.published` | A team workspace was published. |
+| `workspace.published` | A team workspace was published (from E6). |
 | `update.applied`, `update.rejected` | The runtime updated, or refused an update (from M9). |
 | `storage.written`, `storage.deleted`, `storage.refused` | A storage service wrote or deleted a document, or refused a request. |
 
@@ -63,6 +63,22 @@ npx @qordia/cli audit verify
 It reads the audit folder, or the files and folders given, and exits with 1 if a chain is broken.
 Removing the last lines of a run, or its oldest files, does not break a chain, so the copy in a SIEM
 is the one to rely on.
+
+### The records of storage services
+
+`@qordia/storage-server` and the Rust state service write a record for each document they write or
+delete, and for each write or delete they refuse, as one line of JSON on standard output, where
+their platform collects it (`docker logs`, or the cluster's log collector). The records have no
+chain, so `qordia audit verify` is for the runtime's files only. The user is the token's issuer and
+subject, once the token is verified. A request refused before that names no user, desk or place, so
+whoever sends one cannot choose what its record says. Otherwise the desk and the place, its scope,
+kind and key, are named when the request spells them as the protocol does. A refusal has its `code`
+and no `reason`. Reads are not recorded, nor is the document or the token.
+
+A write or a delete that the database takes too long over is refused with the code `timeout`: the
+database may still finish it. The state service finishes a write or a delete and records it even if
+the desk goes away first. Its records wait in a queue of 1,024 for standard output; while the queue
+is full, writes and deletes wait for room, and reads go on.
 
 ### Sending records to a SIEM
 

@@ -126,9 +126,10 @@ fn fill(record: &mut AuditRecord, event: &Event<'_>) {
             let (from, to) = (Some(from.to_owned()), Some(to.to_owned()));
             record.update = Some(AuditUpdate { from, to });
         }
-        Event::StorageWritten(place)
-        | Event::StorageDeleted(place)
-        | Event::StorageRefused { place, .. } => record.storage = Some(storage(place)),
+        Event::StorageWritten(place) | Event::StorageDeleted(place) => {
+            record.storage = Some(storage(place));
+        }
+        Event::StorageRefused { place, .. } => record.storage = place.map(storage),
         Event::SignedIn | Event::SignedOut | Event::SessionLocked | Event::SessionExpired => {}
     }
 }

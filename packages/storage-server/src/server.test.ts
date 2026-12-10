@@ -3,12 +3,16 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import type { AuditRecord } from '@qordia/protocol';
+import { toSegment } from '@qordia/protocol/storage';
 import { type TestIssuer, checkService, testIssuer } from '@qordia/storage-conformance';
 import { MemoryProvider, type StorageProvider } from '@qordia/storage-provider-kit';
 
 import { type StorageServerOptions, createStorageServer } from './index';
 
 const AUDIENCE = 'qordia.state';
+/** A document with a marker that no record may hold. */
+const DOCUMENT = JSON.stringify({ revision: { at: 1, by: 'a' }, value: { note: 'DOCSECRET' } });
 /** A line of the log: no desk, key or token. */
 const LINE = /^(GET|PUT|DELETE) [/\w*]* \d{3} \d+ms$/;
 
@@ -18,19 +22,20 @@ beforeAll(async () => {
 });
 afterAll(() => issuer.close());
 
-/** Runs `use` with a server of `options` over `provider`, and returns what it logged. */
+/** Runs `use` with a server of `options` over `provider`, and returns what it logged and recorded. */
 async function serve(
   provider: StorageProvider,
   use: (url: string) => Promise<void>,
   options: Partial<StorageServerOptions> = {},
-): Promise<string[]> {
+): Promise<{ lines: string[]; records: AuditRecord[] }> {
   const lines: string[] = [];
-  const log = (line: string) => lines.push(line);
+  const records: AuditRecord[] = [];
   const server = createStorageServer({
     provider,
     issuer: issuer.issuer,
     audience: AUDIENCE,
-    log,
+    log: (line) => lines.push(line),
+    audit: (record) => records.push(record),
     ...options,
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -40,7 +45,7 @@ async function serve(
     server.closeAllConnections();
     server.close();
   }
-  return lines;
+  return { lines, records };
 }
 
 /** The checks of the conformance suite that the service at `url` does not pass. */
@@ -109,7 +114,7 @@ const CONTROLS: [string, () => StorageProvider][] = [
 
 describe('the storage server', () => {
   it('passes the conformance suite, and logs no desk, key or token', async () => {
-    const lines = await serve(new MemoryProvider(), async (url) => {
+    const { lines } = await serve(new MemoryProvider(), async (url) => {
       expect(await unpassed(url)).toEqual([]);
     });
     expect(lines.filter((line) => !LINE.test(line))).toEqual([]);
@@ -126,7 +131,7 @@ describe('the storage server', () => {
   );
 
   it('keeps what went wrong in the database from users, and logs it', async () => {
-    const lines = await serve(new Unreachable(), async (url) => {
+    const { lines } = await serve(new Unreachable(), async (url) => {
       const token = await issuer.token('alice', AUDIENCE);
       const answer = await fetch(`${url}/v1/capabilities`, {
         headers: { authorization: `Bearer ${token}` },
@@ -159,5 +164,77 @@ describe('the storage server', () => {
       },
       { keys: `${issuer.issuer}/keys` },
     );
+  });
+});
+
+describe("the storage server's audit records", () => {
+  it('records writes and deletes by place, never by document or token', async () => {
+    const token = await issuer.token('alice', AUDIENCE);
+    const { records } = await serve(new MemoryProvider(), async (url) => {
+      const desk = `${url}/v1/${toSegment('trading')}`;
+      const ask = (method: string, path: string, headers: Record<string, string>) =>
+        fetch(`${desk}/${path}`, {
+          method,
+          headers: { authorization: `Bearer ${token}`, ...headers },
+          ...(method === 'PUT' ? { body: DOCUMENT } : {}),
+        });
+      const fresh = { 'if-none-match': '*' };
+      const put = await ask('PUT', 'user/state/YQ', fresh);
+      expect(put.status).toBe(204);
+      const etag = { 'if-match': put.headers.get('etag') ?? '' };
+      expect((await ask('DELETE', 'user/state/YQ', etag)).status).toBe(204);
+      expect((await ask('PUT', 'team/state/YQ', fresh)).status).toBe(403);
+      expect((await ask('PUT', 'user/state/YQ==', fresh)).status).toBe(400);
+      const forged = { ...fresh, authorization: 'Bearer TOKENSECRET.a.b' };
+      expect((await ask('PUT', 'user/state/YQ', forged)).status).toBe(401);
+      expect((await ask('GET', 'user/state/YQ', {})).status).toBe(404);
+    });
+    expect(records.map(({ type }) => type)).toEqual([
+      'storage.written',
+      'storage.deleted',
+      'storage.refused',
+      'storage.refused',
+      'storage.refused',
+    ]);
+    const [written, , team, malformed, unsigned] = records;
+    expect(written).toMatchObject({
+      outcome: 'success',
+      service: { name: '@qordia/storage-server' },
+      user: { issuer: issuer.issuer, id: 'alice' },
+      desk: { id: 'trading' },
+      storage: { scope: 'user', kind: 'state', key: 'a' },
+    });
+    expect(written?.hash).toBeUndefined();
+    expect(team).toMatchObject({ outcome: 'failure', code: 'permission_denied' });
+    expect(team?.storage?.scope).toBe('team');
+    expect(malformed?.storage).toBeUndefined();
+    expect(malformed?.user).toEqual({ issuer: issuer.issuer, id: 'alice' });
+    expect(unsigned).toMatchObject({ code: 'unauthenticated' });
+    expect([unsigned?.user, unsigned?.desk, unsigned?.storage]).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    const all = JSON.stringify(records);
+    for (const secret of ['DOCSECRET', 'TOKENSECRET', token]) expect(all).not.toContain(secret);
+  });
+});
+
+describe('a storage server whose audit records fail', () => {
+  it('logs a record it cannot give, and goes on answering', async () => {
+    const audit = () => {
+      throw new Error('the sink is full');
+    };
+    const { lines } = await serve(
+      new MemoryProvider(),
+      async (url) => {
+        const ask = () =>
+          fetch(`${url}/v1/${toSegment('trading')}/user/state/YQ`, { method: 'PUT' });
+        expect((await ask()).status).toBe(401);
+        expect((await ask()).status).toBe(401);
+      },
+      { audit },
+    );
+    expect(lines.filter((line) => line.includes('the sink is full'))).toHaveLength(2);
   });
 });

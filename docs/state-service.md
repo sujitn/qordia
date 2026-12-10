@@ -38,6 +38,10 @@ Without Docker, `cargo run -p qordia-state-server` takes these settings from the
 Access tokens must be JWTs, signed with RS256, PS256 or ES256. Who the user is comes from the token,
 so nobody reads or changes the documents of another user.
 
+The service logs on standard error. On standard output it writes an audit record, one line of JSON,
+for each document it writes or deletes, and for each write or delete it refuses: who, from the
+verified token, the desk and the place, never the document or the token (see `docs/telemetry.md`).
+
 ## Restore a backup
 
 After you restore a backup of the database, give the documents a new name, and restart the service:

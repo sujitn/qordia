@@ -148,8 +148,8 @@ pub enum Event<'a> {
     /// A storage service refused a request. It gives no reason, which only Qordia's runtime can
     /// redact.
     StorageRefused {
-        /// The place asked for.
-        place: Place<'a>,
+        /// The place asked for, if the request names one.
+        place: Option<Place<'a>>,
         /// What kind of refusal.
         code: ErrorCode,
     },
@@ -244,7 +244,9 @@ impl Event<'_> {
             Self::WorkspacePublished { name } => (name, ""),
             Self::StorageWritten(place)
             | Self::StorageDeleted(place)
-            | Self::StorageRefused { place, .. } => (place.key, ""),
+            | Self::StorageRefused {
+                place: Some(place), ..
+            } => (place.key, ""),
             Self::PolicyApplied { .. }
             | Self::ManifestLoaded { .. }
             | Self::ManifestRejected { .. }
@@ -254,7 +256,8 @@ impl Event<'_> {
             | Self::SessionExpired
             | Self::BridgeRejected { .. }
             | Self::UpdateApplied { .. }
-            | Self::UpdateRejected { .. } => ("", ""),
+            | Self::UpdateRejected { .. }
+            | Self::StorageRefused { place: None, .. } => ("", ""),
         }
     }
 }
