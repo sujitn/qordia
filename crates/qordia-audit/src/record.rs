@@ -53,6 +53,7 @@ pub fn record(
         time: time.to_iso8601(),
         type_: event.kind(),
         outcome: AuditOutcome::Success,
+        code: None,
         count: None,
         reason: None,
         service: origin.service.clone(),
@@ -72,9 +73,10 @@ pub fn record(
         seq: None,
     };
     fill(&mut record, event);
-    if let Some(reason) = event.reason() {
+    if let Some((code, reason)) = event.failure() {
         record.outcome = AuditOutcome::Failure;
-        record.reason = Some(Limit::ErrorMessageChars.cut(&redact(reason)));
+        record.code = Some(code);
+        record.reason = reason.map(|reason| Limit::ErrorMessageChars.cut(&redact(reason)));
     }
     record
 }

@@ -27,12 +27,15 @@ and the requests they refused, by place but never by content.
 | `storage.written`, `storage.deleted`, `storage.refused` | A storage service wrote or deleted a document, or refused a request. |
 
 Each record names the program and its version, the computer, the Windows account and, once known,
-the desk and the user's id at their identity provider. The desk's URL in a record has no user,
-query or fragment. In the one free text, `reason`, and in where a module comes from, anything that
-looks like a secret, including a URL's user, the values of its query and its fragment, is replaced
-by `[redacted]`. Of the records of one type about one app or module, and for a refused call the same
-call, ten a minute go out as they happen; one record at the end of the minute counts the rest in
-`count`.
+the desk and the user's id at their identity provider. A failure has a `code`, such as
+`permission_denied`, from the closed set of [`error.v1.json`](../schemas/error.v1.json), for SIEM
+rules to match. The desk's URL, and where a module comes from, have no user, query or fragment. In
+the one free text, `reason`, anything that looks like a secret, including a URL's user, the values
+of its query and its fragment, is replaced by `[redacted]`. Of the records of one type about one app
+or module, and for a refused call the same call, ten a minute go out as they happen; one record at
+the end of the minute counts the rest in `count`. Refused bridge clients, which may claim any name,
+count as one, and so do subjects past the first 256 in a minute, so that new names cannot get round
+the limit.
 
 ### The audit file and its chain
 

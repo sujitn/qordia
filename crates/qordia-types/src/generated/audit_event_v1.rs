@@ -139,6 +139,9 @@ pub struct AuditRecord {
     ///The app it is about.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub app: ::std::option::Option<AuditApp>,
+    ///On a failure: what kind, from a closed set that SIEM rules can match.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub code: ::std::option::Option<super::error_v1::ErrorCode>,
     ///How many times it happened, when more than once: the same thing, for the same app or module, more often than a desk records it in a minute. Left out, it happened once.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub count: ::std::option::Option<::std::num::NonZeroU64>,
@@ -167,7 +170,7 @@ pub struct AuditRecord {
     ///Desks only: the hash of the record before it in the run, or 64 zeros for the run's first.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub prev: ::std::option::Option<::std::string::String>,
-    ///Why, as Qordia explains it, with anything that looks like a secret replaced by [redacted]. At most 1024 characters.
+    ///Why, as Qordia explains it, with anything that looks like a secret replaced by [redacted]. At most 1024 characters. A storage service gives only the code.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub reason: ::std::option::Option<::std::string::String>,
     ///Desks only: the record's place in its run, from 0. A gap means records were lost on the way.

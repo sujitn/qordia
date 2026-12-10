@@ -16,5 +16,5 @@ pub mod fakes;
 
 pub use auditor::{AuditSink, Auditor};
 pub use chain::{FIRST, Sealed};
-pub use event::{Caller, Event, Place};
+pub use event::{Caller, Event, Failure, Place};
 pub use record::{Context, Identity, Origin, bare, record};

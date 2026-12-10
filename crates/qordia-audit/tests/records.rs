@@ -7,8 +7,8 @@ use std::collections::BTreeSet;
 
 use proptest::prelude::*;
 use qordia_audit::fakes::origin;
-use qordia_audit::{Caller, Context, Event, Identity, Place, bare, record};
-use qordia_core::{AppId, InstanceId, Timestamp};
+use qordia_audit::{Caller, Context, Event, Failure, Identity, Place, bare, record};
+use qordia_core::{AppId, ErrorCode, InstanceId, Timestamp};
 use qordia_manifest::{Integrity, ModuleSource};
 use qordia_types::audit_event_v1::{
     AuditDesk, AuditOutcome, AuditPolicy, AuditRecord, AuditType, PolicyLevel,
@@ -21,6 +21,13 @@ const NOW: Timestamp = Timestamp::from_millis(1_765_359_000_123);
 
 fn made(event: &Event<'_>) -> AuditRecord {
     record(&origin(), &Context::default(), NOW, event)
+}
+
+fn refused(reason: &str) -> Failure<'_> {
+    Failure {
+        code: ErrorCode::PermissionDenied,
+        reason,
+    }
 }
 
 /// What the events of [`one_of_each`] are about.
@@ -69,7 +76,7 @@ fn one_of_each(about: &About) -> Vec<Event<'_>> {
         },
         Event::ManifestRejected {
             url: Some(url),
-            reason: "not allowed",
+            why: refused("not allowed"),
         },
         Event::ModuleLoaded {
             id: "qordia.dock",
@@ -79,7 +86,7 @@ fn one_of_each(about: &About) -> Vec<Event<'_>> {
         Event::ModuleRejected {
             id: None,
             from: &about.folder,
-            reason: "not allowed",
+            why: refused("not allowed"),
         },
         Event::SignedIn,
         Event::SignedOut,
@@ -108,7 +115,10 @@ fn the_rest<'a>(app: &'a AppId, instance: &'a InstanceId) -> Vec<Event<'a>> {
         Event::BridgeConnected(app),
         Event::BridgeRejected {
             app: None,
-            reason: "bad token",
+            why: Failure {
+                code: ErrorCode::Unauthenticated,
+                reason: "bad token",
+            },
         },
         Event::WorkspacePublished { name: "trading" },
         Event::UpdateApplied {
@@ -118,13 +128,13 @@ fn the_rest<'a>(app: &'a AppId, instance: &'a InstanceId) -> Vec<Event<'a>> {
         Event::UpdateRejected {
             from: "0.4.0",
             to: "0.5.0",
-            reason: "not allowed",
+            why: refused("not allowed"),
         },
         Event::StorageWritten(place),
         Event::StorageDeleted(place),
         Event::StorageRefused {
             place,
-            reason: "read only",
+            code: ErrorCode::PermissionDenied,
         },
     ]
 }
@@ -138,7 +148,8 @@ fn each_type_has_an_event_whose_record_reads_back() {
     for event in &events {
         let made = made(event);
         assert_eq!(made.type_, event.kind());
-        let failed = made.reason.is_some();
+        let failed = made.code.is_some();
+        assert!(failed || made.reason.is_none(), "{:?}", event.kind());
         let outcome = if failed {
             AuditOutcome::Failure
         } else {
@@ -226,7 +237,10 @@ fn where_a_module_comes_from_loses_the_secrets_of_its_url() {
 #[test]
 fn a_reason_is_redacted_and_cut() {
     let reason = "refused access_token=abc and a word of 40 characters 0123456789abcdefghijklmnopqrstuvwxyz0123";
-    let event = Event::BridgeRejected { app: None, reason };
+    let event = Event::BridgeRejected {
+        app: None,
+        why: refused(reason),
+    };
     let reason = made(&event).reason.unwrap();
     assert_eq!(
         reason,
@@ -235,7 +249,7 @@ fn a_reason_is_redacted_and_cut() {
     let long = "x ".repeat(2000);
     let event = Event::BridgeRejected {
         app: None,
-        reason: &long,
+        why: refused(&long),
     };
     assert_eq!(made(&event).reason.unwrap().chars().count(), 1024);
 }
@@ -255,7 +269,7 @@ proptest! {
             format!("cannot load {url}: 403"),
         ];
         for reason in &reasons {
-            let event = Event::ManifestRejected { url: Some(&url), reason };
+            let event = Event::ManifestRejected { url: Some(&url), why: refused(reason) };
             let json = serde_json::to_string(&made(&event)).unwrap();
             prop_assert!(!json.contains(&secret), "{json}");
             prop_assert!(!json.contains(&long), "{json}");

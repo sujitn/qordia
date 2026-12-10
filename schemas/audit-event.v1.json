@@ -37,8 +37,12 @@
       "type": "integer",
       "minimum": 1
     },
+    "code": {
+      "description": "On a failure: what kind, from a closed set that SIEM rules can match.",
+      "$ref": "error.v1.json#/definitions/ErrorCode"
+    },
     "reason": {
-      "description": "Why, as Qordia explains it, with anything that looks like a secret replaced by [redacted]. At most 1024 characters.",
+      "description": "Why, as Qordia explains it, with anything that looks like a secret replaced by [redacted]. At most 1024 characters. A storage service gives only the code.",
       "type": "string"
     },
     "service": {

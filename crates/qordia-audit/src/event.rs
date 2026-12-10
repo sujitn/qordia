@@ -1,6 +1,6 @@
 //! What happened, typed. Only a reason is free text.
 
-use qordia_core::{AppId, InstanceId};
+use qordia_core::{AppId, ErrorCode, InstanceId};
 use qordia_manifest::ModuleSource;
 use qordia_types::audit_event_v1::{AuditPolicy, AuditType};
 use qordia_types::state_v1::{DocumentKind, DocumentScope};
@@ -26,6 +26,15 @@ impl<'a> Caller<'a> {
     }
 }
 
+/// Why something failed: what kind of failure, and Qordia's explanation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Failure<'a> {
+    /// What kind.
+    pub code: ErrorCode,
+    /// Why, which may hold secrets: the record has them redacted.
+    pub reason: &'a str,
+}
+
 /// A document's place in a storage service.
 #[derive(Clone, Copy, Debug)]
 pub struct Place<'a> {
@@ -45,7 +54,7 @@ pub enum Event<'a> {
         /// The settings set, as `qordia_policy::Policies::audit` gives them.
         policy: &'a AuditPolicy,
         /// Why policy stopped the runtime, if it did.
-        refused: Option<&'a str>,
+        refused: Option<Failure<'a>>,
     },
     /// The desk's manifest was loaded, and checked against its signature if it had one.
     ManifestLoaded {
@@ -59,7 +68,7 @@ pub enum Event<'a> {
         /// Where from, when that was known.
         url: Option<&'a Url>,
         /// Why.
-        reason: &'a str,
+        why: Failure<'a>,
     },
     /// A module was loaded.
     ModuleLoaded {
@@ -77,7 +86,7 @@ pub enum Event<'a> {
         /// Where the desk lists it.
         from: &'a ModuleSource,
         /// Why.
-        reason: &'a str,
+        why: Failure<'a>,
     },
     /// The user signed in: who is the desk's [`Context`](crate::Context).
     SignedIn,
@@ -109,7 +118,7 @@ pub enum Event<'a> {
         /// The app it claimed to be, if any.
         app: Option<&'a AppId>,
         /// Why.
-        reason: &'a str,
+        why: Failure<'a>,
     },
     /// A team workspace was published.
     WorkspacePublished {
@@ -130,18 +139,19 @@ pub enum Event<'a> {
         /// The version offered.
         to: &'a str,
         /// Why.
-        reason: &'a str,
+        why: Failure<'a>,
     },
     /// A storage service wrote a document.
     StorageWritten(Place<'a>),
     /// A storage service deleted a document.
     StorageDeleted(Place<'a>),
-    /// A storage service refused a request.
+    /// A storage service refused a request. It gives no reason, which only Qordia's runtime can
+    /// redact.
     StorageRefused {
         /// The place asked for.
         place: Place<'a>,
-        /// Why.
-        reason: &'a str,
+        /// What kind of refusal.
+        code: ErrorCode,
     },
 }
 
@@ -173,17 +183,19 @@ impl Event<'_> {
         }
     }
 
-    /// Why it failed, if it did.
+    /// What kind of failure it was, and why, if it failed.
     #[must_use]
-    pub const fn reason(&self) -> Option<&str> {
-        match *self {
+    pub const fn failure(&self) -> Option<(ErrorCode, Option<&str>)> {
+        let why = match *self {
             Self::PolicyApplied { refused, .. } => refused,
-            Self::ManifestRejected { reason, .. }
-            | Self::ModuleRejected { reason, .. }
-            | Self::PermissionDenied { reason, .. }
-            | Self::BridgeRejected { reason, .. }
-            | Self::UpdateRejected { reason, .. }
-            | Self::StorageRefused { reason, .. } => Some(reason),
+            Self::PermissionDenied { reason, .. } => {
+                return Some((ErrorCode::PermissionDenied, Some(reason)));
+            }
+            Self::StorageRefused { code, .. } => return Some((code, None)),
+            Self::ManifestRejected { why, .. }
+            | Self::ModuleRejected { why, .. }
+            | Self::BridgeRejected { why, .. }
+            | Self::UpdateRejected { why, .. } => Some(why),
             Self::ManifestLoaded { .. }
             | Self::ModuleLoaded { .. }
             | Self::SignedIn
@@ -197,6 +209,10 @@ impl Event<'_> {
             | Self::UpdateApplied { .. }
             | Self::StorageWritten(_)
             | Self::StorageDeleted(_) => None,
+        };
+        match why {
+            Some(Failure { code, reason }) => Some((code, Some(reason))),
+            None => None,
         }
     }
 

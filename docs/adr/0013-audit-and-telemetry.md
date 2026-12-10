@@ -19,17 +19,20 @@ context or a document off the computer, and none of it may go anywhere IT did no
 ### Audit records
 
 `schemas/audit-event.v1.json` is the record. Its schema is closed: each field is a name, an id, a
-version or a URL without its user, query and fragment. The one free text, `reason`, and where a
-module comes from go through `qordia_core::redact`, the M4 redaction, which now also hides a URL's
-user, query values and fragment in any text, logs included; a reason is then cut to 1024
-characters. The record has no field
-for a context, a token, a document, a manifest or a policy value, so none can be put in one.
+version, a code from `error.v1.json` or a URL without its user, query and fragment. The one free
+text, `reason`, goes through `qordia_core::redact`, the M4 redaction, which now also hides a URL's
+user, query values and fragment in any text, logs included, and is cut to 1024 characters. Storage
+services give a failure's code and no reason, so the Node service needs no redaction of its own.
+The record has no field for a context, a token, a document, a manifest or a policy value, so none
+can be put in one.
 
 The domain crate `qordia-audit` owns the record. An `Event` is typed; `Auditor::record` makes its
 record, adds the desk and who signed in, seals it and gives the line to every `AuditSink`, the
 port. A sink returns at once and never calls back; the auditor's lock is a leaf. Of the records of
-one type about one app or module, ten a minute go out as they happen, and one record at the end of
-the minute counts the rest, so a page that keeps calling cannot flood a SIEM.
+one type about one app or module, and for a refused call the same call, ten a minute go out as they
+happen, and one record at the end of the minute counts the rest, so a page that keeps calling cannot
+flood a SIEM. Names a caller chooses cannot get round it: refused bridge clients count as one
+subject, and past 256 subjects in a minute, the rest of each type count as one.
 
 ### The hash chain
 
