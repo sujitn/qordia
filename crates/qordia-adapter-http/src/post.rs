@@ -1,10 +1,9 @@
-//! Audit records posted over HTTPS: as OTLP logs, as a Splunk HTTP Event Collector's events, or
-//! as lines of JSON.
+//! Batches posted over HTTPS: audit records as OTLP logs, as a Splunk HTTP Event Collector's
+//! events or as lines of JSON, and spans as OTLP traces.
 
 use core::time::Duration;
 use std::sync::Arc;
 
-use qordia_audit::Sealed;
 use qordia_auth::SecretStore;
 use qordia_core::describe;
 use reqwest::header::{CONTENT_TYPE, HeaderMap, RETRY_AFTER};
@@ -12,98 +11,81 @@ use reqwest::redirect::Policy;
 use reqwest::{Client, StatusCode};
 use url::Url;
 
-use super::queue::{Destination, Queued, Refused};
-use super::{SILENCE, formats};
+use crate::SILENCE;
 use crate::endpoint::Token;
 use crate::network::{Connections, Network};
-use crate::otlp::PROTOBUF;
+use crate::queue::{Destination, Queued, Refused};
 use crate::{authorized, under};
 
 /// The longest a place may take to take a batch.
 const POST_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// What a batch is posted as.
-#[derive(Clone, Copy, Debug)]
-pub(super) enum Format {
-    Otlp,
-    Splunk,
-    Lines,
-}
-
-impl Format {
-    /// The body and its content type.
-    fn encode(self, batch: &[Sealed]) -> (Vec<u8>, &'static str) {
-        match self {
-            Self::Otlp => (formats::otlp_logs(batch), PROTOBUF),
-            Self::Splunk => (formats::splunk(batch), "application/json"),
-            Self::Lines => (formats::lines(batch), "application/x-ndjson"),
-        }
-    }
-
+/// What a kind of batch is posted as.
+pub(crate) struct Posting<T> {
+    /// The kind of place, as logs name it, such as `OTLP`.
+    pub(crate) kind: &'static str,
+    /// What it sends, as logs name it, such as `audit records`.
+    pub(crate) what: &'static str,
     /// Where under the URL that policy gives the batches go.
-    const fn path(self) -> &'static [&'static str] {
-        match self {
-            Self::Otlp => &["v1", "logs"],
-            Self::Splunk => &["services", "collector", "event"],
-            Self::Lines => &[],
-        }
-    }
-
+    pub(crate) path: &'static [&'static str],
     /// The scheme a token alone is sent after.
-    const fn scheme(self) -> &'static str {
-        match self {
-            Self::Splunk => "Splunk",
-            Self::Otlp | Self::Lines => "Bearer",
-        }
-    }
+    pub(crate) scheme: &'static str,
+    /// The content type of a batch.
+    pub(crate) content_type: &'static str,
+    /// The body of a batch.
+    pub(crate) encode: fn(&[T]) -> Vec<u8>,
 }
 
-/// A sink that posts as `format` under `base`, over `network`, with the token `secrets` keep for
-/// its origin. `None` if `network` cannot make a client.
-pub(super) fn spawn(
+/// A queue whose batches a thread of its own posts as `posting` says, under `base`, over
+/// `network`, with the token `secrets` keep for its origin. `None` if `network` cannot make a
+/// client.
+pub(crate) fn spawn<T: Send + Sync + 'static>(
     network: &Network,
     base: &Url,
-    format: Format,
+    posting: &'static Posting<T>,
     secrets: Option<Arc<dyn SecretStore>>,
-) -> Option<Queued> {
-    let name = format!("{format:?} {}", base.origin().ascii_serialization());
+) -> Option<Queued<T>> {
+    let name = format!("{} {}", posting.kind, base.origin().ascii_serialization());
     let client = network.client(
         Policy::none(),
         POST_TIMEOUT,
         Connections::Kept,
         Some(SILENCE),
     );
+    let what = posting.what;
     let client = client
-        .inspect_err(|error| tracing::error!(%error, place = name, "cannot send audit records"))
+        .inspect_err(|error| tracing::error!(%error, place = name, "cannot send {what}"))
         .ok()?;
-    let url = under(base, format.path().iter().copied());
-    let token = Token::new(&url, format.scheme(), secrets);
+    let url = under(base, posting.path.iter().copied());
+    let token = Token::new(&url, posting.scheme, secrets);
     let post = Post {
         client,
         url,
-        format,
+        posting,
         token,
     };
-    Some(Queued::spawn(name, post))
+    Some(Queued::spawn(name, what, post))
 }
 
-/// A place that audit records are posted to.
-struct Post {
+/// A place that batches are posted to.
+struct Post<T: 'static> {
     client: Client,
     url: Url,
-    format: Format,
+    posting: &'static Posting<T>,
     token: Token,
 }
 
-impl Destination for Post {
-    async fn deliver(&mut self, batch: &[Sealed]) -> Result<(), Refused> {
-        let (body, kind) = self.format.encode(batch);
+impl<T: Send + Sync + 'static> Destination<T> for Post<T> {
+    async fn deliver(&mut self, batch: &[T]) -> Result<(), Refused> {
+        let body = (self.posting.encode)(batch);
         let mut request = self.client.post(self.url.clone());
         if let Some(authorization) = self.token.authorization() {
             request = authorized(request, authorization)
                 .ok_or_else(|| Refused::Never("its token holds what no header may".to_owned()))?;
         }
-        let request = request.header(CONTENT_TYPE, kind).body(body);
+        let request = request
+            .header(CONTENT_TYPE, self.posting.content_type)
+            .body(body);
         let response = request.send().await;
         // Without the URL, whose query may hold a key.
         let response = response.map_err(|error| Refused::again(describe(&error.without_url())))?;

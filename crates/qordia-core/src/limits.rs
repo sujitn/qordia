@@ -185,10 +185,10 @@ pub enum Limit {
     /// Most places beside the audit file that audit records go to. Past them, policy's others
     /// are left out.
     AuditDestinations,
-    /// Most audit records sent to a place in one request or write.
-    AuditBatch,
-    /// Most times a batch of audit records is sent again. Past them, it is dropped.
-    AuditRetries,
+    /// Most audit records, or spans, sent to a place in one request or write.
+    SendBatch,
+    /// Most times a batch of audit records, or spans, is sent again. Past them, it is dropped.
+    SendRetries,
 }
 
 impl Limit {
@@ -275,8 +275,8 @@ impl Limit {
         Self::AuditFolderBytes,
         Self::AuditFiles,
         Self::AuditDestinations,
-        Self::AuditBatch,
-        Self::AuditRetries,
+        Self::SendBatch,
+        Self::SendRetries,
     ];
 
     /// The largest allowed value.

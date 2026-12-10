@@ -3,9 +3,15 @@
 
 use opentelemetry_proto::tonic::common::v1::{AnyValue, InstrumentationScope, KeyValue, any_value};
 use opentelemetry_proto::tonic::resource::v1::Resource;
+use qordia_core::Timestamp;
 
 /// The content type of an OTLP request.
 pub(crate) const PROTOBUF: &str = "application/x-protobuf";
+
+/// `time` as OTLP has it: in nanoseconds since 1970.
+pub(crate) const fn nanos(time: Timestamp) -> u64 {
+    time.as_millis().saturating_mul(1_000_000)
+}
 
 /// `text` as an OTLP value.
 pub(crate) fn text(text: impl Into<String>) -> AnyValue {

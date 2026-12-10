@@ -48,7 +48,7 @@ pub fn summary(json: &str) -> Option<(String, String)> {
     let message: Value = serde_json::from_str(json).ok()?;
     let text = |at: &str| message.pointer(at).and_then(Value::as_str);
     let kind = text("/type").unwrap_or_default();
-    if kind == "heartbeatAcknowledgementRequest" {
+    if !shown(kind) {
         return None;
     }
     let listed = message
@@ -64,6 +64,26 @@ pub fn summary(json: &str) -> Option<(String, String)> {
     let about = about.into_iter().flatten().chain(listed);
     let about: Vec<&str> = about.chain(text("/payload/channelId")).collect();
     Some((kind.to_owned(), about.join(" ")))
+}
+
+/// Whether developers and traces see a message of type `kind`: all but a heartbeat's
+/// acknowledgement, which the agent needs nothing for.
+fn shown(kind: &str) -> bool {
+    kind != "heartbeatAcknowledgementRequest"
+}
+
+/// The type of a message from an app, such as `broadcastRequest`, for a trace of it. `None` for a
+/// heartbeat's acknowledgement, and for a message too large, not JSON or with no type.
+#[must_use]
+pub fn request_type(json: &str) -> Option<String> {
+    #[derive(Deserialize)]
+    struct Typed {
+        #[serde(rename = "type")]
+        kind: String,
+    }
+    Limit::MessageBytes.check(json.len()).ok()?;
+    let kind = serde_json::from_str::<Typed>(json).ok()?.kind;
+    shown(&kind).then_some(kind)
 }
 
 /// Rejects `json` for `reason`, naming its `type` and `requestUuid` when they can be read.
@@ -103,13 +123,15 @@ pub(crate) fn context_metadata(
     let mut said = said.map_or(Value::Null, |said| said.0);
     let mut take = |field: &str| said.get_mut(field).map(Value::take);
     let trace_id = take("traceId").and_then(|id| id.as_str().map(str::to_owned));
+    let trace_id = trace_id.unwrap_or_else(|| turn.uuid());
+    turn.stamped(&trace_id);
     ContextMetadata {
         anti_replay: take("antiReplay").map(AntiReplay),
         custom: take("custom"),
         signature: take("signature").map(DetachedSignature),
         source,
         timestamp: turn.now().to_iso8601(),
-        trace_id: trace_id.unwrap_or_else(|| turn.uuid()),
+        trace_id,
     }
 }
 

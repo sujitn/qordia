@@ -13,6 +13,14 @@ pub struct TelemetryPolicy {
     pub endpoint: Url,
 }
 
+impl TelemetryPolicy {
+    /// Whether it wants traces: with `full` only.
+    #[must_use]
+    pub fn traces(&self) -> bool {
+        self.mode == TelemetryMode::Full
+    }
+}
+
 /// Where audit records go, beside the audit file: an entry of `AuditSinks`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AuditDestination {

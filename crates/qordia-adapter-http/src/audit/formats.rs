@@ -11,7 +11,7 @@ use qordia_audit::Sealed;
 use qordia_core::Timestamp;
 use qordia_types::audit_event_v1::{AuditOutcome, AuditRecord};
 
-use crate::otlp::{attribute, resource, scope, text};
+use crate::otlp::{attribute, nanos, resource, scope, text};
 
 /// Facility 13 of syslog: log audit.
 const LOG_AUDIT: u16 = 13;
@@ -73,7 +73,7 @@ pub(super) fn otlp_logs(batch: &[Sealed]) -> Vec<u8> {
 /// The log of one record: its time, how severe, its type, and the sealed line as the body.
 fn log(Sealed { line, record }: &Sealed) -> LogRecord {
     let at = Timestamp::from_iso8601(&record.time);
-    let at = at.map_or(0, |at| at.as_millis().saturating_mul(1_000_000));
+    let at = at.map_or(0, nanos);
     let (number, severity) = if failed(record) {
         (SeverityNumber::Warn, "WARN")
     } else {

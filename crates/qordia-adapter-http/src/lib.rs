@@ -11,7 +11,10 @@ mod endpoint;
 mod idp;
 mod network;
 mod otlp;
+mod post;
+mod queue;
 mod state;
+mod telemetry;
 mod token;
 
 use std::sync::mpsc::SyncSender;
@@ -32,7 +35,11 @@ pub use browser::SystemBrowser;
 pub use idp::HttpIdp;
 pub use network::{Network, NetworkError};
 pub use state::HttpStateService;
+pub use telemetry::telemetry_exporter;
 pub use token::verify;
+
+/// The longest a place that audit records or spans go to may take to connect, or to answer at all.
+const SILENCE: Duration = Duration::from_secs(5);
 
 /// How long one fetch may take, redirects and body included, unless its body may be large: see
 /// [`HttpFetch::new`].

@@ -121,7 +121,36 @@ The machine policy `TelemetryMode` says how much the runtime sends to the collec
 
 Telemetry names apps, never the user, and holds no context, token or document. When both the
 computer's policy and the user's set `TelemetryMode`, the lower applies. `TelemetryMode` does not
-cover audit records or crash reports.
+cover audit records or crash reports. A collector that wants a token gets the one kept for its
+origin, as for [audit records](#sending-records-to-a-siem).
+
+### Traces
+
+With `full`, the runtime posts spans to `/v1/traces` under `TelemetryEndpoint`, as OTLP protobuf:
+
+- one of each FDC3 message an app sends, named by its type, such as `broadcastRequest`;
+- one of each context an app gets, named `broadcastEvent` or `intentEvent`, which follows from
+  the span of the message that sent it, also when the context comes later, as to an app the
+  message opened;
+- one of each platform call, named by its command, such as `move_window`, from the call to its
+  answer, with the error code of a call refused.
+
+Each app is a service of its own, named by its app id, so a trace crosses apps. A context and
+the spans it leads to are one trace: the trace of its FDC3 `traceId`. A `traceId` that is a UUID,
+or 32 hex digits, is the trace id as it is, so `5b8efff7-9803-8103-d269-b633813fc60c` is
+`5b8efff798038103d269b633813fc60c` in the collector; any other is the first 16 bytes of its
+SHA-256. A message that sends no context is a trace of its own.
+
+A span says which app instance it is of, and the channel, the context type and the intent of
+its context, cut to 256 characters, as apps name them. It never holds the context, nor what an
+app said of it. Times are in milliseconds. A desk sends spans as they come, in batches of up
+to 100, from a queue of 1,024: when the collector cannot keep up, the runtime drops spans, and
+says so in its log. As the desk ends, it sends what it holds, with its audit records, for up to
+2 seconds in all.
+
+`pnpm test:telemetry` checks it against Jaeger 2.23.0: a broadcast from the blotter to the
+chart is one trace across both apps, and with `TelemetryMode` `off` nothing reaches the
+collector.
 
 ## Crash reports
 

@@ -11,7 +11,10 @@ use qordia_types::audit_event_v1::{
 use qordia_types::state_v1::{DocumentKind, DocumentScope};
 use url::Url;
 
-use crate::{AuditSink, Auditor, Caller, Context, Event, Failure, Origin, Place, Sealed, record};
+use crate::{
+    AuditSink, Auditor, Caller, Context, Event, Failure, Origin, Place, Sealed, Span, Telemetry,
+    record,
+};
 
 /// A sink that keeps what it is sent.
 #[derive(Debug, Default)]
@@ -67,6 +70,24 @@ impl AuditSink for RecordedAudit {
     }
 
     fn flush(&self, _: Duration) {}
+}
+
+/// A telemetry that keeps the spans it is sent.
+#[derive(Debug, Default)]
+pub struct RecordedTelemetry(Mutex<Vec<Span>>);
+
+impl RecordedTelemetry {
+    /// The spans it was sent, in order.
+    #[must_use]
+    pub fn spans(&self) -> Vec<Span> {
+        lock(&self.0).clone()
+    }
+}
+
+impl Telemetry for RecordedTelemetry {
+    fn span(&self, span: Span) {
+        lock(&self.0).push(span);
+    }
 }
 
 /// A desk's runtime on a test computer.

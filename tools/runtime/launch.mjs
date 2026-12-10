@@ -142,6 +142,44 @@ export async function drive(desk, log, test, env) {
 }
 
 /**
+ * Writes `policy` into `dir` as the machine policy of the run `name`, and returns what the
+ * runtime's environment needs to read it.
+ * @param {string} dir
+ * @param {string} name
+ * @param {object} policy
+ */
+export function testPolicy(dir, name, policy) {
+  const file = resolve(dir, `${name}-policy.json`);
+  writeFileSync(file, JSON.stringify(policy));
+  return { QORDIA_TEST_POLICY: file };
+}
+
+/**
+ * Waits for `ready` while `child`, named `name`, runs: if it exits first, fails at once, saying
+ * `why`, rather than when `ready` gives up. Stops it when it fails.
+ * @param {import('node:child_process').ChildProcess} child
+ * @param {string} name
+ * @param {() => Promise<unknown>} ready
+ * @param {() => string} why
+ */
+export async function started(child, name, ready, why) {
+  /** @type {Promise<never>} */
+  const exited = new Promise((_, fail) => {
+    child.once('error', fail);
+    child.once('exit', (code) => {
+      fail(new Error(`${name} quit (${String(code)}):\n${why()}`));
+    });
+  });
+  exited.catch(() => undefined);
+  try {
+    await Promise.race([ready(), exited]);
+  } catch (error) {
+    child.kill();
+    throw error;
+  }
+}
+
+/**
  * The manifest entry of an app whose page `writeDesk` writes.
  * @param {string} appId
  */

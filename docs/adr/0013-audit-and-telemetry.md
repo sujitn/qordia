@@ -89,10 +89,24 @@ collector. Telemetry names apps but never the user, and holds no context, token 
 
 The runtime exports OTLP/HTTP protobuf itself, with the message types of `opentelemetry-proto`,
 rather than run the OpenTelemetry SDK. `opentelemetry-proto` depends on the SDK's crates for
-conversions the runtime does not use, so they are compiled in, but nothing of theirs runs. The SDK's processors block a thread of their own and build
-their own HTTP client, and one provider has one service, while each app is a service of its own
-here. A span of an FDC3 call takes its trace id from the message's FDC3 `traceId`, so a broadcast
-from one app and its delivery to another are one trace.
+conversions the runtime does not use, so they are compiled in, but nothing of theirs runs. The
+SDK's processors block a thread of their own and build their own HTTP client, and one provider
+has one service, while each app is a service of its own here.
+
+`qordia-audit` holds the spans and the `Telemetry` port they go through. The runtime has a
+`Telemetry` only when policy wants traces (`full`), so it builds no span otherwise. The spans
+come from what the agent's `Outbox` says: the FDC3 `traceId` it stamped on the context a
+message sent (the app's own, or one it made), and the contexts it delivered, whose metadata
+carries that `traceId`. The span id of the message is worked out from the context's metadata:
+its `traceId`, the instance that sent it and when the agent took it. So the span of each app
+that gets the context names it as parent with no state kept, also when the context arrives in a
+later turn: held by an interceptor, or waiting for an app the message opened or for a pick in
+the resolver. A `traceId` that is a UUID or 32 hex digits is the trace id as it is, so a
+developer finds it in the collector; any other is hashed. No other metadata is read.
+
+Spans go out as audit records do, through one queue: a thread of its own, batches of up to 100,
+five tries, and the run's end. The queue and the post are generic over what they carry, so the
+audit sinks and the exporter share them.
 
 ### Crash reports
 

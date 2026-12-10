@@ -28,10 +28,14 @@ export function auditFiles(pid) {
 }
 
 /**
+ * @typedef {{ type: string, code?: string } & Record<string, unknown>} AuditRecord
+ */
+
+/**
  * The audit records of the run that was process `pid`, once `qordia audit verify` has found its
  * chain whole.
  * @param {number} pid
- * @returns {Record<string, unknown>[]}
+ * @returns {AuditRecord[]}
  */
 export function auditRecords(pid) {
   const files = auditFiles(pid);
@@ -43,6 +47,6 @@ export function auditRecords(pid) {
   return records.map((line) => {
     /** @type {unknown} */
     const record = JSON.parse(line);
-    return /** @type {Record<string, unknown>} */ (record);
+    return /** @type {AuditRecord} */ (record);
   });
 }

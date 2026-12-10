@@ -7,10 +7,17 @@ import { deepEqual, equal, ok } from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 
 import { auditFiles, auditRecords } from '../runtime/audit.mjs';
-import { RUNTIME, build, drive, forget, testApp, writeDesk } from '../runtime/launch.mjs';
+import {
+  RUNTIME,
+  build,
+  drive,
+  forget,
+  testApp,
+  testPolicy,
+  writeDesk,
+} from '../runtime/launch.mjs';
 import { syslogServer } from './syslog.mjs';
 
 const DIR = 'target/audit';
@@ -61,7 +68,7 @@ async function startedAgain() {
   };
   const desk = writeDesk(DIR, manifest);
   const [running, again] = [await syslogServer(), await syslogServer()];
-  const runs = { QORDIA_TEST_POLICY: policy('running', running.port) };
+  const runs = policy('running', running.port);
   await drive(
     desk,
     `${DIR}/runtime.log`,
@@ -86,25 +93,23 @@ async function startedAgain() {
 }
 
 /**
- * The file of a machine policy that sends audit records to syslog on `port`, named for `run`.
+ * The machine policy of the run `run`, which sends audit records to syslog on `port`.
  * @param {string} run
  * @param {number} port
  */
 function policy(run, port) {
-  const file = resolve(DIR, `${run}-policy.json`);
-  writeFileSync(file, JSON.stringify({ AuditSinks: [`syslog+tcp://127.0.0.1:${String(port)}`] }));
-  return file;
+  return testPolicy(DIR, run, { AuditSinks: [`syslog+tcp://127.0.0.1:${String(port)}`] });
 }
 
 /**
- * Runs the runtime on `desk`, with the machine policy in the file `policy`, until it exits, for
- * at most 30 seconds.
+ * Runs the runtime on `desk`, with the machine policy `policy`, until it exits, for at most 30
+ * seconds.
  * @param {string} desk
- * @param {string} policy
+ * @param {Record<string, string>} policy
  */
 async function start(desk, policy) {
   const child = spawn(RUNTIME, ['--manifest', desk], {
-    env: { ...process.env, QORDIA_TEST_POLICY: policy },
+    env: { ...process.env, ...policy },
     stdio: 'ignore',
     timeout: 30_000,
   });

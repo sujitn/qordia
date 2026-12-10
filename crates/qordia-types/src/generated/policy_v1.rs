@@ -34,7 +34,7 @@ pub struct Policy {
         skip_serializing_if = "::std::option::Option::is_none"
     )]
     pub allowed_state_services: ::std::option::Option<Strings>,
-    ///Where Qordia sends its audit records, beside the audit file it always keeps: each a URL. syslog+tls://host:6514 sends syslog over TLS (RFC 5424 and 5425), and syslog+tcp://host:514 sends it unencrypted. otlp+https://host:4318/ sends OpenTelemetry logs. splunk+https://host:8088/ sends to a Splunk HTTP Event Collector. https://host/path posts the records as JSON, one per line. http in place of https is allowed on localhost only. If one wants a token, store it in the Windows Credential Manager as endpoint:<origin>, as docs/telemetry.md shows. Telemetry Qordia sends does not apply to them. Computer policy only: a user's value is ignored.
+    ///Where Qordia sends its audit records, beside the audit file it always keeps: each a URL. syslog+tls://host:6514 sends syslog over TLS (RFC 5424 and 5425), and syslog+tcp://host:514 sends it unencrypted. otlp+https://host:4318/ sends OpenTelemetry logs. splunk+https://host:8088/ sends to a Splunk HTTP Event Collector. https://host/path posts the records as JSON, one per line. http in place of https is allowed on localhost only. If one wants a token, store it in the Windows Credential Manager under endpoint:<origin>.Qordia, as docs/telemetry.md shows. Telemetry Qordia sends does not apply to them. Computer policy only: a user's value is ignored.
     #[serde(
         rename = "AuditSinks",
         skip_serializing_if = "::std::option::Option::is_none"
@@ -46,7 +46,7 @@ pub struct Policy {
         skip_serializing_if = "::std::option::Option::is_none"
     )]
     pub client_certificate_issuers: ::std::option::Option<Strings>,
-    ///Where Qordia uploads its crash reports: a URL that takes minidumps as Crashpad sends them, in a multipart form, such as a Sentry project's minidump endpoint. A minidump holds memory of the process that crashed, which may hold what a page showed. Not set: crash reports stay on this computer, in the crashes folder, for qordia-shell --diagnostics. Every user of the computer can read the URL, so a key in it must be one meant to be public, as a Sentry DSN's is; a secret token goes in the Credential Manager, under endpoint: and the URL's origin. Telemetry Qordia sends does not apply to it. Computer policy only: a user's value is ignored.
+    ///Where Qordia uploads its crash reports: a URL that takes minidumps as Crashpad sends them, in a multipart form, such as a Sentry project's minidump endpoint. A minidump holds memory of the process that crashed, which may hold what a page showed. Not set: crash reports stay on this computer, in the crashes folder, for qordia-shell --diagnostics. Every user of the computer can read the URL, so a key in it must be one meant to be public, as a Sentry DSN's is; a secret token goes in the Credential Manager, under endpoint:<origin>.Qordia. Telemetry Qordia sends does not apply to it. Computer policy only: a user's value is ignored.
     #[serde(
         rename = "CrashReportUrl",
         skip_serializing_if = "::std::option::Option::is_none"
@@ -94,7 +94,7 @@ pub struct Policy {
         skip_serializing_if = "::std::option::Option::is_none"
     )]
     pub state_local_mode: ::std::option::Option<super::platform_manifest_v1::LocalMode>,
-    ///The OpenTelemetry collector that telemetry goes to: the base URL of its OTLP/HTTP receiver, https, or http on localhost, such as https://otel.acme.example:4318/. Qordia posts protobuf to /v1/traces and /v1/metrics under it. If the collector wants a token, store it in the Windows Credential Manager as endpoint:<origin>, as docs/telemetry.md shows. Not set: no telemetry is sent. Computer policy only: a user's value is ignored.
+    ///The OpenTelemetry collector that telemetry goes to: the base URL of its OTLP/HTTP receiver, https, or http on localhost, such as https://otel.acme.example:4318/. Qordia posts protobuf to /v1/traces and /v1/metrics under it. If the collector wants a token, store it in the Windows Credential Manager under endpoint:<origin>.Qordia, as docs/telemetry.md shows. Not set: no telemetry is sent. Computer policy only: a user's value is ignored.
     #[serde(
         rename = "TelemetryEndpoint",
         skip_serializing_if = "::std::option::Option::is_none"

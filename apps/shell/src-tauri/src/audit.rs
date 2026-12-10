@@ -1,12 +1,12 @@
-//! The auditor of a run, and the places its records go.
+//! The auditor of a run and the places its records go, and the collector its spans go to.
 
 use std::sync::Arc;
 
 use qordia_adapter_audit::{AuditFile, origin};
-use qordia_adapter_http::{Network, audit_sinks};
+use qordia_adapter_http::{Network, audit_sinks, telemetry_exporter};
 use qordia_adapter_keyring::OsKeyring;
 use qordia_adapter_tauri::SystemClock;
-use qordia_audit::{AuditSink, Auditor};
+use qordia_audit::{AuditSink, Auditor, Telemetry};
 use qordia_auth::SecretStore;
 use qordia_core::Clock;
 use qordia_policy::Policies;
@@ -22,17 +22,32 @@ pub(crate) fn auditor<R: tauri::Runtime>(
 ) -> Auditor {
     let clock = Arc::new(SystemClock);
     let mut sinks: Vec<Arc<dyn AuditSink>> = Vec::new();
-    if let Some(folder) = super::local_folder(context, "audit", "no audit file is kept") {
+    if let Some(folder) = super::folders::local_folder(context, "audit", "no audit file is kept") {
         let file = AuditFile::new(folder, clock.now(), std::process::id());
         sinks.push(Arc::new(file));
     }
     if let (Some(policies), Some(network)) = (policies, network) {
-        let secrets = secrets
-            .cloned()
-            .map(|keyring| keyring as Arc<dyn SecretStore>);
         let destinations = policies.audit_destinations();
-        sinks.extend(audit_sinks(&destinations, network, secrets.as_ref()));
+        sinks.extend(audit_sinks(&destinations, network, store(secrets).as_ref()));
     }
     let version = context.package_info().version.to_string();
     Auditor::new(origin(&version), clock, sinks)
+}
+
+/// Where the spans of the desk go, if `policies` want traces: their collector, over `network`,
+/// with the token `secrets` keep for it.
+pub(crate) fn telemetry(
+    policies: &Policies,
+    network: &Network,
+    secrets: &Arc<OsKeyring>,
+) -> Option<Arc<dyn Telemetry>> {
+    let policy = policies.telemetry()?;
+    telemetry_exporter(&policy, network, store(Some(secrets)).as_ref())
+}
+
+/// `secrets` as the port the adapters take.
+fn store(secrets: Option<&Arc<OsKeyring>>) -> Option<Arc<dyn SecretStore>> {
+    secrets
+        .cloned()
+        .map(|keyring| keyring as Arc<dyn SecretStore>)
 }

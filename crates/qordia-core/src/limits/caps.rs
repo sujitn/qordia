@@ -49,7 +49,7 @@ impl Limit {
             | Self::CachedRoutes
             | Self::AuditSubjects => 256,
             Self::DocumentDepth => 120,
-            Self::StateDepth | Self::ClientCertificates | Self::AuditBatch => 100,
+            Self::StateDepth | Self::ClientCertificates | Self::SendBatch => 100,
             Self::Workspaces
             | Self::AppChannels
             | Self::PrivateChannels
@@ -81,7 +81,7 @@ impl Limit {
             Self::Redirects
             | Self::SystemNotifications
             | Self::ProxyRequests
-            | Self::AuditRetries => 5,
+            | Self::SendRetries => 5,
             Self::NotificationButtons => 4,
             _ => 0,
         }

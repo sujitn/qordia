@@ -94,6 +94,7 @@ impl Runtime {
     /// Runs `command` with `args` for `caller`, and gives `reply` the answer: at once, or when
     /// the window it describes has opened.
     pub fn call(&self, caller: &Caller, command: Command, args: &Value, reply: Reply) {
+        let reply = self.traced_reply(caller, command, reply);
         match self.run(caller, command, args) {
             Ok(Next::Answer(answer)) => reply(Ok(answer)),
             Ok(Next::Describe(instance)) => self.describe(instance, reply),

@@ -13,9 +13,10 @@ use tokio::task::JoinHandle;
 use tokio::time::timeout;
 use tokio_rustls::TlsConnector;
 
-use super::queue::{Destination, Refused};
-use super::{SILENCE, formats};
+use super::formats;
+use crate::SILENCE;
 use crate::network::dial::dial;
+use crate::queue::{Destination, Refused};
 
 /// The longest the end of a run waits for the server to close the connection, well within the
 /// time the runtime gives its audit records as it ends.
@@ -85,7 +86,7 @@ impl Drop for Connection {
     }
 }
 
-impl Destination for Syslog {
+impl Destination<Sealed> for Syslog {
     async fn deliver(&mut self, batch: &[Sealed]) -> Result<(), Refused> {
         let frames: String = batch
             .iter()

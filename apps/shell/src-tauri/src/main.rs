@@ -6,6 +6,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod audit;
+mod folders;
 mod logs;
 
 use std::error::Error;
@@ -26,7 +27,7 @@ use qordia_adapter_tauri::{
     keep_running_in_tray, manage_pages, plugin, report_failure, serve_bundles, serve_modules, tray,
     with_desk,
 };
-use qordia_audit::Auditor;
+use qordia_audit::{Auditor, Telemetry};
 use qordia_auth::desk_of;
 use qordia_core::Limit;
 use qordia_manifest::{LocalMode, Manifest};
@@ -78,8 +79,8 @@ fn start(args: &[String]) -> Result<(), String> {
 }
 
 /// Opens the desk `args` name, as the machine policy `read` allows, over `network` and with the
-/// keyring `secrets`, and with `audit` recording what happens: it runs until the user quits, or
-/// hands over to the same desk running already.
+/// keyring `secrets`, with `audit` recording what happens: it runs until the user quits, or hands
+/// over to the same desk running already.
 fn open(
     context: tauri::Context<tauri::Wry>,
     args: &[String],
@@ -106,13 +107,14 @@ fn open(
 
     let mut context = identify(context, manifest.desk_id());
     context.config_mut().product_name = Some(manifest.platform().name.clone());
-    let own = own_modules(&context);
-    let pinned = local_folder(&context, "modules", "no pinned module can run");
+    let own = folders::own_modules(&context);
+    let pinned = folders::local_folder(&context, "modules", "no pinned module can run");
     let folders = ModuleFolders {
         own: own.as_deref(),
         pinned: pinned.as_deref(),
     };
     let secrets = secrets?;
+    let telemetry = audit::telemetry(&policies, &network, &secrets);
     // At once, so a slow server holds the desk up for two fetch timeouts at most: the modules'
     // manifests, then their icons. Only a large pinned module, loaded for the first time, takes
     // longer.
@@ -144,6 +146,7 @@ fn open(
         dev,
         unmanaged: !policies.is_managed(),
         audit: Arc::clone(audit),
+        telemetry,
     };
     run(context, desk, pinned)
 }
@@ -234,33 +237,6 @@ fn confirmed(source: &ManifestSource, manifest: &Manifest) -> bool {
     confirm_link(&origin, &manifest.platform().name)
 }
 
-/// The folder of the modules that come with the runtime, among its bundled resources, if it can
-/// be found.
-fn own_modules<R: tauri::Runtime>(context: &tauri::Context<R>) -> Option<PathBuf> {
-    let env = tauri::Env::default();
-    match tauri::utils::platform::resource_dir(context.package_info(), &env) {
-        Ok(resources) => Some(resources.join("modules")),
-        Err(error) => {
-            tracing::warn!(%error, "cannot find the runtime's own modules");
-            None
-        }
-    }
-}
-
-/// The folder `name` among the local data of `context`'s identifier, where Tauri keeps the rest,
-/// if it can be found. Without it, `lost` is what the runtime goes without.
-fn local_folder<R: tauri::Runtime>(
-    context: &tauri::Context<R>,
-    name: &str,
-    lost: &str,
-) -> Option<PathBuf> {
-    let local = dirs::data_local_dir();
-    if local.is_none() {
-        tracing::error!("cannot find the folder for local data, so {lost}");
-    }
-    local.map(|local| local.join(&context.config().identifier).join(name))
-}
-
 /// Hands what the desk is started again with to the desk that runs.
 fn single_instance<R: tauri::Runtime>() -> TauriPlugin<R> {
     tauri_plugin_single_instance::init(|app, args, _cwd| {
@@ -320,6 +296,8 @@ struct Desk {
     unmanaged: bool,
     /// Records what IT may have to account for.
     audit: Arc<Auditor>,
+    /// Where spans go, if policy wants traces.
+    telemetry: Option<Arc<dyn Telemetry>>,
 }
 
 fn setup(app: &mut App, desk: Desk) -> Result<(), Box<dyn Error>> {
@@ -356,6 +334,7 @@ fn setup(app: &mut App, desk: Desk) -> Result<(), Box<dyn Error>> {
             due,
         }),
         audit: desk.audit,
+        telemetry: desk.telemetry,
     };
     let runtime = Arc::new(Runtime::new(desk.manifest, desk.modules, ports).with_dev(desk.dev));
     grant(app, &runtime.access(), &runtime.module_access())?;

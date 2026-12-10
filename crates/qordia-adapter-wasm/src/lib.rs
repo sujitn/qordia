@@ -147,6 +147,7 @@ impl Desk {
                 clock.clone(),
                 Vec::new(),
             )),
+            telemetry: None,
         };
         let desk = Self {
             runtime: Runtime::new(manifest, modules, ports).with_dev(dev),

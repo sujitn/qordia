@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 import { poll } from '../runtime/devtools.mjs';
-import { freePort, venv } from '../runtime/launch.mjs';
+import { freePort, started, venv } from '../runtime/launch.mjs';
 
 /** How long a proxy has to start, in ms. */
 const STARTING = 60_000;
@@ -81,21 +81,9 @@ async function start(name, args, ready, routes) {
   for (const input of [child.stdout, child.stderr]) {
     createInterface({ input }).on('line', (line) => lines.push(line));
   }
-  /** @type {Promise<never>} */
-  const exited = new Promise((_, fail) => {
-    child.once('error', fail);
-    child.once('exit', (code) => {
-      fail(new Error(`${name} quit (${String(code)}):\n${lines.join('\n')}`));
-    });
-  });
-  exited.catch(() => undefined);
   const seen = () => Promise.resolve(lines.some((line) => line.includes(ready)) || undefined);
-  try {
-    await Promise.race([poll(seen, STARTING, `${name} did not start`), exited]);
-  } catch (error) {
-    child.kill();
-    throw error;
-  }
+  const up = () => poll(seen, STARTING, `${name} did not start`);
+  await started(child, name, up, () => lines.join('\n'));
   const stop = () => {
     child.removeAllListeners('exit');
     child.kill();

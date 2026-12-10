@@ -6,6 +6,8 @@ use proptest::prelude::*;
 use qordia_core::{InstanceId, Limit};
 use serde_json::{Value, json};
 
+use qordia_fdc3::request_type;
+
 use crate::support::{Desk, NOW, instrument, request, sent};
 
 /// The fields of the metadata that come from the app.
@@ -171,4 +173,45 @@ fn a_context_and_what_is_said_of_it_share_a_cap() {
     let room = Limit::ContextPayloadBytes.max() - 25;
     assert_eq!(error(room), Value::Null);
     assert_eq!(error(room + 1), "MalformedContext");
+}
+
+#[test]
+fn a_trace_follows_each_context_to_the_instance_that_gets_it() {
+    let mut pair = Pair::new();
+    let trace = "5b8efff7-9803-8103-d269-b633813fc60c";
+    let said = json!({ "traceId": trace });
+    let at = json!({ "appId": "chart", "instanceId": pair.chart.as_str() });
+    let broadcast = json!({ "channelId": "fdc3.channel.1", "context": instrument("AAPL"),
+        "metadata": said });
+    let raise = json!({ "intent": "ViewAnalysis", "context": instrument("AAPL"), "app": at });
+    for (kind, payload, channel, intent) in [
+        ("broadcastRequest", broadcast, Some("fdc3.channel.1"), None),
+        ("raiseIntentRequest", raise, None, Some("ViewAnalysis")),
+    ] {
+        let json = request(kind, &payload).to_string();
+        assert_eq!(request_type(&json).as_deref(), Some(kind));
+        let outbox = pair.desk.send(&pair.blotter, &json).unwrap();
+        let delivered: Vec<_> = outbox.delivered().collect();
+        assert_eq!(
+            outbox.trace(),
+            Some(delivered[0].metadata.trace_id.as_str())
+        );
+        assert_eq!(delivered.len(), 1, "{kind}");
+        let delivered = delivered[0];
+        assert_eq!(delivered.to, &pair.chart);
+        assert_eq!(delivered.context_type, "fdc3.instrument");
+        assert_eq!((delivered.channel, delivered.intent), (channel, intent));
+        let source = delivered.metadata.source.instance_id.as_deref();
+        assert_eq!(source, Some(pair.blotter.as_str()), "{kind}");
+        let traced = delivered.metadata.trace_id.as_str();
+        if intent.is_none() {
+            assert_eq!(traced, trace, "as the app said");
+        } else {
+            assert_ne!(traced, trace, "a trace of its own, as the app said none");
+        }
+    }
+    let heartbeat = request("heartbeatAcknowledgementRequest", &json!({})).to_string();
+    assert_eq!(request_type(&heartbeat), None);
+    let info = request("getInfoRequest", &json!({})).to_string();
+    assert_eq!(pair.desk.send(&pair.blotter, &info).unwrap().trace(), None);
 }

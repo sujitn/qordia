@@ -10,9 +10,9 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
-use qordia_audit::fakes::{RecordedAudit, recorded};
+use qordia_audit::fakes::{RecordedAudit, RecordedTelemetry, recorded};
 use qordia_auth::SecretString;
-use qordia_auth::fakes::{FakeBrowser, FakeEntropy, FakeIdp, FakePresence, MemorySecrets, reports};
+use qordia_auth::fakes::{FakeBrowser, FakeEntropy, FakeIdp, FakePresence, MemorySecrets};
 use qordia_core::fakes::{FakeClock, SequentialIdGen};
 use qordia_core::{AppId, InstanceId, Timestamp};
 use qordia_fdc3::fakes::RecordingTransport;
@@ -25,12 +25,13 @@ use qordia_runtime::{
 };
 use qordia_types::{ErrorCode, PlatformError};
 use qordia_windows::fakes::{FakeWindowHost, Request};
-use qordia_windows::{Corner, HostEvent, Size, WindowSpec, WindowState};
+use qordia_windows::{Corner, HostEvent, Size, WindowState};
 use qordia_workspace::fakes::MemoryStore;
 use serde_json::{Value, json};
 use url::Url;
 
 use crate::loading::fixture_manifest;
+pub(crate) use crate::signing::{respond, sign_in, sign_in_page, signed_in, signed_in_on};
 
 pub(crate) fn fixture_path(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -118,6 +119,7 @@ pub(crate) struct Desk {
     pub(crate) presence: Arc<FakePresence>,
     pub(crate) entropy: Arc<FakeEntropy>,
     pub(crate) audited: Arc<RecordedAudit>,
+    pub(crate) traced: Arc<RecordedTelemetry>,
     /// Who signs in.
     pub(crate) user: Cell<&'static str>,
     /// What is on the computer, for a desk that starts later.
@@ -301,6 +303,7 @@ pub(crate) fn desk_with(
     );
     let clock = Arc::new(FakeClock::new(Timestamp::from_millis(1_796_211_045_123)));
     let (audit, audited) = recorded(clock.clone());
+    let traced = Arc::new(RecordedTelemetry::default());
     let (idp, browser) = (
         Arc::new(FakeIdp::default()),
         Arc::new(FakeBrowser::default()),
@@ -327,6 +330,7 @@ pub(crate) fn desk_with(
         state: store.clone(),
         sync: service.map(|service| StateSync { service, due }),
         audit,
+        telemetry: Some(traced.clone()),
     };
     Desk {
         runtime: Runtime::new(manifest, modules, ports),
@@ -342,57 +346,12 @@ pub(crate) fn desk_with(
         presence,
         entropy,
         audited,
+        traced,
         user: Cell::new("alice"),
         store,
         due: dues,
         posted: Cell::new(0),
     }
-}
-
-/// The sign-in page calls `command`.
-pub(crate) fn sign_in_page(desk: &Desk, command: Command) -> Answered {
-    desk.call_as(&Caller::SignIn, command, &json!({}))
-}
-
-/// The provider and the browser do once what they were asked.
-pub(crate) fn respond(desk: &Desk) {
-    let auth = desk.runtime.manifest().auth().unwrap();
-    let now = desk.clock.advance(Duration::ZERO);
-    for report in reports(auth, desk.user.get(), &desk.idp, &desk.browser, now) {
-        desk.runtime.on_auth_report(report);
-    }
-}
-
-/// Signs the user in, and returns the answer the sign-in page got.
-pub(crate) fn sign_in(desk: &Desk) -> Answered {
-    let answer = sign_in_page(desk, Command::SignIn);
-    // The sign-in page's address, the page itself, and the code.
-    for _ in 0..3 {
-        respond(desk);
-    }
-    answer
-}
-
-/// A desk where alice has signed in, with her start workspace open.
-pub(crate) fn signed_in() -> Desk {
-    let desk = desk_with_sign_in();
-    signed_in_on(&desk);
-    desk
-}
-
-/// Starts `desk` and signs alice in, then opens every window it asks for. Returns those.
-pub(crate) fn signed_in_on(desk: &Desk) -> Vec<WindowSpec> {
-    desk.runtime.start();
-    sign_in(desk);
-    let mut opened = Vec::new();
-    for request in desk.host.take() {
-        if let Request::Open(spec) = request {
-            desk.opened(&spec.instance);
-            opened.push(spec);
-        }
-    }
-    desk.events.take();
-    opened
 }
 
 pub(crate) fn app(id: &str) -> AppId {

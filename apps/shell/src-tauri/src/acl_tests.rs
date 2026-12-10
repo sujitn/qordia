@@ -111,6 +111,7 @@ fn desk() -> App<MockRuntime> {
         presence: Arc::new(FakePresence::default()),
         entropy: Arc::new(FakeEntropy::default()),
         audit: Arc::new(Auditor::new(origin(), Arc::new(SystemClock), Vec::new())),
+        telemetry: None,
     };
     let runtime = Arc::new(Runtime::new(manifest, modules, ports));
     grant(&app, &runtime.access(), &runtime.module_access()).unwrap();

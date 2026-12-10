@@ -21,6 +21,7 @@ mod session;
 mod settings;
 mod state;
 mod sync;
+mod traces;
 mod windows;
 
 use std::collections::BTreeMap;
@@ -28,7 +29,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use core::time::Duration;
-use qordia_audit::Auditor;
+use qordia_audit::{Auditor, Telemetry};
 use qordia_auth::{Broker, Browser, Entropy, IdpClient, Presence, SecretStore};
 use qordia_core::{AppId, AppKey, Clock, IdGen, InstanceId, lock};
 use qordia_fdc3::{Agent, Directory, Transport};
@@ -100,6 +101,8 @@ pub struct Ports {
     pub sync: Option<StateSync>,
     /// Records what IT may have to account for.
     pub audit: Arc<Auditor>,
+    /// Where spans go, if policy wants traces.
+    pub telemetry: Option<Arc<dyn Telemetry>>,
 }
 
 /// One running desk: its manifest and modules, its windows, its FDC3 desktop agent and the ports
@@ -244,10 +247,19 @@ impl Runtime {
         self.ports.audit.tick();
     }
 
-    /// The run is ending: the audit records it holds are written and sent, for at most
-    /// [`AUDIT_WAIT`].
+    /// The run is ending: the audit records and spans it holds are written and sent, for at most
+    /// [`AUDIT_WAIT`] in all.
     pub fn exiting(&self) {
+        let (telemetry, clock) = (self.ports.telemetry.as_deref(), &self.ports.clock);
+        if let Some(telemetry) = telemetry {
+            telemetry.end();
+        }
+        let started = clock.now();
         self.ports.audit.flush(AUDIT_WAIT);
+        if let Some(telemetry) = telemetry {
+            let waited = clock.now().saturating_since(started);
+            telemetry.flush(AUDIT_WAIT.saturating_sub(waited));
+        }
     }
 
     /// The manifest's app `id`.

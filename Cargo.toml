@@ -125,7 +125,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_UI_Shell",
 ] }
 # OTLP's protobuf messages, which the runtime sends itself (ADR 0013).
-opentelemetry-proto = { version = "0.33", default-features = false, features = ["gen-tonic-messages", "logs"] }
+opentelemetry-proto = { version = "0.33", default-features = false, features = ["gen-tonic-messages", "logs", "trace"] }
 prost = "0.14"
 # Names the computer and its system in audit records; on Windows the account comes from the token.
 whoami = "2"

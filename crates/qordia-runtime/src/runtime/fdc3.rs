@@ -146,22 +146,25 @@ impl Runtime {
     }
 
     /// Gives the held agent one input, runs `attach`, then delivers what the agent sends. The agent
-    /// holds broadcasts while an interceptor listens. Once it lets the agent go, it tells of the
-    /// windows now on another user channel. Returns what the agent asks for.
+    /// holds broadcasts while an interceptor listens. Once it lets the agent go, it keeps the spans
+    /// of what the agent took and sent, and tells of the windows now on another user channel.
+    /// Returns what the agent asks for.
     fn feed(
         &self,
         mut agent: MutexGuard<'_, Agent>,
         input: Input<'_>,
         attach: impl FnOnce(),
     ) -> Result<Outbox, Rejection> {
-        let noted = self.noted_input(&agent, &input);
+        let (noted, traced) = (self.noted_input(&agent, &input), self.traced(&input));
         agent.hold_broadcasts(self.holds_broadcasts());
-        let handled = agent.handle(self.ports.clock.now(), &*self.ports.ids, input);
+        let start = self.ports.clock.now();
+        let handled = agent.handle(start, &*self.ports.ids, input);
         self.record_input(noted, handled.as_ref().err());
         let outbox = handled?;
         attach();
         outbox.deliver(&*self.ports.transport);
         drop(agent);
+        self.trace(traced, start, &outbox);
         self.channels_changed(outbox.channels_changed());
         Ok(outbox)
     }
