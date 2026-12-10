@@ -177,7 +177,8 @@ fn variants(pattern: &Pat) -> Vec<String> {
     cases.into_iter().filter_map(name).collect()
 }
 
-/// The value of an integer expression such as `1024 * 1024 + 64 * 1024`.
+/// The value of an integer expression such as `1024 * 1024 + 64 * 1024`, or of a block of one, as
+/// rustfmt writes a long arm.
 fn evaluate(expression: &Expr) -> Option<usize> {
     enum Step<'a> {
         Visit(&'a Expr),
@@ -193,6 +194,10 @@ fn evaluate(expression: &Expr) -> Option<usize> {
                 _ => return None,
             },
             Step::Visit(Expr::Paren(inner)) => steps.push(Step::Visit(&inner.expr)),
+            Step::Visit(Expr::Block(block)) => match block.block.stmts.as_slice() {
+                [Stmt::Expr(inner, None)] => steps.push(Step::Visit(inner)),
+                _ => return None,
+            },
             Step::Visit(Expr::Binary(binary)) => steps.extend([
                 Step::Apply(&binary.op),
                 Step::Visit(&binary.right),
@@ -242,6 +247,8 @@ mod tests {
     fn only_sums_of_products_are_read() {
         let value = |source: &str| evaluate(&syn::parse_str(source).unwrap());
         assert_eq!(value("(2 + 3) * 4"), Some(20));
+        assert_eq!(value("{ 64 * 1024 }"), Some(65_536));
+        assert_eq!(value("{ let a = 1; a }"), None);
         assert_eq!(value("8 - 1"), None);
         assert_eq!(value("SIZE * 2"), None);
     }

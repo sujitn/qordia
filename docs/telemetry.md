@@ -1,8 +1,8 @@
-# Audit records, telemetry and crash reports
+# Audit records, telemetry, crash reports and the log
 
-What Qordia records about what it did, what it may send about how it runs, and what happens when
-it crashes. Nothing here leaves the computer unless machine policy says where it goes, and none of
-it ever holds a token, an FDC3 context or a document. See
+What Qordia records about what it did, what it may send about how it runs, what happens when it
+crashes, and what it logs. Nothing here leaves the computer unless machine policy says where it
+goes, and none of it ever holds a token, an FDC3 context or a document. See
 [ADR 0013](adr/0013-audit-and-telemetry.md) for why it works this way.
 
 ## Audit records
@@ -217,3 +217,14 @@ hold what it showed. A runtime's dump holds no other memory.
 `pnpm test:crashes` crashes a page, then the runtime of a debug build, which crashes itself once
 the file `QORDIA_TEST_CRASH` names is there. It checks that both leave a dump, that nothing is
 sent without `CrashReportUrl`, and that with it each dump is sent once.
+
+## The log
+
+The runtime logs what it does to stderr, and to files of its own in its logs folder:
+`%LOCALAPPDATA%\dev.qordia.desktop\logs` on Windows, beside the audit folder, shared by every
+desk. Release builds on Windows show stderr nowhere, so the files are the log. A file is named by
+the run and how many lines it wrote before, such as `20261210T143005123Z-4321-0.log`, and holds at
+most 8 MiB. The folder keeps at most 64 MiB in 1,000 files, oldest first. A run that logs nothing
+writes no file. `QORDIA_LOG` sets what is logged, as `RUST_LOG` does: `info` and up when it is not
+set. In every line, anything that looks like a secret is replaced by `[redacted]`, as in an audit
+record's `reason`.

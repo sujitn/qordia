@@ -20,12 +20,12 @@ use qordia_adapter_http::{FETCH_TIMEOUT, HttpFetch, Network};
 use qordia_adapter_keyring::OsKeyring;
 use qordia_adapter_policy::{Place, StoredPolicy};
 use qordia_adapter_tauri::{
-    confirm_link, keep_running_in_tray, plugin, report_failure, serve_bundles, serve_modules,
-    with_desk,
+    SystemClock, confirm_link, keep_running_in_tray, plugin, report_failure, serve_bundles,
+    serve_modules, with_desk,
 };
 use qordia_audit::Auditor;
 use qordia_auth::desk_of;
-use qordia_core::Limit;
+use qordia_core::{Clock, Limit, Timestamp};
 use qordia_manifest::Manifest;
 use qordia_policy::{Policies, PolicyError};
 #[cfg(debug_assertions)]
@@ -42,11 +42,14 @@ use crate::desk::Desk;
 
 fn main() -> ExitCode {
     run_crash_watcher();
-    logs::start();
+    let context = context();
+    // The run's log and audit files are named by when it started.
+    let started = SystemClock.now();
+    logs::start(&context, started);
     let args: Vec<String> = std::env::args().skip(1).collect();
     let done = match sign_in_link(&args) {
-        Some(link) => hand_over(&link),
-        None => start(&args),
+        Some(link) => hand_over(context, &link),
+        None => start(context, started, &args),
     };
     match done {
         Ok(()) => ExitCode::SUCCESS,
@@ -57,8 +60,11 @@ fn main() -> ExitCode {
     }
 }
 
-fn start(args: &[String]) -> Result<(), String> {
-    let context = context();
+fn start(
+    context: tauri::Context<tauri::Wry>,
+    started: Timestamp,
+    args: &[String],
+) -> Result<(), String> {
     // Early, so that a crash from here on leaves a dump.
     let crashes = crashes::folder(&context);
     let _watch = crashes.as_deref().and_then(watch_for_crashes);
@@ -67,7 +73,7 @@ fn start(args: &[String]) -> Result<(), String> {
     let network = read.as_ref().map_err(ToString::to_string).and_then(network);
     let secrets = OsKeyring::new().map(Arc::new).map_err(|e| e.to_string());
     let (policies, reach) = (read.as_ref().ok(), network.as_ref().ok());
-    let audit = audit::auditor(&context, policies, reach, secrets.as_ref().ok());
+    let audit = audit::auditor(&context, started, policies, reach, secrets.as_ref().ok());
     let audit = Arc::new(audit);
     let crashes = crashes.map(Crashes::new);
     let opened = open(context, args, read, network, crashes, secrets, &audit);
@@ -247,11 +253,11 @@ fn single_instance<R: tauri::Runtime>() -> TauriPlugin<R> {
 }
 
 /// Hands a sign-in link to the desk it is for, which ends this process.
-fn hand_over(link: &Url) -> Result<(), String> {
+fn hand_over(context: tauri::Context<tauri::Wry>, link: &Url) -> Result<(), String> {
     let desk = desk_of(link).ok_or("the sign-in link names no desk")?;
     let plugin = tauri_plugin_single_instance::init(|_app, _args, _cwd| {});
     let builder = tauri::Builder::default().plugin(plugin);
-    let app = builder.build(identify(context(), &desk));
+    let app = builder.build(identify(context, &desk));
     let app = app.map_err(|error| error.to_string())?;
     // The user may start the desk before they have closed the message.
     tauri_plugin_single_instance::destroy(&app);

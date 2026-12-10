@@ -11,15 +11,17 @@ use qordia_adapter_keyring::OsKeyring;
 use qordia_adapter_tauri::SystemClock;
 use qordia_audit::{AuditSink, Auditor, Heartbeat, Origin, ROUND, Telemetry};
 use qordia_auth::SecretStore;
-use qordia_core::Clock;
+use qordia_core::Timestamp;
 use qordia_policy::{Policies, TelemetryPolicy};
 use qordia_runtime::Runtime;
 
-/// The auditor of this run. It writes the audit file, in the audit folder of the runtime, not of a
-/// desk, as policy may refuse a desk before it is known. It also sends to the places `policies`
-/// name, over `network`, with the tokens `secrets` keep for them: none if either is missing.
+/// The auditor of this run, which started at `start`. It writes the audit file, in the audit
+/// folder of the runtime, not of a desk, as policy may refuse a desk before it is known. It also
+/// sends to the places `policies` name, over `network`, with the tokens `secrets` keep for them:
+/// none if either is missing.
 pub(crate) fn auditor<R: tauri::Runtime>(
     context: &tauri::Context<R>,
+    start: Timestamp,
     policies: Option<&Policies>,
     network: Option<&Network>,
     secrets: Option<&Arc<OsKeyring>>,
@@ -27,7 +29,7 @@ pub(crate) fn auditor<R: tauri::Runtime>(
     let clock = Arc::new(SystemClock);
     let mut sinks: Vec<Arc<dyn AuditSink>> = Vec::new();
     if let Some(folder) = super::folders::local_folder(context, "audit", "no audit file is kept") {
-        let file = AuditFile::new(folder, clock.now(), std::process::id());
+        let file = AuditFile::new(folder, start, std::process::id());
         sinks.push(Arc::new(file));
     }
     if let (Some(policies), Some(network)) = (policies, network) {

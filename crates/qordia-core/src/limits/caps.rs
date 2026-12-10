@@ -14,9 +14,11 @@ impl Limit {
             | Self::PolicyBytes
             | Self::ProxyRefusalBytes => 1024 * 1024,
             Self::CrashFolderBytes => 256 * 1024 * 1024,
-            Self::AuditFolderBytes | Self::CrashDumpBytes => 64 * 1024 * 1024,
+            Self::AuditFolderBytes | Self::LogFolderBytes | Self::CrashDumpBytes => {
+                64 * 1024 * 1024
+            }
             Self::BundleFileBytes | Self::ModuleBytes => 32 * 1024 * 1024,
-            Self::AuditFileBytes => 8 * 1024 * 1024,
+            Self::AuditFileBytes | Self::LogFileBytes => 8 * 1024 * 1024,
             Self::DocumentBytes => 4 * 1024 * 1024,
             Self::StateBytes | Self::NotificationBytes | Self::DockIconBytes => 64 * 1024,
             Self::MessageBytes => 1024 * 1024 + 64 * 1024,
@@ -38,7 +40,7 @@ impl Limit {
     pub(super) const fn count(self) -> usize {
         match self {
             Self::QueueDepth | Self::DocumentsPerPlace | Self::ProxyBypassEntries => 1024,
-            Self::PolicyEntries | Self::ModuleFiles | Self::AuditFiles => 1000,
+            Self::PolicyEntries | Self::ModuleFiles | Self::AuditFiles | Self::LogFiles => 1000,
             Self::ListenersPerChannel
             | Self::ListenersPerInstance
             | Self::Apps

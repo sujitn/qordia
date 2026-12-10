@@ -182,6 +182,12 @@ pub enum Limit {
     AuditFolderBytes,
     /// Most files the audit folder holds. Past them, the oldest go.
     AuditFiles,
+    /// Largest log file. Past it, a run's log goes on in a new file.
+    LogFileBytes,
+    /// Largest the logs folder grows. Past it, the oldest files go.
+    LogFolderBytes,
+    /// Most files the logs folder holds. Past them, the oldest go.
+    LogFiles,
     /// Most places beside the audit file that audit records go to. Past them, policy's others
     /// are left out.
     AuditDestinations,
@@ -199,7 +205,7 @@ pub enum Limit {
 
 impl Limit {
     /// Every limit, so tests can hit each one.
-    pub const ALL: [Self; 86] = [
+    pub const ALL: [Self; 89] = [
         Self::ContextPayloadBytes,
         Self::ListenersPerChannel,
         Self::WindowsPerApp,
@@ -280,6 +286,9 @@ impl Limit {
         Self::AuditFileBytes,
         Self::AuditFolderBytes,
         Self::AuditFiles,
+        Self::LogFileBytes,
+        Self::LogFolderBytes,
+        Self::LogFiles,
         Self::AuditDestinations,
         Self::SendBatch,
         Self::SendRetries,

@@ -81,6 +81,13 @@ read until the server closes it, and what the server sends, such as TLS 1.3 sess
 read as it comes. Otherwise Windows resets a connection closed with data unread, and the server
 loses what it has not read yet. Syslog connects with the dialer of `Network` (ADR 0012).
 
+The log is written by the same rotating writer, into `logs/`: what the runtime logs, through
+`Clean`, to stderr and to files of each run, named by how many lines the run wrote before, within
+limits of the same sizes. The writer returns a failed write rather than log it, as it writes the
+log too, and the subscriber reports it on stderr. The run then writes no more to that file, the
+log as the audit file, so that a disk that stays full costs no line a scan of the folder. This was M9's task, and E4 does it, as
+release builds on Windows have no console, and diagnostics collect the log.
+
 ### Telemetry
 
 The machine policy `TelemetryMode` is off unless set. `heartbeat`, `metrics` and `full` add more;
