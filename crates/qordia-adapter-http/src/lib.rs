@@ -1,13 +1,16 @@
-//! HTTPS adapters: `Fetch` for manifests, `IdpClient` and `Browser` for signing in, and
-//! `StateService` for synced state.
+//! HTTPS adapters: `Fetch` for manifests, `IdpClient` and `Browser` for signing in,
+//! `StateService` for synced state, and `AuditSink`s for the places audit records go.
 //!
 //! Adapter crate: implements ports and holds no business rules. Which URLs may be loaded is
 //! decided by `qordia_manifest::check_network`; this crate only applies it on every hop.
 #![forbid(unsafe_code)]
 
+mod audit;
 mod browser;
+mod endpoint;
 mod idp;
 mod network;
+mod otlp;
 mod state;
 mod token;
 
@@ -19,10 +22,12 @@ use qordia_auth::{ExposeSecret as _, Report, SecretString};
 use qordia_core::{Limit, causes, describe};
 use qordia_manifest::{NetworkRefusal, check_network};
 use qordia_runtime::{Fetch, FetchError, Fetched};
+use reqwest::RequestBuilder;
 use reqwest::header::{AUTHORIZATION, HeaderValue};
 use reqwest::redirect::{Action, Attempt, Policy};
 use url::Url;
 
+pub use audit::audit_sinks;
 pub use browser::SystemBrowser;
 pub use idp::HttpIdp;
 pub use network::{Network, NetworkError};
@@ -139,13 +144,10 @@ impl Fetch for HttpFetch {
         let allowed = self.allowed(max_bytes);
         let mut request = self.client.get(url.clone()).timeout(allowed);
         if let Some(authorization) = authorization {
-            // reqwest drops it on a redirect to another origin, and never shows it.
-            let value = HeaderValue::from_str(authorization.expose_secret());
-            let mut value = value.map_err(|_| {
+            // reqwest drops it on a redirect to another origin.
+            request = authorized(request, authorization).ok_or_else(|| {
                 FetchError::Failed("the credentials hold what no header may".to_owned())
             })?;
-            value.set_sensitive(true);
-            request = request.header(AUTHORIZATION, value);
         }
         let response = request.send().await.map_err(|e| classify(&e, allowed))?;
         if !response.status().is_success() {
@@ -162,9 +164,54 @@ impl Fetch for HttpFetch {
     }
 }
 
+/// `base` with `segments` after its path, whether it ends in a slash or not, as a service's API
+/// goes under the URL it is given. With no segments, `base` as it is.
+fn under<'a>(base: &Url, segments: impl IntoIterator<Item = &'a str>) -> Url {
+    let mut segments = segments.into_iter().peekable();
+    let mut url = base.clone();
+    if segments.peek().is_some()
+        && let Ok(mut path) = url.path_segments_mut()
+    {
+        path.pop_if_empty().extend(segments);
+    }
+    url
+}
+
+/// `request`, sending `authorization`, which reqwest never shows. `None` when it holds what no
+/// header may.
+fn authorized(request: RequestBuilder, authorization: &SecretString) -> Option<RequestBuilder> {
+    let mut value = HeaderValue::from_str(authorization.expose_secret()).ok()?;
+    value.set_sensitive(true);
+    Some(request.header(AUTHORIZATION, value))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_path_goes_under_a_url_whatever_its_slashes() {
+        let cases = [
+            (
+                "https://otel.acme.example:4318",
+                "https://otel.acme.example:4318/v1/logs",
+            ),
+            (
+                "https://otel.acme.example/otlp/",
+                "https://otel.acme.example/otlp/v1/logs",
+            ),
+            (
+                "https://otel.acme.example/otlp",
+                "https://otel.acme.example/otlp/v1/logs",
+            ),
+        ];
+        for (base, url) in cases {
+            let base = Url::parse(base).unwrap();
+            assert_eq!(under(&base, ["v1", "logs"]).as_str(), url);
+        }
+        let lines = Url::parse("https://audit.acme.example/in/?team=desk").unwrap();
+        assert_eq!(under(&lines, []), lines);
+    }
 
     #[cfg(windows)]
     #[tokio::test]

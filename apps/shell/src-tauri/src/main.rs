@@ -5,6 +5,7 @@
 // Release builds are GUI apps on Windows: no console window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod audit;
 mod logs;
 
 use std::error::Error;
@@ -14,7 +15,6 @@ use std::sync::Arc;
 use std::sync::mpsc::sync_channel;
 use std::thread;
 
-use qordia_adapter_audit::{AuditFile, origin};
 use qordia_adapter_http::{
     FETCH_TIMEOUT, HttpFetch, HttpIdp, HttpStateService, Network, SystemBrowser,
 };
@@ -26,9 +26,9 @@ use qordia_adapter_tauri::{
     keep_running_in_tray, manage_pages, plugin, report_failure, serve_bundles, serve_modules, tray,
     with_desk,
 };
-use qordia_audit::{AuditSink, Auditor};
+use qordia_audit::Auditor;
 use qordia_auth::desk_of;
-use qordia_core::{Clock, Limit};
+use qordia_core::Limit;
 use qordia_manifest::{LocalMode, Manifest};
 use qordia_modules::Registry;
 use qordia_policy::{Policies, PolicyError};
@@ -63,8 +63,13 @@ fn main() -> ExitCode {
 fn start(args: &[String]) -> Result<(), String> {
     let context = context();
     let read = read_policy(&stored_policy());
-    let audit = Arc::new(auditor(&context));
-    let opened = open(context, args, read, &audit);
+    // Before any flush, as the auditor sends where policy says, over the network policy sets up.
+    let network = read.as_ref().map_err(ToString::to_string).and_then(network);
+    let secrets = OsKeyring::new().map(Arc::new).map_err(|e| e.to_string());
+    let (policies, reach) = (read.as_ref().ok(), network.as_ref().ok());
+    let audit = audit::auditor(&context, policies, reach, secrets.as_ref().ok());
+    let audit = Arc::new(audit);
+    let opened = open(context, args, read, network, secrets, &audit);
     // A desk that runs writes its records as it goes, and the rest as it exits.
     if opened.is_err() {
         audit.flush(AUDIT_WAIT);
@@ -72,12 +77,15 @@ fn start(args: &[String]) -> Result<(), String> {
     opened
 }
 
-/// Opens the desk `args` name, as the machine policy `read` allows, with `audit` recording what
-/// happens: it runs until the user quits, or hands over to the same desk running already.
+/// Opens the desk `args` name, as the machine policy `read` allows, over `network` and with the
+/// keyring `secrets`, and with `audit` recording what happens: it runs until the user quits, or
+/// hands over to the same desk running already.
 fn open(
     context: tauri::Context<tauri::Wry>,
     args: &[String],
     read: Result<Policies, PolicyError>,
+    network: Result<Network, String>,
+    secrets: Result<Arc<OsKeyring>, String>,
     audit: &Arc<Auditor>,
 ) -> Result<(), String> {
     let version = context.package_info().version.clone();
@@ -88,8 +96,7 @@ fn open(
     };
     let source = find_manifest(args)?;
     let dev = dev_flag(args, &policies);
-    let issuers = policies.client_certificate_issuers();
-    let network = Network::new(&policies.custom_cas(), &issuers).map_err(|e| e.to_string())?;
+    let network = network?;
     let fetch = HttpFetch::new(&network, FETCH_TIMEOUT).map_err(|e| e.to_string())?;
     let loaded = tauri::async_runtime::block_on(load_manifest(&source, oversight, &fetch));
     let manifest = loaded.map_err(|e| e.to_string())?;
@@ -105,7 +112,7 @@ fn open(
         own: own.as_deref(),
         pinned: pinned.as_deref(),
     };
-    let secrets = Arc::new(OsKeyring::new().map_err(|e| e.to_string())?);
+    let secrets = secrets?;
     // At once, so a slow server holds the desk up for two fetch timeouts at most: the modules'
     // manifests, then their icons. Only a large pinned module, loaded for the first time, takes
     // longer.
@@ -141,17 +148,10 @@ fn open(
     run(context, desk, pinned)
 }
 
-/// The auditor of this run. Its file is in the audit folder of the runtime, not of a desk, as
-/// policy may refuse a desk before it is known.
-fn auditor<R: tauri::Runtime>(context: &tauri::Context<R>) -> Auditor {
-    let clock = Arc::new(SystemClock);
-    let mut sinks: Vec<Arc<dyn AuditSink>> = Vec::new();
-    if let Some(folder) = local_folder(context, "audit", "no audit file is kept") {
-        let file = AuditFile::new(folder, clock.now(), std::process::id());
-        sinks.push(Arc::new(file));
-    }
-    let version = context.package_info().version.to_string();
-    Auditor::new(origin(&version), clock, sinks)
+/// The network of the computer, with the CAs and client certificates `policies` set.
+fn network(policies: &Policies) -> Result<Network, String> {
+    let issuers = policies.client_certificate_issuers();
+    Network::new(&policies.custom_cas(), &issuers).map_err(|e| e.to_string())
 }
 
 /// Runs `desk` until the user quits, and forgets the modules in `pinned` it no longer pins.

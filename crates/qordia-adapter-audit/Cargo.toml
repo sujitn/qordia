@@ -19,6 +19,8 @@ whoami = { workspace = true }
 winsafe = { workspace = true }
 
 [dev-dependencies]
+qordia-audit = { workspace = true, features = ["fakes"] }
+qordia-core = { workspace = true, features = ["fakes"] }
 serde_json = { workspace = true }
 tempfile = { workspace = true }
 

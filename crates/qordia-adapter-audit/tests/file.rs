@@ -3,9 +3,12 @@
 
 use std::fs::{self, File};
 use std::path::Path;
+use std::sync::Arc;
 
 use qordia_adapter_audit::AuditFile;
-use qordia_audit::{AuditSink, Sealed};
+use qordia_audit::fakes::{about, one_of_each, origin};
+use qordia_audit::{AuditSink, Auditor, Sealed};
+use qordia_core::fakes::FakeClock;
 use qordia_core::{Limit, Timestamp};
 use qordia_types::audit_event_v1::AuditRecord;
 
@@ -76,6 +79,23 @@ fn writes_each_line_as_it_comes_in_a_file_named_by_its_run_and_first_seq() {
     assert_eq!(names(folder.path()), [name.as_str()]);
     let written = fs::read_to_string(folder.path().join(name)).unwrap();
     assert_eq!(written, FIXTURE, "byte for byte");
+}
+
+#[test]
+fn every_type_of_record_is_written() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = Arc::new(AuditFile::new(folder.path().to_owned(), START, 1));
+    let auditor = Auditor::new(origin(), Arc::new(FakeClock::new(START)), vec![file]);
+    auditor.begin();
+    let about = about().unwrap();
+    let events = one_of_each(&about);
+    for event in &events {
+        auditor.record(event);
+    }
+    let written = fs::read_to_string(folder.path().join(format!("{RUN}-0.ndjson"))).unwrap();
+    let types = written.lines().map(|line| sealed(line).record.type_);
+    let kinds = events.iter().map(qordia_audit::Event::kind);
+    assert!(types.eq(kinds), "one line for each event, in order");
 }
 
 #[test]

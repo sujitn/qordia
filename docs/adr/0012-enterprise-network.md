@@ -98,6 +98,11 @@ for each run, so other programs on the computer cannot use it. For each CONNECT 
   written in the proxy's URL, with the first request. It reads past the body of a 407, by its
   length or its chunks, so that a sign-in keeps its connection;
 - tries the next proxy when one fails;
+- connects to a server or proxy by its name with the dialer `Network` shares with syslog's audit
+  records: to each address in turn, the next one 250 ms later while none has answered, as
+  RFC 8305 has it, with 10 s in all. Windows takes 2 seconds to say that `::1` refused, so a
+  proxy on `localhost` that listens on 127.0.0.1 alone would otherwise cost that on every
+  connection;
 - then copies bytes both ways, so TLS stays end to end and the tunnel never sees plain text.
 
 A connection it cannot open fails with a 502, which each adapter reports as its own "cannot be

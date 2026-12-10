@@ -50,9 +50,36 @@ impl Timestamp {
             millis_of_day % 1000
         )
     }
+
+    /// The time `iso` names, written as [`Self::to_iso8601`] writes it, from 1970 to 9999.
+    #[must_use]
+    pub fn from_iso8601(iso: &str) -> Option<Self> {
+        let number = |from: usize, to: usize| iso.get(from..to)?.parse::<u64>().ok();
+        let (year, month, day) = (number(0, 4)?, number(5, 7)?, number(8, 10)?);
+        let (hour, minute) = (number(11, 13)?, number(14, 16)?);
+        let (second, milli) = (number(17, 19)?, number(20, 23)?);
+        if year < 1970 || !(1..=12).contains(&month) || day == 0 || day > 31 {
+            return None;
+        }
+        let minutes = (days_from_civil(year, month, day) * 24 + hour) * 60 + minute;
+        let time = Self((minutes * 60 + second) * 1000 + milli);
+        // Only what it writes reads back: no other separators, and no 30 February.
+        (time.to_iso8601() == iso).then_some(time)
+    }
 }
 
 const DAY_MILLIS: u64 = 86_400_000;
+
+/// Days from 1970-01-01 to a proleptic Gregorian date from then on, by Hinnant's
+/// `days_from_civil`, the inverse of [`civil_from_days`].
+const fn days_from_civil(year: u64, month: u64, day: u64) -> u64 {
+    let year = if month <= 2 { year - 1 } else { year };
+    let (era, year_of_era) = (year / 400, year % 400);
+    let month_from_march = if month > 2 { month - 3 } else { month + 9 };
+    let day_of_year = (153 * month_from_march + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146_097 + day_of_era - 719_468
+}
 
 /// The proleptic Gregorian date `days` after 1970-01-01, by Howard Hinnant's
 /// `civil_from_days`: shift to years starting in March (so the leap day comes last), split
@@ -115,15 +142,25 @@ mod tests {
         }
     }
 
-    /// Days from 1970-01-01 to a date, by Hinnant's `days_from_civil`: the inverse the
-    /// property below checks `civil_from_days` against.
-    fn days_from_civil(year: u64, month: u64, day: u64) -> u64 {
-        let year = if month <= 2 { year - 1 } else { year };
-        let (era, year_of_era) = (year / 400, year % 400);
-        let month_from_march = if month > 2 { month - 3 } else { month + 9 };
-        let day_of_year = (153 * month_from_march + 2) / 5 + day - 1;
-        let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-        era * 146_097 + day_of_era - 719_468
+    #[test]
+    fn only_what_it_writes_reads_back() {
+        let read = Timestamp::from_iso8601("2026-12-02T11:30:45.123Z");
+        assert_eq!(read, Some(Timestamp::from_millis(1_796_211_045_123)));
+        for iso in [
+            "2026-02-30T00:00:00.000Z",
+            "2026-12-02 11:30:45.123Z",
+            "2026-12-02T11:30:45.123",
+            "2026-12-02T11:30:45Z",
+            "1969-12-31T23:59:59.999Z",
+            "2026-13-01T00:00:00.000Z",
+            "2026-00-01T00:00:00.000Z",
+            "2026-01-00T00:00:00.000Z",
+            "2026-12-02T24:00:00.000Z",
+            "+026-12-02T11:30:45.123Z",
+            "",
+        ] {
+            assert_eq!(Timestamp::from_iso8601(iso), None, "{iso}");
+        }
     }
 
     proptest! {
@@ -134,6 +171,12 @@ mod tests {
             prop_assert_eq!(days_from_civil(year, month, day), days);
             let next = civil_from_days(days + 1);
             prop_assert!(next > (year, month, day));
+        }
+
+        #[test]
+        fn what_it_writes_reads_back(millis in 0u64..253_402_300_800_000) {
+            let time = Timestamp::from_millis(millis);
+            prop_assert_eq!(Timestamp::from_iso8601(&time.to_iso8601()), Some(time));
         }
 
         #[test]

@@ -1,6 +1,7 @@
 //! `Network`: every HTTP client of the desk is made here, so they all follow the computer's own
 //! network settings. ADR 0012.
 
+pub(crate) mod dial;
 #[cfg(windows)]
 mod store;
 #[cfg(windows)]
@@ -70,6 +71,12 @@ impl Network {
             tls: tls(&[], &[]).unwrap(),
             tunnel: Arc::new(tunnel),
         }
+    }
+
+    /// TLS for a connection that is not HTTP, such as syslog's, which trusts and presents what a
+    /// client does.
+    pub(crate) fn tls(&self) -> Arc<ClientConfig> {
+        Arc::new(self.tls.clone())
     }
 
     /// A client that follows `redirects`, gives up on a request after `timeout`, and keeps its

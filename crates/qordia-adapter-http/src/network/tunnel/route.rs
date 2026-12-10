@@ -5,6 +5,7 @@ use axum::http::Uri;
 use hyper_util::client::proxy::matcher::Matcher;
 
 use super::hops::{self, Hop};
+use crate::network::dial::authority;
 
 mod windows;
 
@@ -95,15 +96,6 @@ fn ruled(matcher: &Matcher, uri: &Uri) -> Vec<Upstream> {
     vec![Upstream::Proxy { hop, basic }]
 }
 
-/// `host:port`, with an IPv6 address in brackets.
-pub(super) fn authority(host: &str, port: u16) -> String {
-    if host.contains(':') {
-        format!("[{host}]:{port}")
-    } else {
-        format!("{host}:{port}")
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use hyper_util::client::proxy::matcher::Matcher;
@@ -163,11 +155,5 @@ mod tests {
     fn a_proxy_over_tls_gives_no_way() {
         let ways = to(&rules("https://proxy.test:443", ""), "a.test");
         assert_eq!(ways, []);
-    }
-
-    #[test]
-    fn an_address_goes_in_brackets() {
-        assert_eq!(authority("::1", 443), "[::1]:443");
-        assert_eq!(authority("a.test", 443), "a.test:443");
     }
 }

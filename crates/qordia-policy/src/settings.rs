@@ -133,9 +133,7 @@ impl Settings {
                 "off, heartbeat, metrics or full",
             ),
             telemetry_endpoint: reader.web("TelemetryEndpoint"),
-            audit_destinations: reader
-                .list("AuditSinks", AuditDestination::parse, sink_fix)
-                .unwrap_or_default(),
+            audit_destinations: reader.destinations(sink_fix),
             crash_report_url: reader.web("CrashReportUrl"),
         };
         Ok(settings)
@@ -157,6 +155,16 @@ struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
+    /// `AuditSinks`: as many as the runtime sends to.
+    fn destinations(&mut self, fix: &str) -> Vec<AuditDestination> {
+        let most = (
+            Limit::AuditDestinations,
+            "send to a collector that forwards to the rest",
+        );
+        self.list_of("AuditSinks", most, AuditDestination::parse, fix)
+            .unwrap_or_default()
+    }
+
     fn issue(&mut self, at: &str, problem: String, fix: &str) {
         let path = format!("{}: {at}", self.level);
         self.issues.push(Issue::new(path, problem, fix));
@@ -214,6 +222,22 @@ impl<'a> Reader<'a> {
         parse: impl Fn(&str) -> Result<T, String>,
         fix: &str,
     ) -> Option<Vec<T>> {
+        let most = (
+            Limit::PolicyEntries,
+            "shorten it, with folders in place of their files",
+        );
+        self.list_of(key, most, parse, fix)
+    }
+
+    /// A list as [`Self::list`] reads it, with at most the entries of `most`'s limit: those past
+    /// it are left out, which `most`'s fix says how to do without.
+    fn list_of<T>(
+        &mut self,
+        key: &str,
+        (most, shorten): (Limit, &str),
+        parse: impl Fn(&str) -> Result<T, String>,
+        fix: &str,
+    ) -> Option<Vec<T>> {
         let Value::Array(items) = self.get(key)? else {
             self.issue(
                 key,
@@ -222,14 +246,10 @@ impl<'a> Reader<'a> {
             );
             return Some(Vec::new());
         };
-        let max = Limit::PolicyEntries.max();
+        let max = most.max();
         if items.len() > max {
             let problem = format!("it has over {max} entries, and those past them are left out");
-            self.issue(
-                key,
-                problem,
-                "shorten it, with folders in place of their files",
-            );
+            self.issue(key, problem, shorten);
         }
         let mut kept = Vec::with_capacity(items.len().min(max));
         for (i, item) in items.iter().take(max).enumerate() {

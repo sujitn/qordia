@@ -1,20 +1,14 @@
 //! The record each event makes, and what a record never holds.
 #![cfg(test)]
 
-mod support;
-
 use std::collections::BTreeSet;
 
 use proptest::prelude::*;
-use qordia_audit::fakes::origin;
-use qordia_audit::{Caller, Context, Event, Failure, Identity, Place, bare, record};
-use qordia_core::{AppId, ErrorCode, InstanceId, Timestamp};
+use qordia_audit::fakes::{about, one_of_each, origin};
+use qordia_audit::{Context, Event, Failure, Identity, bare, record};
+use qordia_core::{ErrorCode, Timestamp};
 use qordia_manifest::{Integrity, ModuleSource};
-use qordia_types::audit_event_v1::{
-    AuditDesk, AuditOutcome, AuditPolicy, AuditRecord, AuditType, PolicyLevel,
-};
-use qordia_types::state_v1::{DocumentKind, DocumentScope};
-use support::app;
+use qordia_types::audit_event_v1::{AuditDesk, AuditOutcome, AuditRecord, AuditType};
 use url::Url;
 
 const NOW: Timestamp = Timestamp::from_millis(1_765_359_000_123);
@@ -30,118 +24,9 @@ fn refused(reason: &str) -> Failure<'_> {
     }
 }
 
-/// What the events of [`one_of_each`] are about.
-struct About {
-    url: Url,
-    policy: AuditPolicy,
-    package: ModuleSource,
-    folder: ModuleSource,
-    app: AppId,
-    instance: InstanceId,
-}
-
-fn about() -> About {
-    let (app, instance) = app();
-    About {
-        url: Url::parse("https://desks.acme.example/qordia.json").unwrap(),
-        policy: AuditPolicy {
-            levels: vec![PolicyLevel::Machine],
-            settings: vec!["DevToolsEnabled".to_owned()],
-            issues: None,
-        },
-        package: ModuleSource::Package("@qordia/dock".to_owned()),
-        folder: ModuleSource::Folder(Url::parse("file:///C:/mods/x/").unwrap()),
-        app,
-        instance,
-    }
-}
-
-/// One event of each type.
-fn one_of_each(about: &About) -> Vec<Event<'_>> {
-    let About {
-        url,
-        policy,
-        app,
-        instance,
-        ..
-    } = about;
-    let mut events = vec![
-        Event::PolicyApplied {
-            policy,
-            refused: None,
-        },
-        Event::ManifestLoaded {
-            url,
-            signed_by: Some("desk-key"),
-        },
-        Event::ManifestRejected {
-            url: Some(url),
-            why: refused("not allowed"),
-        },
-        Event::ModuleLoaded {
-            id: "qordia.dock",
-            version: "1.0.0",
-            from: &about.package,
-        },
-        Event::ModuleRejected {
-            id: None,
-            from: &about.folder,
-            why: refused("not allowed"),
-        },
-        Event::SignedIn,
-        Event::SignedOut,
-        Event::SessionLocked,
-        Event::SessionExpired,
-        Event::PermissionDenied {
-            caller: Caller::App(app, instance),
-            command: "apps.launch",
-            needs: Some("apps.launch"),
-            reason: "not granted",
-        },
-    ];
-    events.extend(the_rest(app, instance));
-    events
-}
-
-fn the_rest<'a>(app: &'a AppId, instance: &'a InstanceId) -> Vec<Event<'a>> {
-    let place = Place {
-        scope: DocumentScope::User,
-        kind: DocumentKind::Workspace,
-        key: "trading",
-    };
-    vec![
-        Event::AppLaunched(app, instance),
-        Event::AppClosed(app, instance),
-        Event::BridgeConnected(app),
-        Event::BridgeRejected {
-            app: None,
-            why: Failure {
-                code: ErrorCode::Unauthenticated,
-                reason: "bad token",
-            },
-        },
-        Event::WorkspacePublished { name: "trading" },
-        Event::UpdateApplied {
-            from: "0.4.0",
-            to: "0.4.1",
-        },
-        Event::UpdateRejected {
-            from: "0.4.0",
-            to: "0.5.0",
-            why: refused("not allowed"),
-        },
-        Event::StorageWritten(place),
-        Event::StorageDeleted(place),
-        Event::StorageRefused {
-            place,
-            code: ErrorCode::PermissionDenied,
-        },
-    ]
-}
-
 #[test]
 fn each_type_has_an_event_whose_record_reads_back() {
-    let about = about();
+    let about = about().unwrap();
     let events = one_of_each(&about);
     let types: BTreeSet<AuditType> = events.iter().map(Event::kind).collect();
     assert_eq!(types.len(), 20, "one event of each type");

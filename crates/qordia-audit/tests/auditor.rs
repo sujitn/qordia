@@ -1,16 +1,14 @@
 //! What an auditor gives its sinks.
 #![cfg(test)]
 
-mod support;
-
 use core::num::NonZeroU64;
 use core::time::Duration;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
-use qordia_audit::fakes::{RecordedAudit, origin};
-use qordia_audit::{AuditSink, Auditor, Caller, Event, FIRST, Failure, Identity};
+use qordia_audit::fakes::{RecordedAudit, app, origin};
+use qordia_audit::{AuditSink, Auditor, Caller, Event, FIRST, Failure, Identity, Sealed};
 use qordia_core::fakes::FakeClock;
-use qordia_core::{AppId, ErrorCode, InstanceId, Limit, Timestamp};
+use qordia_core::{AppId, ErrorCode, InstanceId, Limit, Timestamp, lock};
 use qordia_manifest::ModuleSource;
 use qordia_types::audit_event_v1::{AuditDesk, AuditType};
 use url::Url;
@@ -171,7 +169,7 @@ fn past_what_it_holds_the_run_begins_rather_than_lose_a_record() {
 #[test]
 fn a_call_refused_again_and_again_is_counted_at_the_end_of_the_minute() {
     let run = run();
-    let (app, instance) = support::app();
+    let (app, instance) = app().unwrap();
     for _ in 0..13 {
         run.auditor.record(&denied(&app, &instance));
         run.clock.advance(Duration::from_secs(1));
@@ -194,7 +192,7 @@ fn a_call_refused_again_and_again_is_counted_at_the_end_of_the_minute() {
 #[test]
 fn a_call_refused_amid_repeats_of_another_is_never_held_back() {
     let run = run();
-    let (app, instance) = support::app();
+    let (app, instance) = app().unwrap();
     for _ in 0..10 {
         run.auditor.record(&denied(&app, &instance));
     }
@@ -214,7 +212,7 @@ fn a_call_refused_amid_repeats_of_another_is_never_held_back() {
 #[test]
 fn flushing_records_what_was_held_back() {
     let run = run();
-    let (app, instance) = support::app();
+    let (app, instance) = app().unwrap();
     for _ in 0..11 {
         run.auditor.record(&denied(&app, &instance));
     }
@@ -223,4 +221,36 @@ fn flushing_records_what_was_held_back() {
     let records = sink.records();
     assert_eq!(records.len(), 11);
     assert_eq!(records[10].count, NonZeroU64::new(1));
+}
+
+/// A sink that notes in `calls` when the run ends at it, and when it is waited for.
+struct Noted {
+    name: &'static str,
+    calls: Arc<Mutex<Vec<(&'static str, &'static str)>>>,
+}
+
+impl AuditSink for Noted {
+    fn send(&self, _: &Sealed) {}
+
+    fn end(&self) {
+        lock(&self.calls).push(("end", self.name));
+    }
+
+    fn flush(&self, _: Duration) {
+        lock(&self.calls).push(("wait", self.name));
+    }
+}
+
+#[test]
+fn the_run_ends_at_every_sink_before_any_is_waited_for() {
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let sink = |name| -> Arc<dyn AuditSink> {
+        let calls = Arc::clone(&calls);
+        Arc::new(Noted { name, calls })
+    };
+    let clock = Arc::new(FakeClock::new(Timestamp::from_millis(0)));
+    let auditor = Auditor::new(origin(), clock, vec![sink("a"), sink("b")]);
+    auditor.flush(Duration::from_secs(2));
+    let ended_then_waited = [("end", "a"), ("end", "b"), ("wait", "a"), ("wait", "b")];
+    assert_eq!(*lock(&calls), ended_then_waited);
 }

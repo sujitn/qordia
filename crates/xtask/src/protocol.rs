@@ -1,6 +1,6 @@
 //! The Storage Protocol's limits, read from `qordia_core::Limit`, written for TypeScript, and
-//! checked against what `schemas/state-api.yaml` says of them. xtask reads `limits.rs` rather
-//! than linking `qordia-core`, which links the code that codegen writes.
+//! checked against what `schemas/state-api.yaml` says of them. xtask reads the caps in
+//! `limits/caps.rs` rather than linking `qordia-core`, which links the code that codegen writes.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -10,7 +10,7 @@ use syn::{BinOp, Expr, ImplItem, Item, Lit, Pat, Stmt, Type};
 use crate::failure::{Context, Failure, Result};
 use crate::repo;
 
-const LIMITS: &str = "crates/qordia-core/src/limits.rs";
+const LIMITS: &str = "crates/qordia-core/src/limits/caps.rs";
 const SPEC: &str = "schemas/state-api.yaml";
 
 /// A limit of the protocol: its name in TypeScript, its `Limit`, and what the spec says of it,
@@ -218,7 +218,7 @@ mod tests {
 
     #[test]
     fn limits_are_read_from_core() {
-        let maxima = maxima(include_str!("../../qordia-core/src/limits.rs")).unwrap();
+        let maxima = maxima(include_str!("../../qordia-core/src/limits/caps.rs")).unwrap();
         assert_eq!(maxima["DocumentBytes"], 4 * 1024 * 1024);
         assert_eq!(maxima["MessageBytes"], 1024 * 1024 + 64 * 1024);
         assert_eq!(maxima["IdLength"], 256);
@@ -248,7 +248,7 @@ mod tests {
 
     #[test]
     fn the_spec_states_each_limit_with_its_number() {
-        let maxima = maxima(include_str!("../../qordia-core/src/limits.rs")).unwrap();
+        let maxima = maxima(include_str!("../../qordia-core/src/limits/caps.rs")).unwrap();
         let statements = statements(&maxima).unwrap();
         assert!(statements.contains(&"A body is at most 4 MiB".to_owned()));
         assert!(statements.contains(&"A segment can be 342 characters long".to_owned()));

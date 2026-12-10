@@ -123,20 +123,25 @@ mod tests {
         assert_eq!(load(), None);
     }
 
-    /// As docs/manifest.md tells IT to keep a registry's token.
+    /// As docs/manifest.md and docs/telemetry.md tell IT to keep the token of a registry and of
+    /// a place audit records go to.
     #[cfg(windows)]
     #[test]
     fn a_token_kept_with_cmdkey_reads_as_typed() {
-        let entry = format!("registry:https://test-{}.invalid", std::process::id());
-        let target = format!("{entry}.{SERVICE}");
+        use qordia_auth::{endpoint_entry, registry_entry};
+
+        let origin = format!("https://test-{}.invalid", std::process::id());
         let cmdkey = |args: &[&str]| {
             let run = std::process::Command::new("cmdkey").args(args).output();
             assert!(run.unwrap().status.success());
         };
-        cmdkey(&[&format!("/generic:{target}"), "/user:token", "/pass:t0ken"]);
-        let read = OsKeyring::new().unwrap().load(&entry);
-        cmdkey(&[&format!("/delete:{target}")]);
-        let read = read.unwrap().map(|token| token.expose_secret().to_owned());
-        assert_eq!(read.as_deref(), Some("t0ken"));
+        for entry in [registry_entry(&origin), endpoint_entry(&origin)] {
+            let target = format!("{entry}.{SERVICE}");
+            cmdkey(&[&format!("/generic:{target}"), "/user:token", "/pass:t0ken"]);
+            let read = OsKeyring::new().unwrap().load(&entry);
+            cmdkey(&[&format!("/delete:{target}")]);
+            let read = read.unwrap().map(|token| token.expose_secret().to_owned());
+            assert_eq!(read.as_deref(), Some("t0ken"), "{entry}");
+        }
     }
 }

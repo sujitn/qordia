@@ -68,8 +68,18 @@ runtime tries first. A write that fails stops the run's file, since lines after 
 tampering. The machine policy `AuditSinks` adds syslog over TLS or TCP
 (RFC 5424 framed as RFC 5425 says), OpenTelemetry logs, a Splunk HTTP Event Collector, and JSON
 lines posted to any URL. The network sinks are in `qordia-adapter-http` and take the `Network` of
-ADR 0012, so they follow the computer's proxies and certificates. They send in batches, retry with
-backoff and honour `Retry-After`, and drop what they cannot hold, counting it in the log.
+ADR 0012, so they follow the computer's proxies and certificates; syslog, which no proxy carries,
+takes only its TLS. They send in batches, retry with backoff and honour `Retry-After` in seconds,
+and drop what they cannot hold, counting it in the log. Each has a thread of its own and connects,
+and reads its token, only when its first record comes, which is once the run has begun.
+
+As the run ends, the auditor tells every sink so with `AuditSink::end`, which returns at once,
+before it waits for any, so a slow destination does not hold the others up. A network sink then
+ends its queue, sends what it holds without waiting between tries, and closes what it has open
+before its wait is over. A syslog connection is ended (TLS `close_notify`, then the TCP end) and
+read until the server closes it, and what the server sends, such as TLS 1.3 session tickets, is
+read as it comes. Otherwise Windows resets a connection closed with data unread, and the server
+loses what it has not read yet. Syslog connects with the dialer of `Network` (ADR 0012).
 
 ### Telemetry
 
@@ -78,7 +88,8 @@ when the computer and the user both set it, the lower applies. `TelemetryEndpoin
 collector. Telemetry names apps but never the user, and holds no context, token or document.
 
 The runtime exports OTLP/HTTP protobuf itself, with the message types of `opentelemetry-proto`,
-rather than run the OpenTelemetry SDK. The SDK's processors block a thread of their own and build
+rather than run the OpenTelemetry SDK. `opentelemetry-proto` depends on the SDK's crates for
+conversions the runtime does not use, so they are compiled in, but nothing of theirs runs. The SDK's processors block a thread of their own and build
 their own HTTP client, and one provider has one service, while each app is a service of its own
 here. A span of an FDC3 call takes its trace id from the message's FDC3 `traceId`, so a broadcast
 from one app and its delivery to another are one trace.

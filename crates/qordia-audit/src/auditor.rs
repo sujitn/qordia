@@ -19,6 +19,11 @@ pub trait AuditSink: Send + Sync {
     /// that cannot keep up drops what it has no room for, and says so in its log.
     fn send(&self, sealed: &Sealed);
 
+    /// The run is ending: it sends what it took without waiting for later tries, and then closes
+    /// what it has open. It returns at once, so that every sink is at it before the auditor waits
+    /// for any.
+    fn end(&self) {}
+
     /// Waits until what it took is written or sent, for at most `within`.
     fn flush(&self, within: Duration);
 }
@@ -104,6 +109,9 @@ impl Auditor {
             state.begun = true;
             let held = state.repeats.all();
             self.send(&mut state, held);
+        }
+        for sink in &self.sinks {
+            sink.end();
         }
         let deadline = self.clock.now().saturating_add(within);
         for sink in &self.sinks {

@@ -93,7 +93,11 @@ tauri-plugin-global-shortcut = "2.4"
 tauri-plugin-single-instance = "2.5"
 tempfile = "3"
 thiserror = "2"
+# Reads back the syslog messages the audit sink sends, in its tests.
+syslog_rfc5424 = "0.11"
 tokio = "1"
+# Syslog over TLS, with the TLS of `Network` (ADR 0012).
+tokio-rustls = { version = "0.26", default-features = false }
 toml = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter"] }
@@ -120,6 +124,9 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_SystemServices",
     "Win32_UI_Shell",
 ] }
+# OTLP's protobuf messages, which the runtime sends itself (ADR 0013).
+opentelemetry-proto = { version = "0.33", default-features = false, features = ["gen-tonic-messages", "logs"] }
+prost = "0.14"
 # Names the computer and its system in audit records; on Windows the account comes from the token.
 whoami = "2"
 winsafe = { version = "0.0.29", features = ["advapi", "user"] }

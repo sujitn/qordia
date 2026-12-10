@@ -66,26 +66,46 @@ is the one to rely on.
 
 ### Sending records to a SIEM
 
-The machine policy `AuditSinks` lists where else the records go, each a URL. Each gets the same
-lines as the file.
+The machine policy `AuditSinks` lists where else the records go, each a URL, eight at most. Each
+gets the same lines as the file, so a copy in a SIEM checks with `qordia audit verify` too.
 
-| URL | Where |
-|---|---|
-| `syslog+tls://host:6514` | A syslog server, over TLS, as RFC 5424 and RFC 5425 say. |
-| `syslog+tcp://host:514` | A syslog server, over plain TCP. |
-| `otlp+https://host:4318/` | An OpenTelemetry collector, as logs. |
-| `splunk+https://host:8088/` | A Splunk HTTP Event Collector. |
-| `https://host/path` | Any server that takes the records as JSON, one per line, posted. |
+| URL | Where | As |
+|---|---|---|
+| `syslog+tls://host:6514` | A syslog server, over TLS, as RFC 5424 and RFC 5425 say. | One message per record: facility 13 (log audit), severity warning for a failure and informational for the rest, the service as APP-NAME, the record's type as MSGID, and the line as the message. |
+| `syslog+tcp://host:514` | A syslog server, over plain TCP. | The same. |
+| `otlp+https://host:4318/` | An OpenTelemetry collector, as logs. | OTLP/HTTP protobuf, posted to `v1/logs` under the URL. Each log's body is the line, and its `event.name` the record's type. |
+| `splunk+https://host:8088/` | A Splunk HTTP Event Collector. | Events posted to `services/collector/event` under the URL, with the source type `qordia:audit`, the record's time and machine, and the record as the event. |
+| `https://host/path` | Any server that takes the records as JSON, one per line, posted. | `application/x-ndjson`, posted to the URL as it is. |
+
+`TelemetryMode` does not apply to them: `off` stops telemetry, not audit records, even to an
+OpenTelemetry collector.
+
+Each destination is sent to in batches of up to 100 records, from a thread of its own, so a slow
+one holds nothing up. A batch that fails is sent again up to five times, after 1, 2, 4, 8 and 16
+seconds, or after the seconds an answer's `Retry-After` asks for, up to a minute (a date there is
+not read). An answer that says the records are wrong or not allowed, such as 400 or 401, is not
+tried again. What a destination cannot take is dropped once 1,024 records wait for it, and the log
+counts what was dropped. As the runtime ends, it waits up to 2 seconds for every destination, with
+no more waits between tries, so a desk refused as it starts still reaches the SIEM.
+
+The HTTPS destinations go through the computer's proxy, as every request of the runtime does (see
+[network](network.md)). Syslog goes straight to the server. Over TLS it trusts what the runtime's
+HTTPS trusts, the computer's CAs and `CustomCAs`, and presents a certificate from
+`ClientCertificateIssuers` if the server asks for one. A runtime connects only once its run has
+begun: a desk started again, which hands over to the one that runs, connects to nothing.
 
 `http` in place of `https` is allowed on localhost only. A destination that wants a token gets the
-one stored in the Windows Credential Manager under `endpoint:` and its origin, never in policy:
+one kept in the user's keyring, in the entry `endpoint:` followed by the destination's origin, never
+in policy. On Windows, `cmdkey` keeps it with no administrator, and asks for the token, so that it
+stays out of the command history:
 
 ```bat
-cmdkey /generic:endpoint:https://splunk.acme.example:8088 /user:qordia /pass:<token>
+cmdkey /generic:endpoint:https://splunk.acme.example:8088.Qordia /user:token /pass
 ```
 
-A token alone is sent as the scheme the destination uses (`Splunk <token>` to Splunk, `Bearer
-<token>` to others); a value that starts with a scheme, such as `Basic ...`, is sent as it is.
+A token alone is sent after the scheme the destination uses (`Splunk <token>` to Splunk, `Bearer
+<token>` to others). A value with a space in it is a whole `Authorization` value, such as
+`Basic …` or `Api-Token …`, and is sent as it is.
 
 ## Telemetry
 

@@ -1,5 +1,6 @@
 //! Where telemetry, audit records and crash reports go, and how much telemetry.
 
+use qordia_core::Limit;
 use qordia_policy::{AuditDestination, TelemetryMode, TelemetryPolicy};
 use qordia_types::audit_event_v1::{AuditPolicy, PolicyLevel};
 use serde_json::json;
@@ -111,6 +112,20 @@ fn audit_records_and_crash_reports_go_where_the_computer_says() {
     let user = levels(None, Some(set));
     assert_eq!(user.audit_destinations(), Vec::<&AuditDestination>::new());
     assert_eq!(user.crash_report_url(), None);
+}
+
+#[test]
+fn audit_records_go_to_so_many_places_at_most() {
+    let most = Limit::AuditDestinations.max();
+    let at = |n: usize| format!("syslog+tcp://siem-{n}.acme.example");
+    let computer = machine(json!({ "AuditSinks": (0..=most).map(at).collect::<Vec<_>>() }));
+    assert_eq!(computer.audit_destinations().len(), most);
+    assert_eq!(computer.issues()[0].path, "machine policy: AuditSinks");
+    let room = machine(json!({ "AuditSinks": (0..most).map(at).collect::<Vec<_>>() }));
+    assert_eq!(
+        (room.audit_destinations().len(), room.issues().len()),
+        (most, 0)
+    );
 }
 
 #[test]

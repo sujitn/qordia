@@ -6,7 +6,7 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use flate2::bufread::GzDecoder;
-use qordia_auth::{ExposeSecret as _, SecretStore, SecretString, registry_entry};
+use qordia_auth::{SecretStore, SecretString, authorization, registry_entry};
 use qordia_core::Limit;
 use qordia_manifest::{Integrity, Manifest, ModuleSource};
 use qordia_permissions::is_plain_name;
@@ -99,8 +99,8 @@ pub fn forget_unpinned(manifest: &Manifest, cache: &Path) -> impl FnOnce() + Sen
 }
 
 /// The `Authorization` for the registry that serves `tarball` over https, from the token `secrets`
-/// keep in its [`registry_entry`]. A token alone goes as `Bearer`, and a whole `Basic …` or
-/// `Bearer …` value as it is. When the token cannot be read, the `.tgz` is fetched without it.
+/// keep in its [`registry_entry`], as [`authorization`] sends it. When the token cannot be read,
+/// the `.tgz` is fetched without it.
 fn registry_authorization(tarball: &Url, secrets: &dyn SecretStore) -> Option<SecretString> {
     if tarball.scheme() != "https" {
         return None;
@@ -110,18 +110,7 @@ fn registry_authorization(tarball: &Url, secrets: &dyn SecretStore) -> Option<Se
         tracing::warn!(%error, entry, "cannot read a registry's token, so the module is fetched without it");
         None
     })?;
-    let token = kept.expose_secret().trim();
-    if token.is_empty() {
-        return None;
-    }
-    let whole = token.split_once(' ').is_some_and(|(scheme, _)| {
-        scheme.eq_ignore_ascii_case("basic") || scheme.eq_ignore_ascii_case("bearer")
-    });
-    Some(if whole {
-        token.into()
-    } else {
-        format!("Bearer {token}").into()
-    })
+    authorization(&kept, "Bearer")
 }
 
 /// The `.tgz` at `tarball`, fetched with the token `secrets` keep for its registry, if any, once
