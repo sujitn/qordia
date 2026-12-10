@@ -54,6 +54,7 @@ qordia-core = { workspace = true, features = ["fakes"] }
 qordia-workspace = { workspace = true, features = ["fakes"] }
 rcgen = { workspace = true }
 syslog_rfc5424 = { workspace = true }
+tempfile = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "io-util", "time"] }
 
 [lints]

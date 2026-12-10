@@ -1,10 +1,11 @@
 //! Servers on loopback ports that keep what they are sent.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use axum::Router;
 use axum::body::Bytes;
-use axum::http::{HeaderMap, Uri};
+use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::routing::post;
 use tokio::net::TcpListener;
 use url::Url;
@@ -26,10 +27,10 @@ pub(crate) async fn loopback() -> (TcpListener, u16, Got) {
 }
 
 /// A server on a loopback port that takes posts to `path`, a route as axum writes them, and
-/// what it was sent.
-pub(crate) async fn http_server(path: &'static str) -> (Url, Got) {
+/// what it was sent. It answers each with the next of `answers`, then 200.
+pub(crate) async fn http_server(path: &'static str, answers: &'static [u16]) -> (Url, Got) {
     let (listener, port, got) = loopback().await;
-    let kept = got.clone();
+    let (kept, next) = (got.clone(), Arc::new(AtomicUsize::new(0)));
     let take = post(
         move |uri: Uri, headers: HeaderMap, body: Bytes| async move {
             let token = headers
@@ -38,6 +39,8 @@ pub(crate) async fn http_server(path: &'static str) -> (Url, Got) {
             kept.tokens.lock().unwrap().extend(token);
             kept.paths.lock().unwrap().push(uri.path().to_owned());
             kept.bodies.lock().unwrap().push(body.to_vec());
+            let answer = answers.get(next.fetch_add(1, Ordering::Relaxed));
+            StatusCode::from_u16(answer.copied().unwrap_or(200)).unwrap()
         },
     );
     let router = Router::new().route(path, take);

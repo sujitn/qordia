@@ -64,7 +64,7 @@ r2d2_postgres = "0.18"
 # rustls with aws-lc-rs, which `Network` in qordia-adapter-http configures for every client. Its
 # system proxies only on macOS: on Windows the tunnel of `Network` finds them, and elsewhere there
 # are only the variables.
-reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+reqwest = { version = "0.13", default-features = false, features = ["multipart", "rustls"] }
 rfd = { version = "0.18", default-features = false, features = ["common-controls-v6"] }
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
 rusqlite = { version = "0.43", features = ["bundled"] }
@@ -121,12 +121,15 @@ windows-sys = { version = "0.61", features = [
     "Win32_Security_Authentication_Identity",
     "Win32_Security_Credentials",
     "Win32_System_Com",
+    "Win32_System_Diagnostics_Debug",
     "Win32_System_SystemServices",
     "Win32_UI_Shell",
 ] }
 # OTLP's protobuf messages, which the runtime sends itself (ADR 0013).
 opentelemetry-proto = { version = "0.33", default-features = false, features = ["gen-tonic-messages", "logs", "metrics", "trace"] }
 prost = "0.14"
+# Runs the runtime under a process of its own that writes a minidump if it crashes (ADR 0013).
+minidumper-child = "0.7"
 # Names the computer and its system in audit records; on Windows the account comes from the token.
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 whoami = "2"

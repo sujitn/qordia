@@ -13,7 +13,8 @@ impl Limit {
             | Self::IconBytes
             | Self::PolicyBytes
             | Self::ProxyRefusalBytes => 1024 * 1024,
-            Self::AuditFolderBytes => 64 * 1024 * 1024,
+            Self::CrashFolderBytes => 256 * 1024 * 1024,
+            Self::AuditFolderBytes | Self::CrashDumpBytes => 64 * 1024 * 1024,
             Self::BundleFileBytes | Self::ModuleBytes => 32 * 1024 * 1024,
             Self::AuditFileBytes => 8 * 1024 * 1024,
             Self::DocumentBytes => 4 * 1024 * 1024,
@@ -66,7 +67,8 @@ impl Limit {
             | Self::ContextTypesPerIntent
             | Self::ContextTypesPerListener
             | Self::ContributionsPerModule
-            | Self::Roles => 32,
+            | Self::Roles
+            | Self::CrashDumps => 32,
             Self::ManifestIssues => 20,
             Self::ImagesPerApp
             | Self::Modules

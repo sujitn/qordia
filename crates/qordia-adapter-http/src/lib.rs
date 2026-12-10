@@ -7,6 +7,7 @@
 
 mod audit;
 mod browser;
+mod crashes;
 mod endpoint;
 mod idp;
 mod metrics;
@@ -33,6 +34,7 @@ use url::Url;
 
 pub use audit::audit_sinks;
 pub use browser::SystemBrowser;
+pub use crashes::{CrashReporter, crash_reporter};
 pub use idp::HttpIdp;
 pub use metrics::{Exporting, Readings, metrics_exporter};
 pub use network::{Network, NetworkError};
@@ -78,12 +80,13 @@ impl HttpFetch {
             .map_err(|error| FetchError::Failed(error.to_string()))?;
         Ok(Self { client, timeout })
     }
+}
 
-    /// How long a fetch that reads at most `max_bytes` may take.
-    fn allowed(&self, max_bytes: usize) -> Duration {
-        let bytes = u64::try_from(max_bytes).unwrap_or(u64::MAX);
-        self.timeout.max(Duration::from_secs(bytes / SLOWEST_LINK))
-    }
+/// How long a request that carries at most `bytes` may take, if a small one may take `timeout`:
+/// as long as the slowest link takes to carry them, if that is longer.
+fn allowed(timeout: Duration, bytes: usize) -> Duration {
+    let bytes = u64::try_from(bytes).unwrap_or(u64::MAX);
+    timeout.max(Duration::from_secs(bytes / SLOWEST_LINK))
 }
 
 /// What a failed fetch that was `allowed` its time says.
@@ -150,7 +153,7 @@ impl Fetch for HttpFetch {
         authorization: Option<&SecretString>,
     ) -> Result<Fetched, FetchError> {
         check_network(url)?;
-        let allowed = self.allowed(max_bytes);
+        let allowed = allowed(self.timeout, max_bytes);
         let mut request = self.client.get(url.clone()).timeout(allowed);
         if let Some(authorization) = authorization {
             // reqwest drops it on a redirect to another origin.
@@ -246,11 +249,9 @@ mod tests {
 
     #[test]
     fn a_large_body_is_given_the_time_the_slowest_link_needs() {
-        let fetch = HttpFetch::new(&Network::new(&[], &[]).unwrap(), FETCH_TIMEOUT).unwrap();
-        assert_eq!(fetch.allowed(Limit::ManifestBytes.max()), FETCH_TIMEOUT);
-        assert_eq!(
-            fetch.allowed(Limit::ModuleBytes.max()),
-            Duration::from_secs(128)
-        );
+        let small = allowed(FETCH_TIMEOUT, Limit::ManifestBytes.max());
+        assert_eq!(small, FETCH_TIMEOUT);
+        let large = allowed(FETCH_TIMEOUT, Limit::ModuleBytes.max());
+        assert_eq!(large, Duration::from_secs(128));
     }
 }

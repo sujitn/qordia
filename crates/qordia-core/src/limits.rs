@@ -189,11 +189,17 @@ pub enum Limit {
     SendBatch,
     /// Most times a batch of audit records, or spans, is sent again. Past them, it is dropped.
     SendRetries,
+    /// Most crash dumps the runtime keeps. Past them, the oldest go.
+    CrashDumps,
+    /// Largest the runtime's crash dumps grow, in bytes. Past it, the oldest go.
+    CrashFolderBytes,
+    /// Largest crash dump sent, in bytes (64 MiB). A larger one is kept, and never sent.
+    CrashDumpBytes,
 }
 
 impl Limit {
     /// Every limit, so tests can hit each one.
-    pub const ALL: [Self; 83] = [
+    pub const ALL: [Self; 86] = [
         Self::ContextPayloadBytes,
         Self::ListenersPerChannel,
         Self::WindowsPerApp,
@@ -277,6 +283,9 @@ impl Limit {
         Self::AuditDestinations,
         Self::SendBatch,
         Self::SendRetries,
+        Self::CrashDumps,
+        Self::CrashFolderBytes,
+        Self::CrashDumpBytes,
     ];
 
     /// The largest allowed value.

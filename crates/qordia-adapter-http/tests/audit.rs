@@ -81,7 +81,7 @@ fn syslog_messages(got: &Got) -> Vec<String> {
 #[tokio::test(flavor = "multi_thread")]
 async fn every_type_of_record_reaches_syslog_and_a_collector() {
     let (port, syslog) = syslog_server(None).await;
-    let (collector, otlp) = http_server("/v1/logs").await;
+    let (collector, otlp) = http_server("/v1/logs", &[]).await;
     let destinations = [
         AuditDestination::Syslog {
             host: "127.0.0.1".to_owned(),
@@ -135,8 +135,8 @@ async fn every_type_of_record_reaches_syslog_and_a_collector() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn records_are_posted_to_splunk_and_as_lines_with_their_tokens() {
-    let (splunk, to_splunk) = http_server("/services/collector/event").await;
-    let (collector, to_lines) = http_server("/in").await;
+    let (splunk, to_splunk) = http_server("/services/collector/event", &[]).await;
+    let (collector, to_lines) = http_server("/in", &[]).await;
     let secrets = Arc::new(MemorySecrets::default());
     let entry = format!("endpoint:{}", splunk.origin().ascii_serialization());
     secrets.save(&entry, &"hec-token".into()).unwrap();

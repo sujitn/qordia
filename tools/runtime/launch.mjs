@@ -12,6 +12,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:net';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { join, resolve } from 'node:path';
 
 import { poll } from './devtools.mjs';
@@ -73,18 +74,22 @@ async function launch(desk, log, env) {
     env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: args, ...env },
     stdio: ['ignore', out, out],
   });
-  /** @type {Promise<never>} */
-  const exited = new Promise((_, reject) => {
+  /** @type {Promise<number | null>} */
+  const ended = new Promise((resolve, reject) => {
     child.once('error', reject);
-    child.once('exit', (code) => {
-      // The runtime is single-instance: a second one hands its arguments over and quits.
-      reject(new Error(`the runtime quit (${String(code)}); is another one running? See ${log}`));
-    });
+    child.once('exit', resolve);
+  });
+  const exited = ended.then((code) => {
+    // The runtime is single-instance: a second one hands its arguments over and quits.
+    throw new Error(`the runtime quit (${String(code)}); is another one running? See ${log}`);
   });
   exited.catch(() => undefined);
   return {
     port,
     pid: child.pid ?? 0,
+    /** Ends with its exit code once it ends. */
+    ended,
+    /** Fails once it ends. */
     exited,
     stop: async () => {
       child.removeAllListeners('exit');
@@ -138,6 +143,33 @@ export async function drive(desk, log, test, env) {
       if (!failed) throw error;
       console.error(error);
     });
+  }
+}
+
+/**
+ * Runs `before` against the runtime on `desk`, as `drive` does, then waits up to a minute for the
+ * runtime to end by itself, as a crash ends it. Returns its exit code.
+ * @param {string} desk
+ * @param {string} log
+ * @param {(port: number) => Promise<unknown>} before
+ * @param {Record<string, string>} [env]
+ * @returns {Promise<number | null>}
+ */
+export async function crashed(desk, log, before, env) {
+  const runtime = await launch(desk, log, env);
+  try {
+    await Promise.race([before(runtime.port), runtime.exited]);
+    // Not a reason to wait, once the runtime has ended.
+    const late = sleep(60_000, undefined, { ref: false }).then(() => {
+      throw new Error('the runtime did not end');
+    });
+    const code = await Promise.race([runtime.ended, late]);
+    await webViewQuit(desk);
+    return code;
+  } catch (error) {
+    printEnd(log);
+    await runtime.stop();
+    throw error;
   }
 }
 

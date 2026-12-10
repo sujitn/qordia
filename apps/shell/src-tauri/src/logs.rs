@@ -1,4 +1,4 @@
-//! The log, on stderr, without secrets.
+//! The log, on stderr, without secrets, with each panic in it.
 
 use std::io::{self, Write};
 
@@ -6,13 +6,19 @@ use qordia_core::Clean;
 use tracing::Subscriber;
 use tracing_subscriber::EnvFilter;
 
-/// Logs what `QORDIA_LOG` asks for, or else everything from `info` up.
+/// Logs what `QORDIA_LOG` asks for, or else everything from `info` up, and each panic, where it
+/// happened and what it said.
 pub(crate) fn start() {
     let filter = EnvFilter::try_from_env("QORDIA_LOG").unwrap_or_else(|_| EnvFilter::new("info"));
     let log = log(filter, io::stderr);
     if let Err(error) = tracing::subscriber::set_global_default(log) {
         eprintln!("qordia: logging is off: {error}");
     }
+    std::panic::set_hook(Box::new(|panic| {
+        let at = panic.location().map(ToString::to_string);
+        let said = panic.payload_as_str().unwrap_or("nothing");
+        tracing::error!(at, "the runtime panicked: {said}");
+    }));
 }
 
 fn log<W: Write + 'static>(

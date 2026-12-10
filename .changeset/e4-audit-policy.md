@@ -20,4 +20,5 @@ ignored.
 
 The runtime's log hides the user, the query's values and the fragment of every URL in it, as audit
 records do. WebView2 no longer sends the crash dumps of a desk's webviews to Microsoft: they stay
-on the computer.
+on the computer. The runtime keeps a minidump when it crashes too, and sends the dumps only where
+`CrashReportUrl` says.

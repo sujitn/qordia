@@ -85,7 +85,7 @@ pub(crate) fn metrics(
 }
 
 /// `secrets` as the port the adapters take.
-fn store(secrets: Option<&Arc<OsKeyring>>) -> Option<Arc<dyn SecretStore>> {
+pub(crate) fn store(secrets: Option<&Arc<OsKeyring>>) -> Option<Arc<dyn SecretStore>> {
     secrets
         .cloned()
         .map(|keyring| keyring as Arc<dyn SecretStore>)

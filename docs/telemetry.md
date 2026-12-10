@@ -188,10 +188,32 @@ chart is one trace across both apps, the chart's launch has its span, and with `
 
 ## Crash reports
 
-When the runtime or one of its webviews crashes, a minidump is kept in the runtime's `crashes`
-folder. WebView2 keeps the dumps of its own processes on the computer too, rather than sending
-them to Microsoft. The machine policy `CrashReportUrl` uploads them, as Crashpad sends minidumps; left
-out, they stay on the computer. Every user of the computer can read the URL, so a key in it must be
-one meant to be public, as a Sentry DSN's is; a secret token goes in the Credential Manager under
-`endpoint:` and the URL's origin, as for audit records. A minidump holds memory of the process that crashed, which may hold
-what a page showed.
+When the runtime crashes, a process that watches it writes a minidump into the runtime's
+`crashes` folder, beside `audit`. That process is the runtime's binary run again as it starts,
+which the desk does not wait for: a crash in its first 50 ms or so leaves no dump. When one of
+the webviews crashes, WebView2 keeps the dump in the desk's data folder rather than sending it to
+Microsoft, and the desk moves it into `crashes` as it next starts. The folder keeps the newest 32
+dumps, and no more than 256 MiB of them. A panic is written to the runtime's log, with where it
+happened and what it said, but leaves no dump.
+
+The machine policy `CrashReportUrl` sends the dumps as Crashpad does: each in a multipart form,
+as `upload_file_minidump`, beside `prod` (`Qordia`), `ver` (the runtime's version) and `ptype`
+(`runtime` or `webview`), never the user's name nor the computer's. A desk sends them as it
+starts, through the computer's proxies and certificates. A dump the place takes is marked
+`.sent`, and not sent again. So is one it refuses for good, by answering that the dump itself is
+wrong (400, 413, 415 or 422), and one larger than 64 MiB: each stays on the computer. After any
+other answer, or none, it and the rest wait for the next start, as a wrong token or a place that
+is down may be put right by then. Two desks that start at once may both send the same dump.
+`TelemetryMode` does not apply: only `CrashReportUrl` sends dumps, and left out, they stay on the
+computer. Every user of the computer can read the URL, so a key in it must be one meant to be
+public, as a Sentry DSN's is; a secret token goes in the Credential Manager under `endpoint:` and
+the URL's origin, as for audit records.
+
+A dump is the one thing the runtime sends that may name the user. It holds the stacks of the
+process that crashed, which may hold a token the runtime was using, and the paths of the files
+it ran, which name the user's folder. WebView2's dumps also hold memory of the page, which may
+hold what it showed. A runtime's dump holds no other memory.
+
+`pnpm test:crashes` crashes a page, then the runtime of a debug build, which crashes itself once
+the file `QORDIA_TEST_CRASH` names is there. It checks that both leave a dump, that nothing is
+sent without `CrashReportUrl`, and that with it each dump is sent once.

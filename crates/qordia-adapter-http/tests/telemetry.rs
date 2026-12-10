@@ -28,7 +28,7 @@ type Point = (String, f64, Vec<(String, String)>);
 /// round, until the collector has `enough` points. Then, the points, all of them posted to
 /// `/v1/metrics`.
 async fn exported(mode: TelemetryMode, sample: Sample, enough: usize) -> Vec<Point> {
-    let (endpoint, got) = http_server("/v1/{signal}").await;
+    let (endpoint, got) = http_server("/v1/{signal}", &[]).await;
     let network = Network::new(&[], &[]).unwrap();
     let readings = Readings {
         desk: "acme-trading".to_owned(),

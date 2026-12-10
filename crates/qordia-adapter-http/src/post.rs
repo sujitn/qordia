@@ -8,7 +8,7 @@ use qordia_auth::SecretStore;
 use qordia_core::describe;
 use reqwest::header::{CONTENT_TYPE, HeaderMap, RETRY_AFTER};
 use reqwest::redirect::Policy;
-use reqwest::{Client, StatusCode};
+use reqwest::{Client, RequestBuilder, Response, StatusCode};
 use url::Url;
 
 use crate::SILENCE;
@@ -78,19 +78,26 @@ struct Post<T: 'static> {
 impl<T: Send + Sync + 'static> Destination<T> for Post<T> {
     async fn deliver(&mut self, batch: &[T]) -> Result<(), Refused> {
         let body = (self.posting.encode)(batch);
-        let mut request = self.client.post(self.url.clone());
-        if let Some(authorization) = self.token.authorization() {
-            request = authorized(request, authorization)
-                .ok_or_else(|| Refused::Never("its token holds what no header may".to_owned()))?;
-        }
+        let request = self.client.post(self.url.clone());
         let request = request
             .header(CONTENT_TYPE, self.posting.content_type)
             .body(body);
-        let response = request.send().await;
-        // Without the URL, whose query may hold a key.
-        let response = response.map_err(|error| Refused::again(describe(&error.without_url())))?;
+        let response = sent(request, &self.token).await?;
         answered(response.status(), response.headers())
     }
+}
+
+/// Sends `request`, with the token `token` gives if there is one, and gives the answer. Refused
+/// for good when the token cannot go in a header, and again when the place cannot be reached.
+pub(crate) async fn sent(request: RequestBuilder, token: &Token) -> Result<Response, Refused> {
+    let mut request = request;
+    if let Some(authorization) = token.authorization() {
+        request = authorized(request, authorization)
+            .ok_or_else(|| Refused::Never("its token holds what no header may".to_owned()))?;
+    }
+    let response = request.send().await;
+    // Without the URL, whose query may hold a key.
+    response.map_err(|error| Refused::again(describe(&error.without_url())))
 }
 
 /// Whether the place took the batch, by its answer `status` with `headers`.

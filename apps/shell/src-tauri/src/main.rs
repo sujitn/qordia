@@ -6,47 +6,42 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod audit;
+mod crashes;
+mod desk;
 mod folders;
 mod logs;
 
-use std::error::Error;
-use std::io;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, sync_channel};
-use std::thread;
 
-use qordia_adapter_http::{
-    FETCH_TIMEOUT, HttpFetch, HttpIdp, HttpStateService, Network, SystemBrowser,
-};
+use qordia_adapter_audit::{Crashes, run_crash_watcher, watch_for_crashes};
+use qordia_adapter_http::{FETCH_TIMEOUT, HttpFetch, Network};
 use qordia_adapter_keyring::OsKeyring;
 use qordia_adapter_policy::{Place, StoredPolicy};
-use qordia_adapter_sqlite::SqliteStore;
 use qordia_adapter_tauri::{
-    OsNotifier, OsPresence, OsRandom, SystemClock, TauriWindowHost, confirm_link, grant, hotkeys,
-    keep_running_in_tray, manage_pages, plugin, report_failure, serve_bundles, serve_modules, tray,
+    confirm_link, keep_running_in_tray, plugin, report_failure, serve_bundles, serve_modules,
     with_desk,
 };
-use qordia_audit::{Auditor, Telemetry};
-use qordia_auth::{Report, desk_of};
+use qordia_audit::Auditor;
+use qordia_auth::desk_of;
 use qordia_core::Limit;
-use qordia_manifest::{LocalMode, Manifest};
-use qordia_modules::Registry;
-use qordia_policy::{Policies, PolicyError, TelemetryPolicy};
+use qordia_manifest::Manifest;
+use qordia_policy::{Policies, PolicyError};
 #[cfg(debug_assertions)]
 use qordia_policy::{PolicySource, Read};
 use qordia_runtime::{
-    AUDIT_WAIT, ManifestSource, ModuleFolders, Oversight, Ports, Runtime, StateSync, admit_runtime,
-    dev_flag, forget_unpinned, load_bytes, load_manifest, load_modules, manifest_source,
-    read_policy, sign_in_link,
+    AUDIT_WAIT, ManifestSource, ModuleFolders, Oversight, admit_runtime, dev_flag, forget_unpinned,
+    load_bytes, load_manifest, load_modules, manifest_source, read_policy, sign_in_link,
 };
 use tauri::image::Image;
 use tauri::plugin::TauriPlugin;
-use tauri::{App, Manager};
 use url::Url;
 
+use crate::desk::Desk;
+
 fn main() -> ExitCode {
+    run_crash_watcher();
     logs::start();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let done = match sign_in_link(&args) {
@@ -64,6 +59,9 @@ fn main() -> ExitCode {
 
 fn start(args: &[String]) -> Result<(), String> {
     let context = context();
+    // Early, so that a crash from here on leaves a dump.
+    let crashes = crashes::folder(&context);
+    let _watch = crashes.as_deref().and_then(watch_for_crashes);
     let read = read_policy(&stored_policy());
     // Before any flush, as the auditor sends where policy says, over the network policy sets up.
     let network = read.as_ref().map_err(ToString::to_string).and_then(network);
@@ -71,7 +69,8 @@ fn start(args: &[String]) -> Result<(), String> {
     let (policies, reach) = (read.as_ref().ok(), network.as_ref().ok());
     let audit = audit::auditor(&context, policies, reach, secrets.as_ref().ok());
     let audit = Arc::new(audit);
-    let opened = open(context, args, read, network, secrets, &audit);
+    let crashes = crashes.map(Crashes::new);
+    let opened = open(context, args, read, network, crashes, secrets, &audit);
     // A desk that runs writes its records as it goes, and the rest as it exits.
     if opened.is_err() {
         audit.flush(AUDIT_WAIT);
@@ -79,14 +78,15 @@ fn start(args: &[String]) -> Result<(), String> {
     opened
 }
 
-/// Opens the desk `args` name, as the machine policy `read` allows, over `network` and with the
-/// keyring `secrets`, with `audit` recording what happens: it runs until the user quits, or hands
-/// over to the same desk running already.
+/// Opens the desk `args` name, as the machine policy `read` allows, over `network`, keeping crash
+/// dumps in `crashes`, and with the keyring `secrets`, with `audit` recording what happens: it
+/// runs until the user quits, or hands over to the same desk running already.
 fn open(
     context: tauri::Context<tauri::Wry>,
     args: &[String],
     read: Result<Policies, PolicyError>,
     network: Result<Network, String>,
+    crashes: Option<Crashes>,
     secrets: Result<Arc<OsKeyring>, String>,
     audit: &Arc<Auditor>,
 ) -> Result<(), String> {
@@ -115,9 +115,6 @@ fn open(
         pinned: pinned.as_deref(),
     };
     let secrets = secrets?;
-    let telemetry = policies.telemetry();
-    let spans = telemetry.as_ref();
-    let spans = spans.and_then(|policy| audit::spans(policy, &network, &secrets));
     // At once, so a slow server holds the desk up for two fetch timeouts at most: the modules'
     // manifests, then their icons. Only a large pinned module, loaded for the first time, takes
     // longer.
@@ -149,8 +146,9 @@ fn open(
         dev,
         unmanaged: !policies.is_managed(),
         audit: Arc::clone(audit),
-        spans,
-        telemetry,
+        telemetry: policies.telemetry(),
+        crashes,
+        crash_reports: policies.crash_report_url().cloned(),
     };
     run(context, desk, pinned)
 }
@@ -182,7 +180,7 @@ fn run(
                 tauri::async_runtime::spawn_blocking(forget_unpinned(&desk.manifest, pinned));
             }
             // Tauri panics on a setup error, so failures are reported and end the run here.
-            if let Err(error) = setup(app, desk) {
+            if let Err(error) = desk::setup(app, desk) {
                 audit.flush(AUDIT_WAIT);
                 report_failure(&error.to_string());
                 app.handle().exit(1);
@@ -282,114 +280,6 @@ async fn desk_icon(manifest: &Manifest, fetch: &HttpFetch) -> Option<Image<'stat
         .inspect_err(|error| tracing::warn!(%error, "cannot load the desk icon"))
         .ok()?;
     qordia_adapter_tauri::icon(&bytes.body)
-}
-
-/// A desk with its manifest and modules loaded, ready to start.
-struct Desk {
-    manifest: Manifest,
-    modules: Registry,
-    /// The modules left out, to tell the user of.
-    left_out: Vec<String>,
-    icon: Option<Image<'static>>,
-    network: Network,
-    /// The keyring, which keeps the user's tokens and the tokens of module registries.
-    secrets: Arc<OsKeyring>,
-    /// Started by a developer, with dev tools.
-    dev: bool,
-    /// No policy manages the computer, which the tray says.
-    unmanaged: bool,
-    /// Records what IT may have to account for.
-    audit: Arc<Auditor>,
-    /// Where spans go, if policy wants traces.
-    spans: Option<Arc<dyn Telemetry>>,
-    /// What telemetry policy wants, if any.
-    telemetry: Option<TelemetryPolicy>,
-}
-
-fn setup(app: &mut App, desk: Desk) -> Result<(), Box<dyn Error>> {
-    let pages = manage_pages(app);
-    let (reports, reported) = sync_channel(Limit::QueueDepth.max());
-    let tasks = tauri::async_runtime::handle().inner().clone();
-    let random = Arc::new(OsRandom::default());
-    let state = match desk.manifest.state().local {
-        // Not the roaming folder, as Windows copies that to the user's other computers.
-        LocalMode::Cache => SqliteStore::open(&app.path().app_local_data_dir()?.join("state.db"))?,
-        LocalMode::Memory => SqliteStore::in_memory()?,
-    };
-    let remote = desk.manifest.state().remote.as_ref();
-    let service = remote
-        .map(|remote| HttpStateService::new(&desk.network, remote.url.clone(), tasks.clone()));
-    let service = service.transpose()?;
-    let (due, dues) = sync_channel(1);
-    let origin = desk.audit.origin().clone();
-    let keyring = Arc::clone(&desk.secrets);
-    let ports = Ports {
-        host: Arc::new(TauriWindowHost::new(app.handle().clone())),
-        ids: random.clone(),
-        events: pages.clone(),
-        notifier: Arc::new(OsNotifier::new(&app.config().identifier)),
-        hotkeys: hotkeys(app.handle()),
-        transport: pages,
-        clock: Arc::new(SystemClock),
-        idp: Arc::new(HttpIdp::new(&desk.network, tasks.clone(), reports.clone())?),
-        browser: Arc::new(SystemBrowser::new(tasks, reports)),
-        secrets: desk.secrets,
-        presence: Arc::new(OsPresence),
-        entropy: random,
-        state: Arc::new(state),
-        sync: service.map(|service| StateSync {
-            service: Arc::new(service),
-            due,
-        }),
-        audit: desk.audit,
-        telemetry: desk.spans,
-    };
-    let runtime = Arc::new(Runtime::new(desk.manifest, desk.modules, ports).with_dev(desk.dev));
-    grant(app, &runtime.access(), &runtime.module_access())?;
-    app.manage(Arc::clone(&runtime));
-    let telemetry = desk.telemetry.as_ref();
-    let metrics =
-        telemetry.and_then(|it| audit::metrics(&runtime, it, &origin, &desk.network, &keyring));
-    app.manage(metrics);
-    tray(
-        app,
-        runtime.manifest(),
-        &runtime.tray_commands(),
-        desk.icon,
-        desk.unmanaged,
-    )?;
-    #[cfg(any(windows, target_os = "linux"))]
-    register_link_scheme(app);
-    runtime.left_out(&desk.left_out);
-    runtime.start();
-    keep_up(runtime, dues, reported)?;
-    Ok(())
-}
-
-/// Has `runtime` sync each time it is `due`, and hear what sign-in `reported`, on threads of
-/// their own.
-fn keep_up(runtime: Arc<Runtime>, due: Receiver<()>, reported: Receiver<Report>) -> io::Result<()> {
-    let syncing = Arc::clone(&runtime);
-    let thread = thread::Builder::new().name("qordia-sync".to_owned());
-    thread.spawn(move || syncing.keep_synced(&due))?;
-    let hearing = move || {
-        for report in reported {
-            runtime.on_auth_report(report);
-        }
-    };
-    let thread = thread::Builder::new().name("qordia-sign-in".to_owned());
-    thread.spawn(hearing)?;
-    Ok(())
-}
-
-/// Points `qordia://` links at this binary. macOS registers schemes when the app is
-/// installed (M9), not at run time.
-#[cfg(any(windows, target_os = "linux"))]
-fn register_link_scheme(app: &App) {
-    use tauri_plugin_deep_link::DeepLinkExt;
-    if let Err(error) = app.deep_link().register_all() {
-        tracing::warn!(%error, "cannot register qordia:// links");
-    }
 }
 
 #[cfg(test)]

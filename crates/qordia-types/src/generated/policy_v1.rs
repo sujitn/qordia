@@ -46,7 +46,7 @@ pub struct Policy {
         skip_serializing_if = "::std::option::Option::is_none"
     )]
     pub client_certificate_issuers: ::std::option::Option<Strings>,
-    ///Where Qordia uploads its crash reports: a URL that takes minidumps as Crashpad sends them, in a multipart form, such as a Sentry project's minidump endpoint. A minidump holds memory of the process that crashed, which may hold what a page showed. Not set: crash reports stay on this computer, in the crashes folder, for qordia-shell --diagnostics. Every user of the computer can read the URL, so a key in it must be one meant to be public, as a Sentry DSN's is; a secret token goes in the Credential Manager, under endpoint:<origin>.Qordia. Telemetry Qordia sends does not apply to it. Computer policy only: a user's value is ignored.
+    ///Where Qordia uploads its crash reports: a URL that takes minidumps as Crashpad sends them, in a multipart form, such as a Sentry project's minidump endpoint. A minidump holds the stacks of the process that crashed, which may hold a token, and the paths of its files, which name the user's folder; a webview's also holds memory of the page. Dumps are sent as a desk starts. Not set: crash reports stay on this computer, in the crashes folder, for qordia-shell --diagnostics. Every user of the computer can read the URL, so a key in it must be one meant to be public, as a Sentry DSN's is; a secret token goes in the Credential Manager, under endpoint:<origin>.Qordia. Telemetry Qordia sends does not apply to it. Computer policy only: a user's value is ignored.
     #[serde(
         rename = "CrashReportUrl",
         skip_serializing_if = "::std::option::Option::is_none"

@@ -132,20 +132,35 @@ audit sinks and the exporter share them.
 ### Crash reports
 
 `minidumper-child` runs the runtime under a monitor process that writes a minidump when it
-crashes, into `crashes/`. WebView2 sends the dumps of its own processes to Microsoft unless the
+crashes, into `crashes/`, where it is moved once whole. The monitor is the runtime's binary run
+again, which its environment tells what it is: `main` hands over to it before anything else, so
+it never reads policy or the keyring, nor starts Tauri. The runtime starts it on a thread, as
+connecting to it takes some 50 ms that the desk's start does not wait for. A panic is logged,
+and leaves no dump: it unwinds, which ends its thread or the runtime with no exception, or, once
+it reaches Windows' code, aborts with a fail-fast that no handler sees. WebView2 sends the dumps of its own processes to Microsoft unless the
 environment says otherwise, and wry makes its environment without asking. So the Tauri adapter
 makes each window's environment with `qordia-sys-windows`, as wry would, but with
 `IsCustomCrashReportingEnabled`, and WebView2 keeps its dumps here. Every window is built by one
 function of the adapter, and Clippy refuses `WebviewWindowBuilder::build` anywhere else, so no
-window gets wry's environment, whose different settings would stop it opening beside the others. The machine policy
-`CrashReportUrl` uploads them in the multipart form Crashpad uses. Not set, they stay on the
-computer for `qordia-shell --diagnostics`, which zips the versions, policy, the redacted manifest,
-the latest logs and audit files and the list of crashes, never the dumps.
+window gets wry's environment, whose different settings would stop it opening beside the
+others. As a desk starts, it moves WebView2's dumps into `crashes/`, as
+`IsCustomCrashReportingEnabled` leaves them to the host: none is gathered twice, and one WebView2
+is still writing stays for the next start. The folder keeps the newest 32, within 256 MiB. The
+machine policy `CrashReportUrl` uploads them in
+the multipart form Crashpad uses, through `Network`, as the desk starts: a crash that ends the
+runtime can send nothing then. Only an answer that the dump itself is wrong refuses one for good;
+after any other, the dumps wait for the next start, where an audit batch is dropped, as a dump
+cannot be made again. Not set, they stay on the computer for
+`qordia-shell --diagnostics`, which zips the versions, policy, the redacted manifest, the latest
+logs and audit files and the list of crashes, never the dumps. A test crashes the runtime with
+`RaiseException`, from `qordia-sys-windows` (ADR 0010), in debug builds only.
 
 ## Consequences
 
 - IT chooses every destination by machine policy, and nothing is sent anywhere by default.
-- A record or a span cannot hold a secret by construction, and tests try.
+- A record or a span cannot hold a secret by construction, and tests try. A crash dump can: its
+  stacks may hold a token, and its paths name the user's folder. Only IT's `CrashReportUrl`
+  sends one.
 - The runtime carries its own small OTLP exporter, which must follow the OTLP specification as it
   changes.
 - The audit file is evidence on the computer only until it reaches a SIEM.

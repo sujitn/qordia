@@ -1,6 +1,6 @@
 [package]
 name = "qordia-adapter-audit"
-description = "AuditSink to the audit folder, who and where a desk's records come from, and what its processes use."
+description = "AuditSink to the audit folder, who and where a desk's records come from, what its processes use, and its crash dumps."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,6 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+minidumper-child = { workspace = true }
 qordia-audit = { workspace = true }
 qordia-core = { workspace = true }
 qordia-types = { workspace = true }
@@ -17,6 +18,7 @@ tracing = { workspace = true }
 whoami = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
+qordia-sys-windows = { workspace = true }
 winsafe = { workspace = true }
 
 [dev-dependencies]
