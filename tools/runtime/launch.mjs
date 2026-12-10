@@ -313,11 +313,12 @@ export function venv(dir, requirements) {
   const python = resolve(dir, windows ? 'Scripts/python.exe' : 'bin/python');
   const wanted = readFileSync(requirements, 'utf8');
   const installed = join(dir, 'requirements.txt');
-  if (existsSync(installed) && readFileSync(installed, 'utf8') === wanted) {
-    return python;
-  }
   if (!existsSync(python)) {
-    execFileSync(windows ? 'python' : 'python3', ['-m', 'venv', dir], { stdio: 'inherit' });
+    // Clears what CI's cache keeps of `target`, which is part of an environment without its Python.
+    const create = ['-m', 'venv', '--clear', dir];
+    execFileSync(windows ? 'python' : 'python3', create, { stdio: 'inherit' });
+  } else if (existsSync(installed) && readFileSync(installed, 'utf8') === wanted) {
+    return python;
   }
   const pip = ['-m', 'pip', 'install', '--quiet', '--disable-pip-version-check'];
   execFileSync(python, [...pip, '-r', requirements], { stdio: 'inherit' });
